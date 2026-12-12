@@ -1,0 +1,19 @@
+{
+  "id": "prologue",
+  "title": "Пролог — Контракт на Гран-при Тейвата",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_paddock"},
+      {"type": "bg", "bg_id": "paddock_day", "location": "Нефритовый Паддок • Презентация сезона"},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Добро пожаловать в Teyvat Racing Club, {player_name}. Все девять конюшен от Мондштадта до Нод-Края собрали болиды по новому регламенту."},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио (Люмин)", "emotion": "neutral"},
+      {"type": "say", "speaker": "Юрио (Люмин)", "speaker_slot": "left", "text": "Только не говори, что в регламенте опять есть пункт про 5-секундные штрафы за каждый чих..."},
+      {"type": "portrait", "slot": "center", "char_id": "neuvillette", "name": "Стюард Нёвиллет", "emotion": "neutral"},
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Верховенство апекса превыше всего, мисс {player_name}. Хотя при желании вы всегда можете подать апелляцию... за одну шоколадку для Тайного Санты."},
+      {"type": "portrait", "slot": "center", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "center", "text": "Ха! Не пугай новичка, Нёвиллет! Мы привезли из Нод-Края такой мотор, что у всей решётки уши заложит. Выбирай команду, {player_name} — встретимся на первом этапе в Мондштадте!"},
+      {"type": "open_team_select"}
+    ]
+  }
+}

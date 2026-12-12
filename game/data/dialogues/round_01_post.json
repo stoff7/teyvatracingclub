@@ -1,0 +1,29 @@
+{
+  "id": "round_01_post",
+  "title": "Итоги Гран-при Мондштадта",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_paddock"},
+      {"type": "bg", "bg_id": "podium_ceremony", "location": "Паддок Мондштадта • После финиша"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "branch_by_place", "podium": "res_podium", "points": "res_points", "outside": "res_out"}
+    ],
+    "res_podium": [
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Блестящий подиум — P{last_place}! Все спонсоры в восторге, а босс {boss_name} уже заказывает шампанское."},
+      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "epilogue", "false_node": "epilogue"}
+    ],
+    "res_points": [
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Финиш на позиции P{last_place} — уверенные очки в зачёт чемпионата для {team_name}! Хорошее начало сезона."},
+      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "epilogue", "false_node": "epilogue"}
+    ],
+    "res_out": [
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "На этот раз P{last_place}, но это только первый этап. Кстати, долг по шоколадкам сейчас: {chocolate_debt}."},
+      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "epilogue", "false_node": "epilogue"}
+    ],
+    "epilogue": [
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Дальше по календарю нас ждёт Ли Юэ и слухи про шамачурлов-метеорологов. Собираем вещи и летим на следующий Гран-при!"},
+      {"type": "advance_round_and_hub"}
+    ]
+  }
+}

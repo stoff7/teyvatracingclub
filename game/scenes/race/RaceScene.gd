@@ -1,0 +1,1315 @@
+extends Node3D
+## Основная 3D-сцена гонки: 10 болидов, 5 огней старта, шины, пит-стоп, погода, Timing Tower и итоги.
+
+var _config: RaceConfig
+var _team: Dictionary
+var _track: TrackBuilder
+var _car: F1CarController
+var _weather: WeatherController
+var _sun: DirectionalLight3D
+var _rain_particles: CPUParticles3D
+var _ai_drivers: Array[AIDriver] = []
+
+# Стартовая процедура (5 красных огней)
+var _countdown_stage: int = 0 # 0..4 зажигаются огни, 5 пауза перед стартом, 6 гонка идёт
+var _countdown_timer: float = 0.7
+var _start_hold_duration: float = 0.75
+var _race_started: bool = false
+var _race_finished: bool = false
+
+# Телеметрия игрока
+var _player_lap: int = 0
+var _player_total_progress: float = -0.02
+var _total_race_time: float = 0.0
+var _lap_time: float = 0.0
+var _best_lap: float = 0.0
+var _prev_progress: float = 0.98
+var _passed_s1: bool = false
+var _passed_s2: bool = false
+var _player_penalties_sec: int = 0
+var _contact_warnings: int = 0
+var _last_ai_contact_ms: int = -10000
+var _had_crash: bool = false
+var _last_red_boar_pos: int = 99
+var _fastest_lap_driver_id: String = ""
+var _fastest_lap_time: float = 0.0
+var _fastest_lap_code: String = ""
+
+# Пит-стоп игрока
+var _pit_requested: bool = false
+var _pit_target_compound: String = "hard"
+var _pit_repair_wings: bool = false
+var _pit_stop_timer: float = 0.0
+var _pit_stop_total: float = 2.8
+var _pit_stops_count: int = 0
+var _pit_exit_cooldown: float = 0.0
+
+# HUD-узлы
+var _telemetry_widget: CarTelemetryWidget
+var _minimap_widget: MinimapWidget
+var _timing_tower: F1TimingTower
+var _lap_label: Label
+var _time_label: Label
+var _best_label: Label
+var _weather_label: Label
+var _drs_panel: PanelContainer
+var _drs_label: Label
+var _slipstream_label: Label
+var _speed_label: Label
+var _gear_label: Label
+var _cam_label: Label
+var _ers_bar: ProgressBar
+var _throttle_bar: ProgressBar
+var _brake_bar: ProgressBar
+var _rpm_leds: Array[ColorRect] = []
+
+# Стартовые огни (HUD) + Пит-меню
+var _lights_panel: PanelContainer
+var _light_dots: Array[ColorRect] = []
+var _tower_refresh_timer: float = 0.0
+var _pit_panel: PanelContainer
+var _pit_status_lbl: Label
+var _pit_progress_panel: PanelContainer
+var _pit_progress_bar: ProgressBar
+
+# Тим-радио тост
+var _radio_panel: PanelContainer
+var _radio_sender_lbl: Label
+var _radio_text_lbl: Label
+var _radio_timer: float = 0.0
+
+# Пауза и финиш
+var _pause_overlay: Control
+var _tc_check: CheckButton
+var _abs_check: CheckButton
+var _rain_test_btn: Button
+var _chocolate_toast: Label
+var _chocolate_restarting: bool = false
+var _finish_overlay: Control
+
+
+var _player_grid_slot: int = 4
+
+
+func _ready() -> void:
+	_config = GameState.pending_race_config
+	if _config == null:
+		_config = SeasonManager.build_race_config("mondstadt", "race", 5)
+	_team = GameState.get_team(_config.player_team_id)
+	_pit_target_compound = str(_config.player_strategy.get("next_compound", "hard"))
+	_player_grid_slot = clampi(SeasonManager.player_grid_pos - 1, 0, 9) if (GameState.in_career_mode and _config.session_type == "race") else 4
+
+	_build_3d_world()
+	_spawn_ai_grid()
+	_build_hud()
+	_build_pause_menu()
+
+	if _config.session_type != "race":
+		_race_started = true
+		_countdown_stage = 6
+		_lights_panel.visible = false
+		_timing_tower.visible = false
+		_track.set_start_lights(0, true)
+		_car.set_controls_locked(false)
+		var roll_xf := _track.get_transform_at_progress(0.90)
+		roll_xf.origin.y = 0.12
+		_car.global_transform = roll_xf
+		_car.velocity = -roll_xf.basis.z * 46.0
+		_prev_progress = 0.90
+		_player_total_progress = -0.10
+		var mode_title := "ПРАКТИКА" if _config.session_type == "practice" else _config.session_type.to_upper()
+		_lap_label.text = "%s • 1 КРУГ" % mode_title
+		_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(), "Старт с хода! Покажи чистое время круга.", 4.0)
+	else:
+		_weather.on_lap_changed(1)
+		_show_radio(
+			"ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(),
+			"Стартуем P%d, %s! Следи за 5 огнями. [P] — пит-стоп, [E] — DRS со 2-го круга." % [_player_grid_slot + 1, GameState.player_name],
+			4.5
+		)
+
+
+func _build_3d_world() -> void:
+	_track = TrackBuilder.new()
+	_track.name = "TrackBuilder"
+	add_child(_track)
+	_track.build_from_track_id(_config.track_id)
+	_track.set_start_lights(0, false)
+
+	_weather = WeatherController.new()
+	_weather.name = "WeatherController"
+	add_child(_weather)
+	_weather.configure(_config.weather_plan)
+	_weather.weather_warning.connect(func(msg: String) -> void:
+		_show_radio("МЕТЕОРОЛОГ / %s" % str(_team.get("engineer", "Инженер")).to_upper(), msg, 5.2)
+	)
+	_weather.rain_state_changed.connect(_on_rain_state_changed)
+
+	# Небо и освещение
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color.from_string(str(_track.track_config.get("sky_top", "#2563EB")), Color(0.15, 0.39, 0.92))
+	sky_mat.sky_horizon_color = Color.from_string(str(_track.track_config.get("sky_horizon", "#BAE6FD")), Color(0.73, 0.90, 0.99))
+	sky.sky_material = sky_mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.7
+
+	var world_env := WorldEnvironment.new()
+	world_env.environment = env
+	add_child(world_env)
+
+	_sun = DirectionalLight3D.new()
+	_sun.rotation_degrees = Vector3(-48.0, 35.0, 0.0)
+	_sun.light_energy = 1.35
+	_sun.shadow_enabled = true
+	add_child(_sun)
+
+	# Болид игрока
+	_car = F1CarController.new()
+	_car.name = "PlayerCar"
+	_car.track_builder = _track
+	add_child(_car)
+	_car.global_transform = _track.get_start_transform(_player_grid_slot)
+	_car.configure_from_team(_team, _config.upgrades, _config.assists)
+	_car.tire_system.reset(str(_config.player_strategy.get("start_compound", "medium")))
+	_car.tire_system.cliff_reached.connect(func(_c: String) -> void:
+		_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Инженер")).to_upper(), "Шины на клиффе! Держак падает — жми [P] и заезжай в боксы!", 4.5)
+	)
+	_car.impact_occurred.connect(_on_car_impact)
+	_car.ai_contact.connect(_on_ai_contact)
+	_car.camera_mode_changed.connect(_on_camera_changed)
+	_car.set_controls_locked(true)
+
+	_prev_progress = _track.get_progress_at(_car.global_position)
+	_player_total_progress = _prev_progress - 1.0
+
+	# Частицы дождя над игроком
+	_rain_particles = CPUParticles3D.new()
+	_rain_particles.amount = 180
+	_rain_particles.lifetime = 0.55
+	_rain_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_rain_particles.emission_box_extents = Vector3(14.0, 1.0, 18.0)
+	_rain_particles.direction = Vector3(0, -1, -0.25)
+	_rain_particles.initial_velocity_min = 24.0
+	_rain_particles.initial_velocity_max = 32.0
+	_rain_particles.emitting = false
+	var drop_mesh := BoxMesh.new()
+	drop_mesh.size = Vector3(0.03, 0.55, 0.03)
+	var drop_mat := StandardMaterial3D.new()
+	drop_mat.albedo_color = Color(0.75, 0.88, 1.0, 0.65)
+	drop_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	drop_mesh.material = drop_mat
+	_rain_particles.mesh = drop_mesh
+	_rain_particles.position = Vector3(0, 10.0, -4.0)
+	_car.add_child(_rain_particles)
+
+
+func _spawn_ai_grid() -> void:
+	if _config.session_type != "race":
+		return
+	var all_teams := GameState.get_all_teams()
+	var entrants: Array[Dictionary] = []
+
+	# Напарник игрока
+	entrants.append({
+		"driver_id": "%s_teammate" % _config.player_team_id,
+		"name": str(_team.get("teammate", "Напарник")),
+		"code": _make_code(str(_team.get("teammate", "TEA"))),
+		"team": _team,
+		"teammate": true,
+	})
+
+	# Лидеры остальных 8 команд
+	for t: Variant in all_teams:
+		if not (t is Dictionary):
+			continue
+		var td: Dictionary = t
+		var tid := str(td.get("id", ""))
+		if tid == _config.player_team_id:
+			continue
+		var lead := str(td.get("lead_driver", "Пилот"))
+		entrants.append({
+			"driver_id": "%s_lead" % tid,
+			"name": lead,
+			"code": _make_code(lead),
+			"team": td,
+			"teammate": false,
+		})
+
+	# Сортируем соперников по скорости, чтобы лидеры (Red Boar, Liyue, Fontaine) были впереди
+	entrants.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var sa: Dictionary = (a["team"] as Dictionary).get("stats", {})
+		var sb: Dictionary = (b["team"] as Dictionary).get("stats", {})
+		var pa := int(sa.get("speed", 7)) + int(sa.get("downforce", 7))
+		var pb := int(sb.get("speed", 7)) + int(sb.get("downforce", 7))
+		return pa > pb
+	)
+
+	var compounds: Array[String] = ["soft", "medium", "hard"]
+	var slot_idx := 0
+	for entry: Dictionary in entrants:
+		if slot_idx == _player_grid_slot:
+			slot_idx += 1 # Слот занят игроком
+		var bot := AIDriver.new()
+		bot.name = "AI_%s" % str(entry["code"])
+		bot.track_builder = _track
+		add_child(bot)
+		var comp := compounds[slot_idx % compounds.size()]
+		bot.configure(
+			str(entry["driver_id"]),
+			str(entry["name"]),
+			str(entry["code"]),
+			entry["team"] as Dictionary,
+			bool(entry["teammate"]),
+			_config.difficulty,
+			comp,
+			_config.laps
+		)
+		bot.place_on_grid(slot_idx)
+		bot.set_controls_locked(true)
+		bot.lap_completed.connect(_on_ai_lap_completed)
+		_ai_drivers.append(bot)
+		slot_idx += 1
+
+
+func _make_code(driver_name: String) -> String:
+	var clean := driver_name.strip_edges().to_upper()
+	if clean.length() >= 3:
+		return clean.substr(0, 3)
+	return clean
+
+
+func _build_hud() -> void:
+	var hud_layer := CanvasLayer.new()
+	hud_layer.name = "RaceHUD"
+	add_child(hud_layer)
+
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(root)
+
+	# Верх-лево: информация о заезде, кругах и погоде
+	var top_left := _make_panel(Vector2(370, 174))
+	top_left.position = Vector2(28, 24)
+	root.add_child(top_left)
+
+	var tl_box := VBoxContainer.new()
+	tl_box.add_theme_constant_override("separation", 5)
+	top_left.add_child(tl_box)
+
+	var team_lbl := Label.new()
+	team_lbl.text = "%s • %s" % [str(_team.get("name", "")), str(_track.track_config.get("nation", "Тейват"))]
+	team_lbl.add_theme_font_size_override("font_size", 15)
+	team_lbl.add_theme_color_override("font_color", Color("#FACC15"))
+	tl_box.add_child(team_lbl)
+
+	_lap_label = Label.new()
+	_lap_label.text = "СТАРТ • 1 / %d" % _config.laps
+	_lap_label.add_theme_font_size_override("font_size", 26)
+	_lap_label.add_theme_color_override("font_color", Color("#F8FAFC"))
+	tl_box.add_child(_lap_label)
+
+	_time_label = Label.new()
+	_time_label.text = "ВРЕМЯ: 0:00.000"
+	_time_label.add_theme_font_size_override("font_size", 17)
+	_time_label.add_theme_color_override("font_color", Color("#E2E8F0"))
+	tl_box.add_child(_time_label)
+
+	_best_label = Label.new()
+	_best_label.text = "ЛУЧШИЙ: --:--.---"
+	_best_label.add_theme_font_size_override("font_size", 15)
+	_best_label.add_theme_color_override("font_color", Color("#38BDF8"))
+	tl_box.add_child(_best_label)
+
+	_weather_label = Label.new()
+	_weather_label.add_theme_font_size_override("font_size", 14)
+	_weather_label.add_theme_color_override("font_color", Color("#94A3B8"))
+	tl_box.add_child(_weather_label)
+
+	# F1 Timing Tower (P1..P10) слева под блоком круга
+	_timing_tower = F1TimingTower.new()
+	_timing_tower.position = Vector2(28, 210)
+	_timing_tower.size = Vector2(332, 430)
+	root.add_child(_timing_tower)
+
+	# Верх-центр: индикатор DRS + Слипстрим + 5 огней старта
+	_drs_panel = _make_panel(Vector2(250, 46))
+	_drs_panel.position = Vector2(835, 24)
+	root.add_child(_drs_panel)
+	_drs_label = Label.new()
+	_drs_label.text = "DRS ОЖИДАНИЕ"
+	_drs_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_drs_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_drs_label.add_theme_font_size_override("font_size", 18)
+	_drs_panel.add_child(_drs_label)
+
+	_slipstream_label = Label.new()
+	_slipstream_label.text = "SLIPSTREAM +SPEED"
+	_slipstream_label.position = Vector2(860, 76)
+	_slipstream_label.add_theme_font_size_override("font_size", 15)
+	_slipstream_label.add_theme_color_override("font_color", Color("#38BDF8"))
+	_slipstream_label.visible = false
+	root.add_child(_slipstream_label)
+
+	_lights_panel = _make_panel(Vector2(310, 74))
+	_lights_panel.position = Vector2(805, 110)
+	root.add_child(_lights_panel)
+	var lights_row := HBoxContainer.new()
+	lights_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	lights_row.add_theme_constant_override("separation", 18)
+	_lights_panel.add_child(lights_row)
+	for i: int in range(5):
+		var dot := ColorRect.new()
+		dot.custom_minimum_size = Vector2(38, 38)
+		dot.color = Color("#1E293B")
+		lights_row.add_child(dot)
+		_light_dots.append(dot)
+
+	# Верх-право (левее миникарты): Тим-радио
+	_radio_panel = _make_panel(Vector2(470, 118))
+	_radio_panel.position = Vector2(1180, 24)
+	_radio_panel.visible = false
+	root.add_child(_radio_panel)
+
+	var r_box := VBoxContainer.new()
+	r_box.add_theme_constant_override("separation", 6)
+	_radio_panel.add_child(r_box)
+
+	_radio_sender_lbl = Label.new()
+	_radio_sender_lbl.add_theme_font_size_override("font_size", 15)
+	_radio_sender_lbl.add_theme_color_override("font_color", Color("#38BDF8"))
+	r_box.add_child(_radio_sender_lbl)
+
+	_radio_text_lbl = Label.new()
+	_radio_text_lbl.add_theme_font_size_override("font_size", 17)
+	_radio_text_lbl.add_theme_color_override("font_color", Color("#F8FAFC"))
+	_radio_text_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	r_box.add_child(_radio_text_lbl)
+
+	# Панель запроса пит-стопа (справа под миникартой)
+	_pit_panel = _make_panel(Vector2(340, 190))
+	_pit_panel.position = Vector2(1556, 256)
+	_pit_panel.visible = false
+	root.add_child(_pit_panel)
+
+	var pit_box := VBoxContainer.new()
+	pit_box.add_theme_constant_override("separation", 5)
+	_pit_panel.add_child(pit_box)
+
+	_pit_status_lbl = Label.new()
+	_pit_status_lbl.add_theme_font_size_override("font_size", 16)
+	_pit_status_lbl.add_theme_color_override("font_color", Color("#FACC15"))
+	pit_box.add_child(_pit_status_lbl)
+
+	var pit_hint := Label.new()
+	pit_hint.text = "[1] Soft  [2] Medium  [3] Hard\n[4] Inter (Дождь)\n[5] Ремонт крыльев (+4с)\nСверни под арку PIT IN в свой бокс!"
+	pit_hint.add_theme_font_size_override("font_size", 14)
+	pit_hint.add_theme_color_override("font_color", Color("#E2E8F0"))
+	pit_box.add_child(pit_hint)
+
+	# Прогресс-бар пит-стопа по центру экрана
+	_pit_progress_panel = _make_panel(Vector2(420, 92))
+	_pit_progress_panel.position = Vector2(750, 480)
+	_pit_progress_panel.visible = false
+	root.add_child(_pit_progress_panel)
+	var pp_box := VBoxContainer.new()
+	pp_box.add_theme_constant_override("separation", 8)
+	_pit_progress_panel.add_child(pp_box)
+	var pp_lbl := Label.new()
+	pp_lbl.text = "ПИТ-СТОП: СМЕНА ШИН И ОБСЛУЖИВАНИЕ..."
+	pp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pp_lbl.add_theme_font_size_override("font_size", 16)
+	pp_lbl.add_theme_color_override("font_color", Color("#FACC15"))
+	pp_box.add_child(pp_lbl)
+	_pit_progress_bar = ProgressBar.new()
+	_pit_progress_bar.max_value = 100.0
+	_pit_progress_bar.custom_minimum_size = Vector2(0, 24)
+	pp_box.add_child(_pit_progress_bar)
+
+	# Верх-право: Миникарта трассы и позиций 10 пилотов
+	_minimap_widget = MinimapWidget.new()
+	_minimap_widget.position = Vector2(1666, 24)
+	_minimap_widget.size = Vector2(230, 220)
+	root.add_child(_minimap_widget)
+	_minimap_widget.setup_from_track(_track)
+
+	# Низ-право: Полупрозрачная векторная инфографика повреждений болида и 4 колёс
+	_telemetry_widget = CarTelemetryWidget.new()
+	_telemetry_widget.position = Vector2(1646, 796)
+	_telemetry_widget.size = Vector2(250, 260)
+	root.add_child(_telemetry_widget)
+	_telemetry_widget.bind_damage_system(_car.damage_system)
+
+	# Низ-центр: Компактная горизонтальная линия скорости у самого нижнего края
+	var dash := PanelContainer.new()
+	dash.custom_minimum_size = Vector2(780, 62)
+	dash.position = Vector2(570, 1008)
+	var dash_sb := StyleBoxFlat.new()
+	dash_sb.bg_color = Color(0.06, 0.08, 0.12, 0.62)
+	dash_sb.border_color = Color(0.32, 0.38, 0.48, 0.55)
+	dash_sb.set_border_width_all(1)
+	dash_sb.set_corner_radius_all(8)
+	dash_sb.content_margin_left = 14
+	dash_sb.content_margin_right = 14
+	dash_sb.content_margin_top = 5
+	dash_sb.content_margin_bottom = 5
+	dash.add_theme_stylebox_override("panel", dash_sb)
+	root.add_child(dash)
+
+	var d_box := VBoxContainer.new()
+	d_box.add_theme_constant_override("separation", 4)
+	dash.add_child(d_box)
+
+	var rpm_row := HBoxContainer.new()
+	rpm_row.add_theme_constant_override("separation", 5)
+	d_box.add_child(rpm_row)
+	for i: int in range(12):
+		var led := ColorRect.new()
+		led.custom_minimum_size = Vector2(0, 5)
+		led.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		led.color = Color("#1E293B")
+		rpm_row.add_child(led)
+		_rpm_leds.append(led)
+
+	var line_row := HBoxContainer.new()
+	line_row.add_theme_constant_override("separation", 12)
+	line_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	d_box.add_child(line_row)
+
+	var brk_lbl := Label.new()
+	brk_lbl.text = "BRK"
+	brk_lbl.add_theme_font_size_override("font_size", 11)
+	brk_lbl.add_theme_color_override("font_color", Color("#EF4444"))
+	line_row.add_child(brk_lbl)
+
+	_brake_bar = ProgressBar.new()
+	_brake_bar.max_value = 1.0
+	_brake_bar.show_percentage = false
+	_brake_bar.modulate = Color("#EF4444")
+	_brake_bar.custom_minimum_size = Vector2(88, 11)
+	_brake_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line_row.add_child(_brake_bar)
+
+	_gear_label = Label.new()
+	_gear_label.text = "N"
+	_gear_label.custom_minimum_size = Vector2(32, 0)
+	_gear_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_gear_label.add_theme_font_size_override("font_size", 32)
+	_gear_label.add_theme_color_override("font_color", Color("#FACC15"))
+	line_row.add_child(_gear_label)
+
+	_speed_label = Label.new()
+	_speed_label.text = "000"
+	_speed_label.custom_minimum_size = Vector2(76, 0)
+	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_speed_label.add_theme_font_size_override("font_size", 34)
+	_speed_label.add_theme_color_override("font_color", Color("#F8FAFC"))
+	line_row.add_child(_speed_label)
+
+	var kmh_lbl := Label.new()
+	kmh_lbl.text = "КМ/Ч"
+	kmh_lbl.add_theme_font_size_override("font_size", 12)
+	kmh_lbl.add_theme_color_override("font_color", Color("#94A3B8"))
+	line_row.add_child(kmh_lbl)
+
+	var thr_lbl := Label.new()
+	thr_lbl.text = "THR"
+	thr_lbl.add_theme_font_size_override("font_size", 11)
+	thr_lbl.add_theme_color_override("font_color", Color("#22C55E"))
+	line_row.add_child(thr_lbl)
+
+	_throttle_bar = ProgressBar.new()
+	_throttle_bar.max_value = 1.0
+	_throttle_bar.show_percentage = false
+	_throttle_bar.modulate = Color("#22C55E")
+	_throttle_bar.custom_minimum_size = Vector2(88, 11)
+	_throttle_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line_row.add_child(_throttle_bar)
+
+	var ers_lbl := Label.new()
+	ers_lbl.text = "ERS"
+	ers_lbl.add_theme_font_size_override("font_size", 11)
+	ers_lbl.add_theme_color_override("font_color", Color("#38BDF8"))
+	line_row.add_child(ers_lbl)
+
+	_ers_bar = ProgressBar.new()
+	_ers_bar.max_value = 100.0
+	_ers_bar.show_percentage = false
+	_ers_bar.custom_minimum_size = Vector2(100, 11)
+	_ers_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line_row.add_child(_ers_bar)
+
+	_cam_label = Label.new()
+	_cam_label.text = "Chase [C]"
+	_cam_label.add_theme_font_size_override("font_size", 12)
+	_cam_label.add_theme_color_override("font_color", Color("#94A3B8"))
+	line_row.add_child(_cam_label)
+
+
+func _build_pause_menu() -> void:
+	var pause_layer := CanvasLayer.new()
+	pause_layer.name = "PauseLayer"
+	pause_layer.layer = 50
+	pause_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(pause_layer)
+
+	_pause_overlay = Control.new()
+	_pause_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pause_overlay.visible = false
+	_pause_overlay.process_mode = Node.PROCESS_MODE_ALWAYS
+	pause_layer.add_child(_pause_overlay)
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.06, 0.80)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pause_overlay.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pause_overlay.add_child(center)
+
+	var panel := _make_panel(Vector2(540, 670))
+	center.add_child(panel)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	panel.add_child(box)
+
+	var title := Label.new()
+	title.text = "ПАУЗА ЗАЕЗДА"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 30)
+	title.add_theme_color_override("font_color", Color("#F8FAFC"))
+	box.add_child(title)
+
+	var resume_btn := _make_pause_btn("Продолжить гонку", false)
+	resume_btn.pressed.connect(_toggle_pause)
+	box.add_child(resume_btn)
+
+	var save_btn := _make_pause_btn("Сохранить / Загрузить", false)
+	save_btn.pressed.connect(func() -> void:
+		pause_layer.add_child(SaveLoadModal.new("save"))
+	)
+	box.add_child(save_btn)
+
+	var settings_btn := _make_pause_btn("Настройки звука и игры", false)
+	settings_btn.pressed.connect(func() -> void:
+		pause_layer.add_child(SettingsModal.new())
+	)
+	box.add_child(settings_btn)
+
+	var tut_btn := _make_pause_btn("Памятка пилота (Карточки)", false)
+	tut_btn.pressed.connect(func() -> void:
+		var modal := TutorialModal.new()
+		pause_layer.add_child(modal)
+	)
+	box.add_child(tut_btn)
+
+	_rain_test_btn = _make_pause_btn("Тест: Вызвать дождь шамачурлов", false)
+	_rain_test_btn.pressed.connect(func() -> void:
+		_weather.force_rain(not _weather.is_raining)
+		_rain_test_btn.text = "Тест: Остановить дождь" if _weather.is_raining else "Тест: Вызвать дождь шамачурлов"
+	)
+	box.add_child(_rain_test_btn)
+
+	_tc_check = CheckButton.new()
+	_tc_check.text = "Трекшн-контроль (TC)"
+	_tc_check.button_pressed = _car.assist_tc
+	_tc_check.toggled.connect(func(on: bool) -> void:
+		_car.assist_tc = on
+		GameState.assists["tc"] = on
+	)
+	box.add_child(_tc_check)
+
+	_abs_check = CheckButton.new()
+	_abs_check.text = "Антиблокировка тормозов (ABS)"
+	_abs_check.button_pressed = _car.assist_abs
+	_abs_check.toggled.connect(func(on: bool) -> void:
+		_car.assist_abs = on
+		GameState.assists["abs"] = on
+	)
+	box.add_child(_abs_check)
+
+	var choc_btn := _make_pause_btn("Переиграть за шоколадку", true)
+	choc_btn.pressed.connect(_on_replay_for_chocolate)
+	box.add_child(choc_btn)
+
+	_chocolate_toast = Label.new()
+	_chocolate_toast.text = ""
+	_chocolate_toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_chocolate_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_chocolate_toast.add_theme_font_size_override("font_size", 15)
+	_chocolate_toast.add_theme_color_override("font_color", Color("#FACC15"))
+	box.add_child(_chocolate_toast)
+
+	var team_btn := _make_pause_btn("Выбрать другую команду", false)
+	team_btn.pressed.connect(func() -> void:
+		SaveManager.save_profile()
+		get_tree().paused = false
+		SceneRouter.go_to_team_select()
+	)
+	box.add_child(team_btn)
+
+	var menu_btn := _make_pause_btn("В главное меню", false)
+	menu_btn.pressed.connect(func() -> void:
+		SaveManager.save_profile()
+		get_tree().paused = false
+		SceneRouter.go_to_main_menu()
+	)
+	box.add_child(menu_btn)
+
+
+func _make_pause_btn(text: String, highlight: bool) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.custom_minimum_size = Vector2(0, 44)
+	btn.add_theme_font_size_override("font_size", 18)
+	if highlight:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color("#78350F")
+		sb.border_color = Color("#FACC15")
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(8)
+		btn.add_theme_stylebox_override("normal", sb)
+	return btn
+
+
+func _make_panel(min_sz: Vector2) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = min_sz
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.08, 0.12, 0.85)
+	sb.border_color = Color(0.32, 0.38, 0.48, 0.75)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(8)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	sb.content_margin_top = 12
+	sb.content_margin_bottom = 12
+	panel.add_theme_stylebox_override("panel", sb)
+	return panel
+
+
+func _process(delta: float) -> void:
+	if Input.is_action_just_pressed("pause_toggle") and not _chocolate_restarting and not _race_finished:
+		_toggle_pause()
+
+	if get_tree().paused or _race_finished:
+		return
+
+	if not _race_started:
+		_process_start_lights(delta)
+		_update_hud_values(delta)
+		return
+
+	if Input.is_action_just_pressed("reset_car"):
+		_reset_car_on_track()
+
+	_handle_pit_input()
+
+	_total_race_time += delta
+	_lap_time += delta
+
+	# Погода и визуальный дождь
+	_weather.update_weather(delta)
+	_car.track_wetness = _weather.track_wetness
+	_track.set_wetness_visual(_weather.track_wetness)
+	if _sun != null:
+		_sun.light_energy = lerpf(1.35, 0.72, _weather.track_wetness)
+
+	# ИИ-соперники
+	for bot: AIDriver in _ai_drivers:
+		bot.step_ai(delta, _weather.track_wetness, _weather.is_raining, _car.global_position)
+
+	_update_player_pit_stop(delta)
+	_update_lap_tracking()
+	_update_slipstream_and_drs()
+	_update_hud_values(delta)
+
+	_tower_refresh_timer -= delta
+	if _tower_refresh_timer <= 0.0:
+		_tower_refresh_timer = 0.2
+		_refresh_timing_tower()
+
+
+func _process_start_lights(delta: float) -> void:
+	_countdown_timer -= delta
+	if _countdown_timer > 0.0:
+		return
+
+	if _countdown_stage < 5:
+		_light_dots[_countdown_stage].color = Color("#EF4444")
+		_countdown_stage += 1
+		_track.set_start_lights(_countdown_stage, false)
+		AudioManager.play_sfx("res://assets/audio/sfx/start_beep.wav")
+		_countdown_timer = 0.62 if _countdown_stage < 5 else randf_range(0.55, 1.05)
+	elif _countdown_stage == 5:
+		_countdown_stage = 6
+		_race_started = true
+		_track.set_start_lights(0, true)
+		for dot: ColorRect in _light_dots:
+			dot.color = Color("#22C55E")
+		AudioManager.play_sfx("res://assets/audio/sfx/start_go.wav")
+		_car.set_controls_locked(false)
+		for bot: AIDriver in _ai_drivers:
+			bot.set_controls_locked(false)
+		_lap_label.text = "КРУГ 1 / %d" % _config.laps
+		var tw := create_tween()
+		tw.tween_interval(1.1)
+		tw.tween_callback(func() -> void:
+			if is_instance_valid(_lights_panel):
+				_lights_panel.visible = false
+		)
+
+
+func _handle_pit_input() -> void:
+	if Input.is_action_just_pressed("pit_request") and not _car.in_pit_stop:
+		_pit_requested = not _pit_requested
+		_pit_panel.visible = _pit_requested
+		_track.highlight_player_pit_box(_config.player_team_id, _pit_requested)
+		if _pit_requested:
+			_update_pit_panel_text()
+			_show_radio("ПИТ-УОЛЛ", "Боксы готовы! Выбери шины [1..4] и сверни направо под арку PIT IN.", 3.8)
+
+	if _pit_requested and not _car.in_pit_stop:
+		if Input.is_key_pressed(KEY_1):
+			_pit_target_compound = "soft"
+			_update_pit_panel_text()
+		elif Input.is_key_pressed(KEY_2):
+			_pit_target_compound = "medium"
+			_update_pit_panel_text()
+		elif Input.is_key_pressed(KEY_3):
+			_pit_target_compound = "hard"
+			_update_pit_panel_text()
+		elif Input.is_key_pressed(KEY_4):
+			_pit_target_compound = "inter"
+			_update_pit_panel_text()
+		elif Input.is_key_pressed(KEY_5):
+			_pit_repair_wings = true
+			_update_pit_panel_text()
+
+
+func _update_pit_panel_text() -> void:
+	var wing_txt := "ДА (+4с)" if _pit_repair_wings else "Нет"
+	_pit_status_lbl.text = "ПИТ ЗАПРОШЕН • Шины: %s\nРемонт крыльев: %s" % [_pit_target_compound.to_upper(), wing_txt]
+
+
+func _update_player_pit_stop(delta: float) -> void:
+	if _pit_exit_cooldown > 0.0:
+		_pit_exit_cooldown -= delta
+
+	if _car.in_pit_stop:
+		_pit_stop_timer -= delta
+		_pit_progress_bar.value = clampf((1.0 - _pit_stop_timer / _pit_stop_total) * 100.0, 0.0, 100.0)
+		if _pit_stop_timer <= 0.0:
+			_car.in_pit_stop = false
+			_pit_requested = false
+			_pit_exit_cooldown = 8.0
+			_pit_panel.visible = false
+			_pit_progress_panel.visible = false
+			_track.highlight_player_pit_box(_config.player_team_id, false)
+			_car.tire_system.change_compound(_pit_target_compound)
+			if _pit_repair_wings:
+				_car.damage_system.repair_wings()
+				_pit_repair_wings = false
+			_pit_stops_count += 1
+			_show_radio("ПИТ-УОЛЛ", "Готово, выезжай через PIT EXIT! Новые %s на трассе." % _pit_target_compound.to_upper(), 3.4)
+		return
+
+	var on_pit := _track.is_on_pit_lane(_car.global_position)
+	_car.pit_limiter_active = on_pit
+	if _pit_exit_cooldown <= 0.0 and on_pit and (_pit_requested or _car.speed_kmh < 105.0):
+		if _track.is_in_team_pit_box(_car.global_position, _config.player_team_id):
+			_car.in_pit_stop = true
+			_pit_stop_total = 2.8 + (4.0 if _pit_repair_wings else 0.0)
+			_pit_stop_timer = _pit_stop_total
+			_pit_progress_panel.visible = true
+			AudioManager.play_sfx("res://assets/audio/sfx/pit_wheelgun.wav")
+
+
+func _update_lap_tracking() -> void:
+	var prog := _track.get_progress_at(_car.global_position)
+	var s1 := float(_track.sector_splits[0]) if _track.sector_splits.size() > 0 else 0.33
+	var s2 := float(_track.sector_splits[1]) if _track.sector_splits.size() > 1 else 0.66
+
+	if prog >= s1 and prog < s2:
+		_passed_s1 = true
+	elif prog >= s2:
+		_passed_s2 = true
+
+	if _prev_progress > 0.82 and prog < 0.18:
+		if _player_lap == 0:
+			_player_lap = 1
+			_lap_time = 0.0
+			_passed_s1 = false
+			_passed_s2 = false
+			_lap_label.text = "КРУГ 1 / %d" % _config.laps
+		elif _passed_s1 and _passed_s2:
+			if _best_lap <= 0.0 or _lap_time < _best_lap:
+				_best_lap = _lap_time
+				_best_label.text = "ЛУЧШИЙ: %s" % _format_time(_best_lap)
+			if _fastest_lap_time <= 0.0 or _lap_time < _fastest_lap_time:
+				_fastest_lap_time = _lap_time
+				_fastest_lap_driver_id = "%s_player" % _config.player_team_id
+				_fastest_lap_code = "YUR"
+			_player_lap += 1
+			_lap_time = 0.0
+			_passed_s1 = false
+			_passed_s2 = false
+			if _player_lap > _config.laps:
+				if _config.session_type != "race":
+					_finish_solo_session(_best_lap)
+				else:
+					_finish_race()
+				return
+			_lap_label.text = "КРУГ %d / %d" % [_player_lap, _config.laps]
+			_weather.on_lap_changed(_player_lap)
+			if _player_lap == 2:
+				_show_radio("ПИТ-УОЛЛ", "DRS активирован! Используй [E] в зелёных зонах в пределах 1.5с за соперником.", 4.0)
+
+	_player_total_progress = (prog - 1.0) if _player_lap == 0 else (float(_player_lap - 1) + prog)
+	_prev_progress = prog
+
+
+func _update_slipstream_and_drs() -> void:
+	if _ai_drivers.is_empty():
+		_car.slipstream_active = false
+		_slipstream_label.visible = false
+		_car.drs_allowed_by_race = true
+		return
+	var min_ahead_dist := 9999.0
+	for bot: AIDriver in _ai_drivers:
+		if bot.total_progress > _player_total_progress:
+			var d := _car.global_position.distance_to(bot.global_position)
+			if d < min_ahead_dist:
+				min_ahead_dist = d
+	_car.slipstream_active = min_ahead_dist < 26.0
+	_slipstream_label.visible = _car.slipstream_active
+	_car.drs_allowed_by_race = (_player_lap >= 2) and (min_ahead_dist < 52.0)
+
+
+func _on_ai_lap_completed(bot: AIDriver, _lap_num: int, lap_t: float) -> void:
+	if lap_t > 5.0 and (_fastest_lap_time <= 0.0 or lap_t < _fastest_lap_time):
+		_fastest_lap_time = lap_t
+		_fastest_lap_driver_id = bot.driver_id
+		_fastest_lap_code = bot.short_code
+
+
+func _refresh_timing_tower() -> void:
+	var table := _collect_live_standings()
+	var status := "FINISH" if _race_finished else ("PIT" if _car.pit_limiter_active else ("RAIN" if _weather.is_raining else "GREEN"))
+	var fl_str := _format_time(_fastest_lap_time) if _fastest_lap_time > 0.0 else "--:--.---"
+	_timing_tower.update_standings(table, _player_lap, _config.laps, status, _fastest_lap_driver_id, fl_str, _fastest_lap_code)
+
+	var minimap_racers: Array[Dictionary] = []
+	for i: int in range(table.size()):
+		var entry: Dictionary = table[i]
+		minimap_racers.append({
+			"world_pos": entry.get("world_pos", Vector3.ZERO),
+			"color": entry.get("color", Color.WHITE),
+			"is_player": bool(entry["is_player"]),
+			"is_leader": i == 0,
+		})
+		# Мем «ТУТУТУТУ», если Red Boar вырывается вперёд или обгоняет игрока
+		if str(entry["team_id"]) == "red_boar" and (i + 1) < _last_red_boar_pos and _race_started:
+			if i == 0 and _last_red_boar_pos > 1:
+				AudioManager.play_sfx("res://assets/audio/music/tutututu_meme.ogg")
+				_show_radio("ПАДДОК", "ТУТУТУТУ! Кинич (Red Boar Racing) захватывает лидерство!", 3.8)
+		if str(entry["team_id"]) == "red_boar":
+			_last_red_boar_pos = i + 1
+	_minimap_widget.update_racers(minimap_racers)
+
+
+func _collect_live_standings() -> Array[Dictionary]:
+	var list: Array[Dictionary] = []
+	var player_colors: Dictionary = _team.get("colors", {})
+	list.append({
+		"driver_id": "%s_player" % _config.player_team_id,
+		"name": GameState.player_name,
+		"code": "YUR",
+		"team_id": _config.player_team_id,
+		"team_name": str(_team.get("name", "")),
+		"color": Color.from_string(str(player_colors.get("primary", "#FACC15")), Color.YELLOW),
+		"is_player": true,
+		"start_grid_pos": _player_grid_slot + 1,
+		"world_pos": _car.global_position,
+		"total_progress": _player_total_progress,
+		"finished": _race_finished,
+		"finish_time": _total_race_time + float(_player_penalties_sec),
+		"best_lap": _best_lap,
+		"penalties_sec": _player_penalties_sec,
+		"compound": _car.tire_system.compound,
+		"in_pit": _car.in_pit_stop or _car.pit_limiter_active,
+	})
+	for bot: AIDriver in _ai_drivers:
+		list.append({
+			"driver_id": bot.driver_id,
+			"name": bot.display_name,
+			"code": bot.short_code,
+			"team_id": bot.team_id,
+			"team_name": str(GameState.get_team(bot.team_id).get("name", "")),
+			"color": bot.team_color,
+			"is_player": false,
+			"start_grid_pos": bot.start_grid_pos,
+			"world_pos": bot.global_position,
+			"total_progress": bot.total_progress,
+			"finished": bot.finished,
+			"finish_time": bot.finish_time,
+			"best_lap": bot.best_lap_sec,
+			"penalties_sec": bot.penalties_sec,
+			"compound": bot.tire_system.compound,
+			"in_pit": bot.in_pit_stop,
+		})
+
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if bool(a["finished"]) != bool(b["finished"]):
+			return bool(a["finished"])
+		if bool(a["finished"]):
+			return float(a["finish_time"]) < float(b["finish_time"])
+		return float(a["total_progress"]) > float(b["total_progress"])
+	)
+	return list
+
+
+func _update_hud_values(delta: float) -> void:
+	if _car == null:
+		return
+	_time_label.text = "ВРЕМЯ: %s" % _format_time(_lap_time)
+	_speed_label.text = "%03d" % int(round(_car.speed_kmh))
+	_gear_label.text = _car.gear
+	_ers_bar.value = clampf((_car.ers_charge / maxf(1.0, _car.base_ers_capacity)) * 100.0, 0.0, 100.0)
+	_throttle_bar.value = _car.throttle_val
+	_brake_bar.value = _car.brake_val
+	_telemetry_widget.update_tires(_car.tire_system.wear, _car.tire_system.compound)
+
+	# Погода в верхнем блоке
+	if _weather.is_raining:
+		_weather_label.text = "ПОГОДА: ДОЖДЬ • ВЛАЖН. %d%%" % int(round(_weather.track_wetness * 100.0))
+		_weather_label.add_theme_color_override("font_color", Color("#38BDF8"))
+	elif _weather.is_fake_shamachurl and _weather.forecast_rain_pct >= 50:
+		_weather_label.text = "ПРОГНОЗ: 90% ШАМАЧУРЛЫ!"
+		_weather_label.add_theme_color_override("font_color", Color("#FACC15"))
+	else:
+		_weather_label.text = "ПОГОДА: СУХО (%d%%)" % _weather.forecast_rain_pct
+		_weather_label.add_theme_color_override("font_color", Color("#94A3B8"))
+
+	var lit_count := int(round(_car.rpm_ratio * float(_rpm_leds.size())))
+	for i: int in range(_rpm_leds.size()):
+		if i < lit_count:
+			_rpm_leds[i].color = Color("#22C55E") if i < 4 else (Color("#EF4444") if i < 7 else Color("#38BDF8"))
+		else:
+			_rpm_leds[i].color = Color("#1E293B")
+
+	if _car.damage_system.get_state("rear_wing") == "critical":
+		_drs_label.text = "DRS ПОВРЕЖДЁН"
+		_drs_label.add_theme_color_override("font_color", Color("#EF4444"))
+	elif _weather.track_wetness >= 0.35:
+		_drs_label.text = "DRS ОТКЛЮЧЁН (ДОЖДЬ)"
+		_drs_label.add_theme_color_override("font_color", Color("#38BDF8"))
+	elif _car.drs_active:
+		_drs_label.text = "DRS ОТКРЫТ"
+		_drs_label.add_theme_color_override("font_color", Color("#22C55E"))
+	elif _car.drs_available:
+		_drs_label.text = "DRS ГОТОВ [E]"
+		_drs_label.add_theme_color_override("font_color", Color("#FACC15"))
+	else:
+		_drs_label.text = "DRS ОЖИДАНИЕ"
+		_drs_label.add_theme_color_override("font_color", Color("#64748B"))
+
+	if _radio_timer > 0.0:
+		_radio_timer -= delta
+		if _radio_timer <= 0.0:
+			_radio_panel.visible = false
+
+
+func _on_rain_state_changed(is_raining: bool) -> void:
+	if _rain_particles != null:
+		_rain_particles.emitting = is_raining
+
+
+func _on_car_impact(node_id: String, state: String, _speed_mps: float) -> void:
+	_had_crash = true
+	var part_ru := DamageSystem.get_node_label_ru(node_id)
+	var eng := str(_team.get("engineer", "Инженер")).to_upper()
+	if state == "critical":
+		_show_radio("ИНЖЕНЕР %s" % eng, "Критично: %s! Заезжай в боксы [P] -> [5]!" % part_ru, 4.5)
+	elif state == "warning":
+		_show_radio("ИНЖЕНЕР %s" % eng, "Урон узла: %s (жёлтый статус)." % part_ru, 3.6)
+
+
+func _on_ai_contact(_ai_driver: Node, speed_mps: float) -> void:
+	if speed_mps < 15.0:
+		return
+	var now_ms := Time.get_ticks_msec()
+	if (now_ms - _last_ai_contact_ms) < 2200:
+		return
+	_last_ai_contact_ms = now_ms
+	_contact_warnings += 1
+	if _contact_warnings == 1:
+		_show_radio("СТЮАРД НЁВИЛЛЕТ", "Предупреждение за опасный контакт. Соблюдайте верховенство апекса!", 4.2)
+	else:
+		_player_penalties_sec += 5
+		_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +5 секунд! Неуважение к сопернику на трассе.", 4.5)
+
+
+func _on_camera_changed(mode_name: String) -> void:
+	_cam_label.text = "%s [C]" % mode_name
+
+
+func _show_radio(sender: String, message: String, duration: float) -> void:
+	_radio_sender_lbl.text = "RADIO • %s" % sender
+	_radio_text_lbl.text = message
+	_radio_panel.visible = true
+	_radio_timer = duration
+	AudioManager.play_sfx("res://assets/audio/sfx/radio_beep_in.wav")
+
+
+func _reset_car_on_track() -> void:
+	if _car == null or _track == null:
+		return
+	var prog := _track.get_progress_at(_car.global_position)
+	var xf := _track.get_transform_at_progress(prog)
+	xf.origin.y = 0.25
+	_car.global_transform = xf
+	_car.velocity = Vector3.ZERO
+
+
+func _toggle_pause() -> void:
+	var next_paused := not get_tree().paused
+	get_tree().paused = next_paused
+	_pause_overlay.visible = next_paused
+
+
+func _on_manual_save() -> void:
+	if SaveManager.save_profile():
+		_chocolate_toast.text = "Прогресс сохранён! (Этап %d/%d)" % [SeasonManager.current_round + 1, SeasonManager.calendar.size()]
+	else:
+		_chocolate_toast.text = "Не удалось записать файл сохранения."
+
+
+func _on_replay_for_chocolate() -> void:
+	if _chocolate_restarting:
+		return
+	_chocolate_restarting = true
+	var new_debt := GameState.add_chocolate_debt("Переигровка в %s" % _config.track_id)
+	AudioManager.play_sfx("res://assets/audio/sfx/chocolate_deal.wav")
+	_chocolate_toast.text = "Стюард Нёвиллет фиксирует апелляцию.\nДолг перед Тайным Сантой: %d шок. Перезапуск..." % new_debt
+	await get_tree().create_timer(1.1, true, false, true).timeout
+	get_tree().paused = false
+	SceneRouter.reload_current_race()
+
+
+func _finish_race() -> void:
+	if _race_finished:
+		return
+	_race_finished = true
+	_car.set_controls_locked(true)
+	for bot: AIDriver in _ai_drivers:
+		bot.set_controls_locked(true)
+
+	var final_table := _collect_live_standings()
+	var player_pos := 1
+	for i: int in range(final_table.size()):
+		if bool(final_table[i]["is_player"]):
+			player_pos = i + 1
+			break
+
+	var res := RaceResult.new()
+	res.session_type = _config.session_type
+	res.round_index = _config.round_index
+	res.completed = true
+	res.player_position = player_pos
+	res.best_lap_sec = _best_lap
+	res.total_time_sec = _total_race_time + float(_player_penalties_sec)
+	res.standings = final_table
+	res.player_telemetry = {
+		"damage": _car.damage_system.health.duplicate(true),
+		"pit_stops_count": _pit_stops_count,
+		"compounds_used": _car.tire_system.compounds_used.duplicate(),
+		"had_crash": _had_crash,
+		"neuvillette_penalties": maxi(0, _contact_warnings - 1),
+	}
+	GameState.last_race_result = res
+	if GameState.in_career_mode:
+		SeasonManager.record_race_finish(res)
+	else:
+		SaveManager.save_profile()
+	_show_finish_overlay(final_table, player_pos)
+
+
+func _finish_solo_session(lap_sec: float) -> void:
+	if _race_finished:
+		return
+	_race_finished = true
+	_car.set_controls_locked(true)
+
+	var layer := CanvasLayer.new()
+	layer.layer = 60
+	add_child(layer)
+
+	var overlay := Control.new()
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(overlay)
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.04, 0.08, 0.84)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(720, 520)
+	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 16))
+	center.add_child(panel)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	panel.add_child(box)
+
+	var title := Label.new()
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 28)
+	title.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	box.add_child(title)
+
+	if _config.session_type == "practice":
+		var info := SeasonManager.apply_practice_time(lap_sec)
+		title.text = "✦  ПРАКТИКА ЗАВЕРШЕНА: %s!  ✦" % str(info["medal"]).to_upper()
+		var lbl := Label.new()
+		lbl.text = "Время круга: %s\nНаграда: +%d очка(ов) развития болида!" % [_format_time(lap_sec), int(info["points"])]
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 22)
+		lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+		box.add_child(lbl)
+	else:
+		var q_res := SeasonManager.evaluate_qualifying(_config.session_type, lap_sec)
+		title.text = "✦  %s: ТВОЯ ПОЗИЦИЯ P%d  ✦" % [_config.session_type.to_upper(), int(q_res["player_pos"])]
+		var table: Array = q_res.get("table", [])
+		for i: int in range(mini(10, table.size())):
+			var e: Dictionary = table[i]
+			var row_lbl := Label.new()
+			row_lbl.text = "P%-2d  %-16s  [%s]   %s" % [i + 1, str(e["name"]), str(e["team_name"]), _format_time(float(e["lap_sec"]))]
+			row_lbl.add_theme_font_size_override("font_size", 17)
+			row_lbl.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if bool(e["is_player"]) else GenshinTheme.TEXT_LIGHT)
+			box.add_child(row_lbl)
+
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(spacer)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 14)
+	box.add_child(btn_row)
+
+	var choc_btn := Button.new()
+	choc_btn.text = "Переиграть за шоколадку"
+	choc_btn.custom_minimum_size = Vector2(0, 50)
+	choc_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	GenshinTheme.style_button(choc_btn, false, 17)
+	choc_btn.pressed.connect(func() -> void:
+		GameState.add_chocolate_debt("Переигровка в %s" % _config.session_type)
+		SceneRouter.reload_current_race()
+	)
+	btn_row.add_child(choc_btn)
+
+	var hub_btn := Button.new()
+	hub_btn.text = "Вернуться в паддок уик-энда"
+	hub_btn.custom_minimum_size = Vector2(0, 50)
+	hub_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	GenshinTheme.style_button(hub_btn, true, 18)
+	hub_btn.pressed.connect(func() -> void: SceneRouter.go_to_weekend_hub())
+	btn_row.add_child(hub_btn)
+
+
+func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 60
+	add_child(layer)
+
+	_finish_overlay = Control.new()
+	_finish_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(_finish_overlay)
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.06, 0.86)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_finish_overlay.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_finish_overlay.add_child(center)
+
+	var panel := _make_panel(Vector2(860, 680))
+	center.add_child(panel)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	panel.add_child(box)
+
+	var title := Label.new()
+	title.text = "ФИНИШ ГРАН-ПРИ! ТВОЁ МЕСТО: P%d" % player_pos
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 32)
+	title.add_theme_color_override("font_color", Color("#FACC15") if player_pos <= 3 else Color("#F8FAFC"))
+	box.add_child(title)
+
+	for i: int in range(mini(10, table.size())):
+		var e: Dictionary = table[i]
+		var pts := SeasonManager.F1_POINTS[i] if i < SeasonManager.F1_POINTS.size() else 0
+		var pen := int(e.get("penalties_sec", 0))
+		var pen_txt := " (+%dс штраф)" % pen if pen > 0 else ""
+		var row_lbl := Label.new()
+		row_lbl.text = "P%-2d  %-16s  [%s]  +%d оч.%s" % [
+			i + 1,
+			str(e.get("name", "")),
+			str(e.get("team_name", "")),
+			pts,
+			pen_txt,
+		]
+		row_lbl.add_theme_font_size_override("font_size", 18)
+		row_lbl.add_theme_color_override("font_color", Color("#FACC15") if bool(e["is_player"]) else Color("#E2E8F0"))
+		box.add_child(row_lbl)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 14)
+	box.add_child(btn_row)
+
+	var choc_btn := _make_pause_btn("Переиграть за шоколадку", true)
+	choc_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	choc_btn.pressed.connect(func() -> void:
+		GameState.add_chocolate_debt("Переигровка после финиша")
+		SceneRouter.reload_current_race()
+	)
+	btn_row.add_child(choc_btn)
+
+	var retry_btn := _make_pause_btn("Проехать ещё раз", false)
+	retry_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	retry_btn.pressed.connect(func() -> void: SceneRouter.reload_current_race())
+	btn_row.add_child(retry_btn)
+
+	var menu_btn := _make_pause_btn("К пост-гоночному разбору (ВН)" if GameState.in_career_mode else "В главное меню", false)
+	menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	menu_btn.pressed.connect(func() -> void:
+		if GameState.in_career_mode:
+			if _config.round_index == 0:
+				SceneRouter.go_to_vn("round_01_post", 0)
+			else:
+				SeasonManager.advance_to_next_round()
+				SceneRouter.go_to_weekend_hub()
+		else:
+			SceneRouter.go_to_main_menu()
+	)
+	btn_row.add_child(menu_btn)
+
+
+func _format_time(sec: float) -> String:
+	var mins := int(sec / 60.0)
+	var rem := fmod(sec, 60.0)
+	return "%d:%06.3f" % [mins, rem]

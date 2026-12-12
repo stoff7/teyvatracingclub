@@ -1,0 +1,285 @@
+extends Node
+## Управление календарём 9 Гран-при, погодным сидом, практикой, квалой Q1/Q2 и очками F1.
+
+const F1_POINTS: Array[int] = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
+const RANDOM_RAIN_ELIGIBLE: Array[String] = ["inazuma", "sumeru_forest", "nodkrai"]
+
+var calendar: Array = [
+	{"round": 0, "track_id": "mondstadt", "title": "Гран-при Мондштадта", "prototype": "Монца", "weather_mode": "dry"},
+	{"round": 1, "track_id": "liyue", "title": "Гран-при Ли Юэ", "prototype": "Баку", "weather_mode": "dry"},
+	{"round": 2, "track_id": "inazuma", "title": "Гран-при Инадзумы", "prototype": "Сузука", "weather_mode": "dry"},
+	{"round": 3, "track_id": "sumeru_forest", "title": "Гран-при Сумеру: Лес", "prototype": "Red Bull Ring", "weather_mode": "dry"},
+	{"round": 4, "track_id": "sumeru_desert", "title": "Гран-при Сумеру: Пустыня", "prototype": "Бахрейн", "weather_mode": "fake_shamachurl"},
+	{"round": 5, "track_id": "fontaine", "title": "Гран-при Фонтейна", "prototype": "Монако", "weather_mode": "planned_rain"},
+	{"round": 6, "track_id": "natlan", "title": "Гран-при Натлана", "prototype": "Интерлагос", "weather_mode": "dry"},
+	{"round": 7, "track_id": "nodkrai", "title": "Гран-при Нод-Края", "prototype": "Сильверстоун", "weather_mode": "dry"},
+	{"round": 8, "track_id": "snezhnaya", "title": "Гран-при Снежной", "prototype": "Спа-Франкоршам", "weather_mode": "dry"},
+]
+
+var current_round: int = 0
+var weekend_phase: String = "vn_pre" # vn_pre | practice | q1 | q2 | strategy | race | vn_post
+var practice_done: bool = false
+var q1_done: bool = false
+var q2_done: bool = false
+var player_grid_pos: int = 5
+var q1_results: Array = []
+var q2_results: Array = []
+
+var random_rain_track_id: String = "inazuma"
+var qualifying_grid: Array = []
+var round_results: Array = []
+var driver_points: Dictionary = {}
+var constructor_points: Dictionary = {}
+
+
+func get_round_info(round_idx: int) -> Dictionary:
+	if calendar.is_empty():
+		return {"round": 0, "track_id": "mondstadt", "title": "Гран-при Мондштадта", "prototype": "Монца", "weather_mode": "dry"}
+	var idx := clampi(round_idx, 0, calendar.size() - 1)
+	var item: Variant = calendar[idx]
+	if item is Dictionary:
+		return item as Dictionary
+	return calendar[0] as Dictionary
+
+
+func start_new_season() -> void:
+	current_round = 0
+	weekend_phase = "vn_pre"
+	practice_done = false
+	q1_done = false
+	q2_done = false
+	player_grid_pos = 5
+	q1_results.clear()
+	q2_results.clear()
+	qualifying_grid.clear()
+	round_results.clear()
+	random_rain_track_id = RANDOM_RAIN_ELIGIBLE[randi() % RANDOM_RAIN_ELIGIBLE.size()]
+	driver_points.clear()
+	constructor_points.clear()
+	for team: Variant in GameState.get_all_teams():
+		if team is Dictionary:
+			var tid: String = str((team as Dictionary).get("id", ""))
+			constructor_points[tid] = 0
+			driver_points[tid] = 0
+
+
+func get_reference_lap_sec(track_id: String = "") -> float:
+	var tid := track_id if track_id != "" else str(get_round_info(current_round).get("track_id", "mondstadt"))
+	var path := "res://data/tracks/%s.json" % tid
+	if not FileAccess.file_exists(path):
+		return 26.2
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return 26.2
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	if not (parsed is Dictionary):
+		return 26.2
+	var pts: Array = (parsed as Dictionary).get("points", [])
+	if pts.size() < 3:
+		return 26.2
+	var total_len := 0.0
+	for i: int in range(pts.size()):
+		var a: Array = pts[i]
+		var b: Array = pts[(i + 1) % pts.size()]
+		var va := Vector3(float(a[0]), float(a[1]), float(a[2]))
+		var vb := Vector3(float(b[0]), float(b[1]), float(b[2]))
+		total_len += va.distance_to(vb)
+	# Ориентировочная средняя скорость болида F1 с учётом ERS/DRS (~79 м/с)
+	return maxf(18.0, total_len / 79.0)
+
+
+func get_practice_targets() -> Dictionary:
+	var ref := get_reference_lap_sec()
+	return {
+		"gold": snappedf(ref * 1.05, 0.1),
+		"silver": snappedf(ref * 1.15, 0.1),
+	}
+
+
+func simulate_practice() -> Dictionary:
+	practice_done = true
+	weekend_phase = "q1"
+	GameState.development_points += 2
+	SaveManager.save_profile()
+	return {"medal": "Серебро", "points": 2, "simulated": true}
+
+
+func apply_practice_time(lap_sec: float) -> Dictionary:
+	var targets := get_practice_targets()
+	var medal := "Бронза"
+	var pts := 1
+	if lap_sec > 0.0 and lap_sec <= float(targets["gold"]):
+		medal = "Золото"
+		pts = 3
+	elif lap_sec > 0.0 and lap_sec <= float(targets["silver"]):
+		medal = "Серебро"
+		pts = 2
+	practice_done = true
+	weekend_phase = "q1"
+	GameState.development_points += pts
+	SaveManager.save_profile()
+	return {"medal": medal, "points": pts, "lap_sec": lap_sec, "simulated": false}
+
+
+func evaluate_qualifying(stage: String, player_lap_sec: float) -> Dictionary:
+	var table: Array = []
+	var player_team := GameState.get_team(GameState.selected_team_id)
+	table.append({
+		"driver_id": "%s_player" % GameState.selected_team_id,
+		"name": GameState.player_name,
+		"team_id": GameState.selected_team_id,
+		"team_name": str(player_team.get("name", "")),
+		"is_player": true,
+		"lap_sec": maxf(15.0, player_lap_sec),
+	})
+
+	var ref := get_reference_lap_sec()
+	var diff_shift := 1.6 if GameState.difficulty == "rookie" else (-1.0 if GameState.difficulty == "tutututu" else 0.0)
+	var season_pace_gain := -0.12 * float(current_round)
+	var all_teams := GameState.get_all_teams()
+
+	# Напарник (реалистичный темп в пределах ~1.5с пелотона)
+	var tm_stats: Dictionary = player_team.get("stats", {})
+	var tm_spd := float(tm_stats.get("speed", 7)) + float(tm_stats.get("downforce", 7))
+	var tm_time := ref + (16.0 - tm_spd) * 0.16 + diff_shift + season_pace_gain + randf_range(-0.22, 0.22)
+	table.append({
+		"driver_id": "%s_teammate" % GameState.selected_team_id,
+		"name": str(player_team.get("teammate", "Напарник")),
+		"team_id": GameState.selected_team_id,
+		"team_name": str(player_team.get("name", "")),
+		"is_player": false,
+		"lap_sec": tm_time,
+	})
+
+	for t: Variant in all_teams:
+		if not (t is Dictionary):
+			continue
+		var td: Dictionary = t
+		var tid := str(td.get("id", ""))
+		if tid == GameState.selected_team_id:
+			continue
+		var st: Dictionary = td.get("stats", {})
+		var rating := float(st.get("speed", 7)) + float(st.get("downforce", 7))
+		var ai_time := ref + (16.0 - rating) * 0.18 + diff_shift + season_pace_gain + randf_range(-0.25, 0.25)
+		if tid == "red_boar":
+			ai_time -= 0.35
+		table.append({
+			"driver_id": "%s_lead" % tid,
+			"name": str(td.get("lead_driver", "Пилот")),
+			"team_id": tid,
+			"team_name": str(td.get("name", "")),
+			"is_player": false,
+			"lap_sec": ai_time,
+		})
+
+	if stage == "q2" and q1_results.size() >= 6:
+		# Оставляем только топ-6 из Q1, заменяя время на Q2
+		var q2_ids: Array[String] = []
+		for i: int in range(6):
+			q2_ids.append(str((q1_results[i] as Dictionary).get("driver_id", "")))
+		var filtered: Array = []
+		for row: Variant in table:
+			var rd: Dictionary = row
+			if q2_ids.has(str(rd["driver_id"])):
+				if not bool(rd["is_player"]):
+					rd["lap_sec"] = float(rd["lap_sec"]) - randf_range(0.15, 0.45)
+				filtered.append(rd)
+		table = filtered
+
+	table.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["lap_sec"]) < float(b["lap_sec"])
+	)
+
+	var player_pos := 1
+	for i: int in range(table.size()):
+		if bool((table[i] as Dictionary)["is_player"]):
+			player_pos = i + 1
+			break
+
+	if stage == "q1":
+		q1_results = table
+		q1_done = true
+		player_grid_pos = player_pos
+		if player_pos <= 6:
+			weekend_phase = "q2"
+		else:
+			q2_done = true
+			weekend_phase = "strategy"
+	else:
+		q2_results = table
+		q2_done = true
+		player_grid_pos = player_pos
+		weekend_phase = "strategy"
+
+	qualifying_grid.clear()
+	for r: Variant in table:
+		qualifying_grid.append(str((r as Dictionary).get("team_id", "")))
+
+	SaveManager.save_profile()
+	return {
+		"stage": stage,
+		"player_pos": player_pos,
+		"advanced_to_q2": stage == "q1" and player_pos <= 6,
+		"table": table,
+	}
+
+
+func record_race_finish(res: RaceResult) -> void:
+	round_results.append(res.to_dict())
+	for i: int in range(mini(10, res.standings.size())):
+		var entry: Dictionary = res.standings[i]
+		var did := str(entry.get("driver_id", ""))
+		var tid := str(entry.get("team_id", ""))
+		var pts := F1_POINTS[i] if i < F1_POINTS.size() else 0
+		if did == res.fastest_lap_driver_id:
+			pts += 1
+		driver_points[did] = int(driver_points.get(did, 0)) + pts
+		constructor_points[tid] = int(constructor_points.get(tid, 0)) + pts
+	weekend_phase = "vn_post"
+	SaveManager.save_profile()
+
+
+func advance_to_next_round() -> void:
+	current_round = mini(current_round + 1, calendar.size() - 1)
+	weekend_phase = "vn_pre"
+	practice_done = false
+	q1_done = false
+	q2_done = false
+	player_grid_pos = 5
+	q1_results.clear()
+	q2_results.clear()
+	SaveManager.save_profile()
+
+
+func build_race_config(track_id: String = "mondstadt", session_type: String = "race", laps: int = 5) -> RaceConfig:
+	var resolved_track := track_id
+	if not FileAccess.file_exists("res://data/tracks/%s.json" % resolved_track):
+		resolved_track = "mondstadt"
+
+	var cfg := RaceConfig.new()
+	cfg.session_type = session_type
+	cfg.round_index = current_round
+	cfg.track_id = resolved_track
+	cfg.laps = laps
+	cfg.player_team_id = GameState.selected_team_id
+	cfg.difficulty = GameState.difficulty
+	cfg.assists = GameState.assists.duplicate(true)
+	cfg.upgrades = GameState.car_upgrades.duplicate(true)
+	cfg.starting_grid = qualifying_grid.duplicate() if not qualifying_grid.is_empty() else [GameState.selected_team_id]
+
+	var weather_mode := "dry"
+	for entry: Variant in calendar:
+		if entry is Dictionary and str((entry as Dictionary).get("track_id", "")) == track_id:
+			weather_mode = str((entry as Dictionary).get("weather_mode", "dry"))
+			break
+	if track_id == random_rain_track_id and weather_mode == "dry":
+		weather_mode = "random_rain"
+
+	cfg.weather_plan = {
+		"mode": weather_mode,
+		"start_state": "dry",
+		"rain_start_lap": 2 if weather_mode in ["planned_rain", "random_rain"] else -1,
+		"rain_end_lap": maxi(3, laps - 1) if weather_mode in ["planned_rain", "random_rain"] else -1,
+		"is_fake_shamachurl": weather_mode == "fake_shamachurl",
+	}
+	return cfg

@@ -1,0 +1,59 @@
+{
+  "id": "round_01_pre",
+  "title": "Этап 1 — Брифинг в Мондштадте",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_paddock"},
+      {"type": "bg", "bg_id": "track_mondstadt", "location": "Гран-при Мондштадта • Трасса Соколиных ветров"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Контракт с {team_name} подписан! Впереди длинные прямые Мондштадта и две зоны DRS."},
+      {"type": "branch_by_team", "cases": {
+        "liyue_jade": "team_liyue",
+        "red_boar": "team_redboar",
+        "barbatos_williams": "team_mond",
+        "fontaine_arrows": "team_fontaine",
+        "nodkrai_gp": "team_nodkrai"
+      }, "default": "team_default"}
+    ],
+    "team_liyue": [
+      {"type": "portrait", "slot": "right", "char_id": "zhongli", "name": "Чжун Ли", "emotion": "neutral"},
+      {"type": "say", "speaker": "Чжун Ли", "speaker_slot": "right", "text": "За шесть тысяч лет я видел много гонок. Главное — следовать 'El Plan'. Но если {engineer_name} скажет по радио 'We are checking...', просто жми газ."},
+      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "briefing_choice", "false_node": "briefing_choice"}
+    ],
+    "team_redboar": [
+      {"type": "portrait", "slot": "right", "char_id": "mavuika", "name": "Мавуика", "emotion": "happy"},
+      {"type": "say", "speaker": "Мавуика", "speaker_slot": "right", "text": "В Red Boar Racing мы признаём только первое место! И пусть во время обгона на прямой у соперников в голове звучит ТУТУТУТУ!"},
+      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "briefing_choice", "false_node": "briefing_choice"}
+    ],
+    "team_mond": [
+      {"type": "portrait", "slot": "right", "char_id": "venti", "name": "Венти", "emotion": "happy"},
+      {"type": "say", "speaker": "Венти", "speaker_slot": "right", "text": "Эхе! Домашний Гран-при! Ветер Барбатоса дует в спину, а {teammate_name} уже настроил антикрылья на максималку."},
+      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "briefing_choice", "false_node": "briefing_choice"}
+    ],
+    "team_fontaine": [
+      {"type": "portrait", "slot": "right", "char_id": "furina", "name": "Фурина", "emotion": "tense"},
+      {"type": "say", "speaker": "Фурина", "speaker_slot": "right", "text": "Помни, {player_name}: я уже приготовила запасные наушники на случай спорных решений Нёвиллета. Покажи им настоящее шоу!"},
+      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "briefing_choice", "false_node": "briefing_choice"}
+    ],
+    "team_nodkrai": [
+      {"type": "portrait", "slot": "right", "char_id": "varka", "name": "Варка", "emotion": "happy"},
+      {"type": "say", "speaker": "Варка", "speaker_slot": "right", "text": "Не подведи экспедицию! Секретный мотор Нод-Края любит высокие обороты и поздние торможения."},
+      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "briefing_choice", "false_node": "briefing_choice"}
+    ],
+    "team_default": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "{boss_name}", "emotion": "happy"},
+      {"type": "say", "speaker": "{boss_name}", "speaker_slot": "right", "text": "Твой инженер {engineer_name} и напарник {teammate_name} уже в боксах. Начинаем уик-энд с тренировки и квалификации!"},
+      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "briefing_choice", "false_node": "briefing_choice"}
+    ],
+    "briefing_choice": [
+      {"type": "say", "speaker": "{engineer_name}", "speaker_slot": "right", "text": "Какой настрой на уик-энд, {player_name}?"},
+      {"type": "choice", "options": [
+        {"text": "Агрессивно! Атакуем поребрики и боремся за поул", "next_node": "go_hub", "set_flags": {"r1_aggressive": true}},
+        {"text": "Холодный расчёт: бережём шины и крылья до финиша", "next_node": "go_hub", "set_flags": {"r1_aggressive": false}}
+      ]}
+    ],
+    "go_hub": [
+      {"type": "go_weekend_hub"}
+    ]
+  }
+}

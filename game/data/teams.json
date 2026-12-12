@@ -1,0 +1,202 @@
+{
+  "teams": [
+    {
+      "id": "barbatos_williams",
+      "nation": "Мондштадт",
+      "name": "Barbatos Williams GP",
+      "f1_reference": "Williams",
+      "boss": "Венти",
+      "lead_driver": "Дилюк",
+      "teammate": "Кэйа",
+      "engineer": "Кэйа",
+      "description": "Легендарная конюшня со старейшей историей в Тейвате. Болид заточен под максимальную скорость на прямых ветрах Мондштадта, пока босс приносит на пит-уолл очередную бутылку вина.",
+      "colors": {
+        "primary": "#1B4FD8",
+        "secondary": "#38D9C0",
+        "accent": "#F8FAFC"
+      },
+      "stats": {
+        "speed": 9,
+        "downforce": 6,
+        "tire_care": 7,
+        "ers": 7
+      }
+    },
+    {
+      "id": "liyue_jade",
+      "nation": "Ли Юэ",
+      "name": "Scuderia Liyue Jade",
+      "f1_reference": "Ferrari + El Plan",
+      "boss": "Нин Гуан",
+      "lead_driver": "Чжун Ли",
+      "teammate": "Сяо",
+      "engineer": "Бай Чжу",
+      "description": "Самая богатая команда паддока. Могучий двигатель и мудрость 6000-летнего ветерана Чжун Ли ('El Plan'), но стратеги на мостике слишком часто отвечают 'We are checking...'.",
+      "colors": {
+        "primary": "#C81E1E",
+        "secondary": "#EAB308",
+        "accent": "#10B981"
+      },
+      "stats": {
+        "speed": 9,
+        "downforce": 8,
+        "tire_care": 6,
+        "ers": 8
+      }
+    },
+    {
+      "id": "narukami_electro",
+      "nation": "Инадзума",
+      "name": "Narukami Electro Racing",
+      "f1_reference": "Aston Martin / Honda",
+      "boss": "Райдэн Эи",
+      "lead_driver": "Камисато Аято",
+      "teammate": "Кадзуха",
+      "engineer": "Яэ Мико",
+      "description": "Электро-установка мгновенного отклика и блестящий баланс в быстрых связках поворотов. Особенно опасны под дождём. Яэ Мико в радио никогда не упустит шанс подколоть пилота.",
+      "colors": {
+        "primary": "#6D28D9",
+        "secondary": "#F472B6",
+        "accent": "#E2E8F0"
+      },
+      "stats": {
+        "speed": 7,
+        "downforce": 8,
+        "tire_care": 8,
+        "ers": 9
+      }
+    },
+    {
+      "id": "akademiya_green",
+      "nation": "Сумеру (Лес)",
+      "name": "Akademiya Green GP",
+      "f1_reference": "Sauber / Alpine + Кими",
+      "boss": "Нахида",
+      "lead_driver": "Аль-Хайтам",
+      "teammate": "Кавех",
+      "engineer": "Кавех",
+      "description": "Учёные Даршана просчитали оптимальную деградацию резины до миллиметра. Аль-Хайтам просит не мешать ему в радио, пока Кавех спорит с ним о телеметрии.",
+      "colors": {
+        "primary": "#059669",
+        "secondary": "#FBBF24",
+        "accent": "#ECFDF5"
+      },
+      "stats": {
+        "speed": 6,
+        "downforce": 8,
+        "tire_care": 10,
+        "ers": 9
+      }
+    },
+    {
+      "id": "deshret_papaya",
+      "nation": "Сумеру (Пустыня)",
+      "name": "Deshret Papaya Racing",
+      "f1_reference": "McLaren",
+      "boss": "Сайно",
+      "lead_driver": "Сайно",
+      "teammate": "Кандакия",
+      "engineer": "Тигнари",
+      "description": "Быстрая оранжевая ракета из песков. Сайно шутит каламбуры на каждый обгон, Тигнари пытается перекричать шамачурлов-метеорологов по тим-радио.",
+      "colors": {
+        "primary": "#F97316",
+        "secondary": "#1E293B",
+        "accent": "#FACC15"
+      },
+      "stats": {
+        "speed": 8,
+        "downforce": 8,
+        "tire_care": 8,
+        "ers": 7
+      }
+    },
+    {
+      "id": "fontaine_arrows",
+      "nation": "Фонтейн",
+      "name": "Fontaine Silver Arrows",
+      "f1_reference": "Mercedes + Тото Вольфф",
+      "boss": "Фурина",
+      "lead_driver": "Ризли",
+      "teammate": "Лини",
+      "engineer": "Шарлотта",
+      "description": "Театральный лоск и феноменальная прижимная сила. При каждом спорном моменте Фурина драматично бьёт наушники об стол на пит-уолле.",
+      "colors": {
+        "primary": "#94A3B8",
+        "secondary": "#0284C7",
+        "accent": "#0F172A"
+      },
+      "stats": {
+        "speed": 7,
+        "downforce": 10,
+        "tire_care": 8,
+        "ers": 8
+      }
+    },
+    {
+      "id": "red_boar",
+      "nation": "Натлан",
+      "name": "Red Boar Racing",
+      "f1_reference": "Red Bull + Ферстаппен + Лесной Кабан",
+      "boss": "Мавуика",
+      "lead_driver": "Кинич",
+      "teammate": "Оророн",
+      "engineer": "Шилонен",
+      "description": "Действующие фавориты чемпионата, названные в честь легендарного лесного кабана. Безумный разгон, мощный DRS и пугающее 'ТУТУТУТУ' в зеркалах заднего вида.",
+      "colors": {
+        "primary": "#1E293B",
+        "secondary": "#EF4444",
+        "accent": "#FACC15"
+      },
+      "stats": {
+        "speed": 9,
+        "downforce": 9,
+        "tire_care": 7,
+        "ers": 9
+      }
+    },
+    {
+      "id": "fatui_haas",
+      "nation": "Снежная",
+      "name": "Fatui Haas-Motors",
+      "f1_reference": "Haas + Гюнтер Штайнер",
+      "boss": "Панталоне",
+      "lead_driver": "Тарталья",
+      "teammate": "Странник",
+      "engineer": "Панталоне",
+      "description": "Брутальный бюджет, стальной характер и безбашенные дайвбомбы Тартальи в первом повороте. Панталоне считает каждую мору за сбитые передние крылья.",
+      "colors": {
+        "primary": "#E2E8F0",
+        "secondary": "#DC2626",
+        "accent": "#111827"
+      },
+      "stats": {
+        "speed": 8,
+        "downforce": 7,
+        "tire_care": 6,
+        "ers": 8
+      }
+    },
+    {
+      "id": "nodkrai_gp",
+      "nation": "Нод-Край",
+      "name": "Nod-Krai Expedition GP",
+      "f1_reference": "Brawn GP / Загадочный новичок",
+      "boss": "Варка",
+      "lead_driver": "Флинс",
+      "teammate": "Варка",
+      "engineer": "Инеффа",
+      "description": "Сенсация сезона из северной экспедиции. Магистр Варка привёз загадочный мотор из Нод-Края, к которому у стюарда Нёвиллета всё ещё есть вопросы.",
+      "colors": {
+        "primary": "#334155",
+        "secondary": "#38BDF8",
+        "accent": "#F1F5F9"
+      },
+      "stats": {
+        "speed": 8,
+        "downforce": 8,
+        "tire_care": 8,
+        "ers": 8
+      }
+    }
+  ]
+}

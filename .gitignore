@@ -1,0 +1,14 @@
+# Godot 4 cache & local editor files
+game/.godot/
+.godot/
+
+# Build & export artifacts
+build/
+*.exe
+*.pck
+*.zip
+
+# macOS & temp files
+.DS_Store
+*.tmp
+*.log
