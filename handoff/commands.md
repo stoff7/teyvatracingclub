@@ -37,6 +37,16 @@
   (cd build/windows && zip -9 ../TeyvatRacingClub-Windows-x64.zip TeyvatRacingClub.exe)
   ```
 
+## Мультиплеер-релей (локально)
+- Запустить локальный WebSocket-релей (`http://127.0.0.1:8765/health` и `ws://127.0.0.1:8765/ws`):
+  ```bash
+  python3 server/relay_server.py
+  ```
+- Запустить автотест релея (6 игроков, смена настроек, ретрансляция, миграция хоста):
+  ```bash
+  python3 server/test_relay.py
+  ```
+
 ## Прочие локальные инструменты
 - Yandex Cloud CLI (если понадобится перелогин для проекта `music maker`):
   ```bash

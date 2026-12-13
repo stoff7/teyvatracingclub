@@ -102,21 +102,65 @@ var _finish_overlay: Control
 
 var _player_grid_slot: int = 4
 
+# Мультиплеер
+var _is_mp: bool = false
+var _mp_paused: bool = false
+var _remote_players: Dictionary = {} # int peer_id -> RemoteCarProxy
+var _remote_bots: Dictionary = {} # String driver_id -> RemoteCarProxy
+var _mp_state_send_timer: float = 0.0
+var _mp_bots_send_timer: float = 0.0
+var _mp_waiting_sync: bool = false
+var _mp_sync_timeout: float = 8.0
+var _mp_loaded_peers: Dictionary = {}
+var _mp_status_label: Label = null
+var _mp_local_display_name: String = ""
+var _mp_local_code: String = "YUR"
+var _last_remote_contact_ms: int = -10000
+var _mp_max_leader_lap: int = 1
+
 
 func _ready() -> void:
 	_config = GameState.pending_race_config
 	if _config == null:
 		_config = SeasonManager.build_race_config("mondstadt", "race", SeasonManager.get_track_default_laps("mondstadt"))
+	_is_mp = _config.multiplayer_mode
 	_team = GameState.get_team(_config.player_team_id)
 	_pit_target_compound = str(_config.player_strategy.get("next_compound", "hard"))
-	_player_grid_slot = clampi(SeasonManager.player_grid_pos - 1, 0, 9) if (GameState.in_career_mode and _config.session_type == "race") else 4
+	if _is_mp:
+		_player_grid_slot = clampi(_config.player_grid_slot, 0, 9)
+		_mp_local_display_name = _resolve_mp_local_name()
+		_mp_local_code = _make_code(_mp_local_display_name)
+	else:
+		_player_grid_slot = clampi(SeasonManager.player_grid_pos - 1, 0, 9) if (GameState.in_career_mode and _config.session_type == "race") else 4
 
 	_build_3d_world()
-	_spawn_ai_grid()
+	if _is_mp:
+		_spawn_multiplayer_grid()
+	else:
+		_spawn_ai_grid()
 	_build_hud()
 	_build_pause_menu()
 
-	if _config.session_type != "race":
+	if _is_mp:
+		_connect_mp_signals()
+		if NetworkManager.is_host or not NetworkManager.is_online:
+			_weather.on_lap_changed(1)
+		_in_start_cutscene = false
+		_lights_panel.visible = true
+		_mp_waiting_sync = true
+		_mp_sync_timeout = 8.0
+		if _mp_status_label != null:
+			_mp_status_label.visible = true
+			_mp_status_label.text = "ОЖИДАНИЕ ПОДКЛЮЧЕНИЯ ПИЛОТОВ..."
+		if NetworkManager.my_peer_id > 0:
+			_mp_loaded_peers[NetworkManager.my_peer_id] = true
+		NetworkManager.send_race_loaded()
+		_show_radio(
+			"ДИРЕКЦИЯ ГОНКИ",
+			"Онлайн Гран-при! Стартуешь P%d, %s. Ждём 5 стартовых огней." % [_player_grid_slot + 1, _mp_local_display_name],
+			4.5
+		)
+	elif _config.session_type != "race":
 		_race_started = true
 		_countdown_stage = 6
 		_lights_panel.visible = false
@@ -157,6 +201,10 @@ func _ready() -> void:
 				"Стартуем P%d, %s! Следи за 5 огнями. [P] — пит-стоп, [E] — DRS со 2-го круга." % [_player_grid_slot + 1, GameState.player_name],
 				4.5
 			)
+
+
+func _exit_tree() -> void:
+	_disconnect_mp_signals()
 
 
 func _build_3d_world() -> void:
@@ -542,6 +590,15 @@ func _build_hud() -> void:
 		lights_row.add_child(dot)
 		_light_dots.append(dot)
 
+	_mp_status_label = Label.new()
+	_mp_status_label.position = Vector2(660, 194)
+	_mp_status_label.custom_minimum_size = Vector2(600, 32)
+	_mp_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mp_status_label.add_theme_font_size_override("font_size", 18)
+	_mp_status_label.add_theme_color_override("font_color", Color("#FACC15"))
+	_mp_status_label.visible = false
+	root.add_child(_mp_status_label)
+
 	# Верх-право (левее миникарты): Тим-радио
 	_radio_panel = _make_panel(Vector2(470, 118))
 	_radio_panel.position = Vector2(1180, 24)
@@ -745,8 +802,8 @@ func _build_pause_menu() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_pause_overlay.add_child(center)
 
-	var is_practice := _config.session_type == "practice"
-	var panel := _make_panel(Vector2(540, 720 if is_practice else 670))
+	var is_practice := (not _is_mp) and (_config.session_type == "practice")
+	var panel := _make_panel(Vector2(540, 720 if is_practice else (540 if _is_mp else 670)))
 	center.add_child(panel)
 
 	var box := VBoxContainer.new()
@@ -754,7 +811,7 @@ func _build_pause_menu() -> void:
 	panel.add_child(box)
 
 	var title := Label.new()
-	title.text = "ПАУЗА ПРАКТИКИ" if is_practice else "ПАУЗА ЗАЕЗДА"
+	title.text = "ОНЛАЙН ПАУЗА" if _is_mp else ("ПАУЗА ПРАКТИКИ" if is_practice else "ПАУЗА ЗАЕЗДА")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 30)
 	title.add_theme_color_override("font_color", Color("#F8FAFC"))
@@ -769,11 +826,12 @@ func _build_pause_menu() -> void:
 		_practice_finish_btn.pressed.connect(_on_finish_practice_from_pause)
 		box.add_child(_practice_finish_btn)
 
-	var save_btn := _make_pause_btn("Сохранить / Загрузить", false)
-	save_btn.pressed.connect(func() -> void:
-		pause_layer.add_child(SaveLoadModal.new("save"))
-	)
-	box.add_child(save_btn)
+	if not _is_mp:
+		var save_btn := _make_pause_btn("Сохранить / Загрузить", false)
+		save_btn.pressed.connect(func() -> void:
+			pause_layer.add_child(SaveLoadModal.new("save"))
+		)
+		box.add_child(save_btn)
 
 	var settings_btn := _make_pause_btn("Настройки звука и игры", false)
 	settings_btn.pressed.connect(func() -> void:
@@ -788,12 +846,13 @@ func _build_pause_menu() -> void:
 	)
 	box.add_child(tut_btn)
 
-	_rain_test_btn = _make_pause_btn("Тест: Вызвать дождь шамачурлов", false)
-	_rain_test_btn.pressed.connect(func() -> void:
-		_weather.force_rain(not _weather.is_raining)
-		_rain_test_btn.text = "Тест: Остановить дождь" if _weather.is_raining else "Тест: Вызвать дождь шамачурлов"
-	)
-	box.add_child(_rain_test_btn)
+	if not _is_mp:
+		_rain_test_btn = _make_pause_btn("Тест: Вызвать дождь шамачурлов", false)
+		_rain_test_btn.pressed.connect(func() -> void:
+			_weather.force_rain(not _weather.is_raining)
+			_rain_test_btn.text = "Тест: Остановить дождь" if _weather.is_raining else "Тест: Вызвать дождь шамачурлов"
+		)
+		box.add_child(_rain_test_btn)
 
 	_tc_check = CheckButton.new()
 	_tc_check.text = "Трекшн-контроль (TC)"
@@ -817,7 +876,7 @@ func _build_pause_menu() -> void:
 		var free_restart_btn := _make_pause_btn("Перезапустить практику (бесплатно)", false)
 		free_restart_btn.pressed.connect(_on_free_restart_practice)
 		box.add_child(free_restart_btn)
-	else:
+	elif not _is_mp:
 		var choc_btn := _make_pause_btn("Переиграть за шоколадку", true)
 		choc_btn.pressed.connect(_on_replay_for_chocolate)
 		box.add_child(choc_btn)
@@ -830,17 +889,25 @@ func _build_pause_menu() -> void:
 	_chocolate_toast.add_theme_color_override("font_color", Color("#FACC15"))
 	box.add_child(_chocolate_toast)
 
-	var team_btn := _make_pause_btn("Выбрать другую команду", false)
-	team_btn.pressed.connect(func() -> void:
-		SaveManager.save_profile()
-		get_tree().paused = false
-		SceneRouter.go_to_team_select()
-	)
-	box.add_child(team_btn)
+	if _is_mp:
+		var lobby_btn := _make_pause_btn("Вернуться в лобби", true)
+		lobby_btn.pressed.connect(_on_mp_return_to_lobby)
+		box.add_child(lobby_btn)
+	else:
+		var team_btn := _make_pause_btn("Выбрать другую команду", false)
+		team_btn.pressed.connect(func() -> void:
+			SaveManager.save_profile()
+			get_tree().paused = false
+			SceneRouter.go_to_team_select()
+		)
+		box.add_child(team_btn)
 
 	var menu_btn := _make_pause_btn("В главное меню", false)
 	menu_btn.pressed.connect(func() -> void:
-		SaveManager.save_profile()
+		if _is_mp:
+			NetworkManager.disconnect_from_server(true)
+		else:
+			SaveManager.save_profile()
 		get_tree().paused = false
 		SceneRouter.go_to_main_menu()
 	)
@@ -882,7 +949,18 @@ func _process(delta: float) -> void:
 	if Input.is_action_just_pressed("pause_toggle") and not _chocolate_restarting and not _race_finished:
 		_toggle_pause()
 
-	if get_tree().paused or _race_finished:
+	if get_tree().paused:
+		return
+
+	if _is_mp:
+		_step_multiplayer_proxies(delta)
+		if _race_finished:
+			_mp_state_send_timer -= delta
+			if _mp_state_send_timer <= 0.0:
+				_mp_state_send_timer = 0.25
+				_send_local_mp_state()
+			return
+	elif _race_finished:
 		return
 
 	_red_boar_radio_cooldown = maxf(0.0, _red_boar_radio_cooldown - delta)
@@ -891,7 +969,10 @@ func _process(delta: float) -> void:
 		if _in_start_cutscene:
 			_update_hud_values(delta)
 			return
-		_process_start_lights(delta)
+		if _is_mp:
+			_process_mp_countdown(delta)
+		else:
+			_process_start_lights(delta)
 		_update_hud_values(delta)
 		return
 
@@ -910,7 +991,7 @@ func _process(delta: float) -> void:
 	if _sun != null:
 		_sun.light_energy = lerpf(_base_sun_energy, _base_sun_energy * 0.52, _weather.track_wetness)
 
-	# ИИ-соперники (с учётом положения/скорости игрока на трассе и пит-лейне)
+	# ИИ-соперники (в мультиплеере их симулирует только хост)
 	var player_state := {
 		"vel": _car.velocity,
 		"speed": _car.velocity.length(),
@@ -920,22 +1001,37 @@ func _process(delta: float) -> void:
 		"progress": _track.get_progress_at(_car.global_position),
 		"lane_offset": _track.get_lateral_offset_at(_car.global_position),
 	}
-	for bot: AIDriver in _ai_drivers:
-		bot.step_ai(delta, _weather.track_wetness, _weather.is_raining, _car.global_position, _ai_drivers, player_state)
-	var bot_incidents := AIDriver.resolve_bot_overlaps(_ai_drivers, _track)
-	for inc: Dictionary in bot_incidents:
-		var pen_add := int(inc.get("penalty_added", 0))
-		if pen_add > 0:
-			var c_bot := inc.get("culprit") as AIDriver
-			if c_bot != null:
-				_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +%dс для %s (%s): %s." % [pen_add, c_bot.display_name, c_bot.short_code, str(inc.get("reason", ""))], 4.2)
-				break
-	_check_bot_contact_with_player(player_state)
+	if not _is_mp or NetworkManager.is_host or not NetworkManager.is_online:
+		for bot: AIDriver in _ai_drivers:
+			bot.step_ai(delta, _weather.track_wetness, _weather.is_raining, _car.global_position, _ai_drivers, player_state)
+		var bot_incidents := AIDriver.resolve_bot_overlaps(_ai_drivers, _track)
+		for inc: Dictionary in bot_incidents:
+			var pen_add := int(inc.get("penalty_added", 0))
+			if pen_add > 0:
+				var c_bot := inc.get("culprit") as AIDriver
+				if c_bot != null:
+					_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +%dс для %s (%s): %s." % [pen_add, c_bot.display_name, c_bot.short_code, str(inc.get("reason", ""))], 4.2)
+					break
+		_check_bot_contact_with_player(player_state)
+
+	if _is_mp:
+		_check_remote_player_contacts()
 
 	_update_player_pit_stop(delta)
 	_update_lap_tracking()
 	_update_slipstream_and_drs()
 	_update_hud_values(delta)
+
+	if _is_mp:
+		_mp_state_send_timer -= delta
+		if _mp_state_send_timer <= 0.0:
+			_mp_state_send_timer = 0.05 # 20 Hz
+			_send_local_mp_state()
+		if NetworkManager.is_host or not NetworkManager.is_online:
+			_mp_bots_send_timer -= delta
+			if _mp_bots_send_timer <= 0.0:
+				_mp_bots_send_timer = 0.066 # 15 Hz
+				NetworkManager.send_bots_snapshot(_ai_drivers)
 
 	_tower_refresh_timer -= delta
 	if _tower_refresh_timer <= 0.0:
@@ -949,28 +1045,50 @@ func _process_start_lights(delta: float) -> void:
 		return
 
 	if _countdown_stage < 5:
-		_light_dots[_countdown_stage].color = Color("#EF4444")
 		_countdown_stage += 1
-		_track.set_start_lights(_countdown_stage, false)
-		AudioManager.play_sfx("res://assets/audio/sfx/start_beep.wav")
+		_set_start_lights_count(_countdown_stage)
 		_countdown_timer = 0.62 if _countdown_stage < 5 else randf_range(0.55, 1.05)
+		if _is_mp:
+			NetworkManager.send_race_event("start_lights", {"stage": _countdown_stage})
 	elif _countdown_stage == 5:
-		_countdown_stage = 6
-		_race_started = true
-		_track.set_start_lights(0, true)
-		for dot: ColorRect in _light_dots:
-			dot.color = Color("#22C55E")
-		AudioManager.play_sfx("res://assets/audio/sfx/start_go.wav")
+		_trigger_race_go()
+		if _is_mp:
+			NetworkManager.send_race_event("start_go", {})
+
+
+func _set_start_lights_count(lit_count: int) -> void:
+	var clamped := clampi(lit_count, 0, 5)
+	_countdown_stage = clamped
+	for i: int in range(_light_dots.size()):
+		_light_dots[i].color = Color("#EF4444") if i < clamped else Color("#1E293B")
+	_track.set_start_lights(clamped, false)
+	if clamped > 0:
+		AudioManager.play_sfx("res://assets/audio/sfx/start_beep.wav")
+
+
+func _trigger_race_go() -> void:
+	if _race_started:
+		return
+	_countdown_stage = 6
+	_mp_waiting_sync = false
+	_race_started = true
+	if _mp_status_label != null:
+		_mp_status_label.visible = false
+	_track.set_start_lights(0, true)
+	for dot: ColorRect in _light_dots:
+		dot.color = Color("#22C55E")
+	AudioManager.play_sfx("res://assets/audio/sfx/start_go.wav")
+	if not _mp_paused:
 		_car.set_controls_locked(false)
-		for bot: AIDriver in _ai_drivers:
-			bot.set_controls_locked(false)
-		_lap_label.text = "КРУГ 1 / %d" % _config.laps
-		var tw := create_tween()
-		tw.tween_interval(1.1)
-		tw.tween_callback(func() -> void:
-			if is_instance_valid(_lights_panel):
-				_lights_panel.visible = false
-		)
+	for bot: AIDriver in _ai_drivers:
+		bot.set_controls_locked(false)
+	_lap_label.text = "КРУГ 1 / %d" % _config.laps
+	var tw := create_tween()
+	tw.tween_interval(1.1)
+	tw.tween_callback(func() -> void:
+		if is_instance_valid(_lights_panel):
+			_lights_panel.visible = false
+	)
 
 
 func _handle_pit_input() -> void:
@@ -1078,8 +1196,8 @@ func _update_lap_tracking() -> void:
 				_best_label.text = "ЛУЧШИЙ: %s" % _format_time(_best_lap)
 			if _fastest_lap_time <= 0.0 or _lap_time < _fastest_lap_time:
 				_fastest_lap_time = _lap_time
-				_fastest_lap_driver_id = "%s_player" % _config.player_team_id
-				_fastest_lap_code = "YUR"
+				_fastest_lap_driver_id = "mp_peer_%d" % NetworkManager.my_peer_id if _is_mp else ("%s_player" % _config.player_team_id)
+				_fastest_lap_code = _mp_local_code if _is_mp else "YUR"
 			_player_lap += 1
 			_lap_time = 0.0
 			_passed_s1 = false
@@ -1100,7 +1218,12 @@ func _update_lap_tracking() -> void:
 					_finish_race()
 				return
 			_lap_label.text = "КРУГ %d / %d" % [_player_lap, _config.laps]
-			_weather.on_lap_changed(_player_lap)
+			if not _is_mp:
+				_weather.on_lap_changed(_player_lap)
+			elif NetworkManager.is_host or not NetworkManager.is_online:
+				if _player_lap > _mp_max_leader_lap:
+					_mp_max_leader_lap = _player_lap
+					_weather.on_lap_changed(_mp_max_leader_lap)
 			if _player_lap == 2:
 				_show_radio("ПИТ-УОЛЛ", "DRS активирован! Используй [E] в зелёных зонах в пределах 1.5с за соперником.", 4.0)
 
@@ -1109,7 +1232,8 @@ func _update_lap_tracking() -> void:
 
 
 func _update_slipstream_and_drs() -> void:
-	if _ai_drivers.is_empty():
+	var has_rivals := not _ai_drivers.is_empty() or not _remote_players.is_empty() or not _remote_bots.is_empty()
+	if not has_rivals:
 		_car.slipstream_active = false
 		_slipstream_label.visible = false
 		_car.drs_allowed_by_race = true
@@ -1120,12 +1244,27 @@ func _update_slipstream_and_drs() -> void:
 			var d := _car.global_position.distance_to(bot.global_position)
 			if d < min_ahead_dist:
 				min_ahead_dist = d
+	for p_var: Variant in _remote_players.values():
+		var rp := p_var as RemoteCarProxy
+		if rp != null and rp.total_progress > _player_total_progress:
+			var d := _car.global_position.distance_to(rp.global_position)
+			if d < min_ahead_dist:
+				min_ahead_dist = d
+	for b_var: Variant in _remote_bots.values():
+		var rb := b_var as RemoteCarProxy
+		if rb != null and rb.total_progress > _player_total_progress:
+			var d := _car.global_position.distance_to(rb.global_position)
+			if d < min_ahead_dist:
+				min_ahead_dist = d
 	_car.slipstream_active = min_ahead_dist < 26.0
 	_slipstream_label.visible = _car.slipstream_active
 	_car.drs_allowed_by_race = (_player_lap >= 2) and (min_ahead_dist < 52.0)
 
 
-func _on_ai_lap_completed(bot: AIDriver, _lap_num: int, lap_t: float) -> void:
+func _on_ai_lap_completed(bot: AIDriver, lap_num: int, lap_t: float) -> void:
+	if _is_mp and (NetworkManager.is_host or not NetworkManager.is_online) and (lap_num + 1) > _mp_max_leader_lap:
+		_mp_max_leader_lap = lap_num + 1
+		_weather.on_lap_changed(_mp_max_leader_lap)
 	if lap_t > 5.0 and (_fastest_lap_time <= 0.0 or lap_t < _fastest_lap_time):
 		_fastest_lap_time = lap_t
 		_fastest_lap_driver_id = bot.driver_id
@@ -1141,6 +1280,16 @@ func _refresh_timing_tower() -> void:
 	var minimap_racers: Array[Dictionary] = []
 	for i: int in range(table.size()):
 		var entry: Dictionary = table[i]
+		var did := str(entry.get("driver_id", ""))
+		for p_var: Variant in _remote_players.values():
+			var rp := p_var as RemoteCarProxy
+			if rp != null and rp.driver_id == did:
+				rp.update_hud_tag(i + 1)
+				break
+		if _remote_bots.has(did):
+			var rb := _remote_bots[did] as RemoteCarProxy
+			if rb != null:
+				rb.update_hud_tag(i + 1)
 		minimap_racers.append({
 			"world_pos": entry.get("world_pos", Vector3.ZERO),
 			"color": entry.get("color", Color.WHITE),
@@ -1161,10 +1310,13 @@ func _refresh_timing_tower() -> void:
 func _collect_live_standings() -> Array[Dictionary]:
 	var list: Array[Dictionary] = []
 	var player_colors: Dictionary = _team.get("colors", {})
+	var local_did := ("mp_peer_%d" % NetworkManager.my_peer_id) if _is_mp else ("%s_player" % _config.player_team_id)
+	var local_name := _mp_local_display_name if (_is_mp and _mp_local_display_name != "") else GameState.player_name
+	var local_code := _mp_local_code if _is_mp else "YUR"
 	list.append({
-		"driver_id": "%s_player" % _config.player_team_id,
-		"name": GameState.player_name,
-		"code": "YUR",
+		"driver_id": local_did,
+		"name": local_name,
+		"code": local_code,
 		"team_id": _config.player_team_id,
 		"team_name": str(_team.get("name", "")),
 		"color": Color.from_string(str(player_colors.get("primary", "#FACC15")), Color.YELLOW),
@@ -1198,6 +1350,14 @@ func _collect_live_standings() -> Array[Dictionary]:
 			"compound": bot.tire_system.compound,
 			"in_pit": bot.in_pit_stop or bot.waiting_in_pit_queue or bot.yielding_pit_release or bot.is_on_pit_lane(),
 		})
+	for p_var: Variant in _remote_players.values():
+		var rp := p_var as RemoteCarProxy
+		if rp != null:
+			list.append(_proxy_standing_dict(rp))
+	for b_var: Variant in _remote_bots.values():
+		var rb := b_var as RemoteCarProxy
+		if rb != null:
+			list.append(_proxy_standing_dict(rb))
 
 	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if bool(a["finished"]) != bool(b["finished"]):
@@ -1266,6 +1426,8 @@ func _update_hud_values(delta: float) -> void:
 func _on_rain_state_changed(is_raining: bool) -> void:
 	if _rain_particles != null:
 		_rain_particles.emitting = is_raining
+	if _is_mp and (NetworkManager.is_host or not NetworkManager.is_online):
+		NetworkManager.send_race_event("weather_change", {"is_raining": is_raining})
 
 
 func _on_car_impact(node_id: String, state: String, _speed_mps: float) -> void:
@@ -1395,6 +1557,12 @@ func _reset_car_on_track() -> void:
 
 
 func _toggle_pause() -> void:
+	if _is_mp:
+		_mp_paused = not _mp_paused
+		_pause_overlay.visible = _mp_paused
+		if _car != null:
+			_car.set_controls_locked(_mp_paused or not _race_started or _race_finished)
+		return
 	var next_paused := not get_tree().paused
 	get_tree().paused = next_paused
 	_pause_overlay.visible = next_paused
@@ -1442,9 +1610,12 @@ func _finish_race() -> void:
 	if _race_finished:
 		return
 	_race_finished = true
+	_mp_paused = false
+	_pause_overlay.visible = false
 	_car.set_controls_locked(true)
-	for bot: AIDriver in _ai_drivers:
-		bot.set_controls_locked(true)
+	if not _is_mp:
+		for bot: AIDriver in _ai_drivers:
+			bot.set_controls_locked(true)
 
 	var ref_lap := SeasonManager.get_reference_lap_sec(_config.track_id)
 	var final_table := _build_final_classification(_collect_live_standings(), _total_race_time, _config.laps, ref_lap)
@@ -1454,26 +1625,34 @@ func _finish_race() -> void:
 			player_pos = i + 1
 			break
 
-	var res := RaceResult.new()
-	res.session_type = _config.session_type
-	res.round_index = _config.round_index
-	res.completed = true
-	res.player_position = player_pos
-	res.best_lap_sec = _best_lap
-	res.total_time_sec = _total_race_time + float(_player_penalties_sec)
-	res.standings = final_table
-	res.player_telemetry = {
-		"damage": _car.damage_system.health.duplicate(true),
-		"pit_stops_count": _pit_stops_count,
-		"compounds_used": _car.tire_system.compounds_used.duplicate(),
-		"had_crash": _had_crash,
-		"neuvillette_penalties": maxi(0, _contact_warnings - 1),
-	}
-	GameState.last_race_result = res
-	if GameState.in_career_mode:
-		SeasonManager.record_race_finish(res)
+	if _is_mp:
+		_send_local_mp_state()
+		NetworkManager.send_race_event("car_finished", {
+			"peer_id": NetworkManager.my_peer_id,
+			"finish_time": _total_race_time + float(_player_penalties_sec),
+			"best_lap": _best_lap,
+		})
 	else:
-		SaveManager.save_profile()
+		var res := RaceResult.new()
+		res.session_type = _config.session_type
+		res.round_index = _config.round_index
+		res.completed = true
+		res.player_position = player_pos
+		res.best_lap_sec = _best_lap
+		res.total_time_sec = _total_race_time + float(_player_penalties_sec)
+		res.standings = final_table
+		res.player_telemetry = {
+			"damage": _car.damage_system.health.duplicate(true),
+			"pit_stops_count": _pit_stops_count,
+			"compounds_used": _car.tire_system.compounds_used.duplicate(),
+			"had_crash": _had_crash,
+			"neuvillette_penalties": maxi(0, _contact_warnings - 1),
+		}
+		GameState.last_race_result = res
+		if GameState.in_career_mode:
+			SeasonManager.record_race_finish(res)
+		else:
+			SaveManager.save_profile()
 	_pending_finish_table = final_table
 	_pending_player_pos = player_pos
 	if _cutscene != null and final_table.size() >= 1:
@@ -1675,33 +1854,47 @@ func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
 	btn_row.add_theme_constant_override("separation", 14)
 	box.add_child(btn_row)
 
-	var choc_btn := _make_pause_btn("Переиграть за шоколадку", true)
-	choc_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	choc_btn.pressed.connect(func() -> void:
-		GameState.add_chocolate_debt("Переигровка после финиша")
-		SceneRouter.reload_current_race()
-	)
-	btn_row.add_child(choc_btn)
+	if _is_mp:
+		var lobby_btn := _make_pause_btn("Вернуться в лобби", true)
+		lobby_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lobby_btn.pressed.connect(_on_mp_return_to_lobby)
+		btn_row.add_child(lobby_btn)
 
-	var retry_btn := _make_pause_btn("Проехать ещё раз", false)
-	retry_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	retry_btn.pressed.connect(func() -> void: SceneRouter.reload_current_race())
-	btn_row.add_child(retry_btn)
-
-	var menu_btn := _make_pause_btn("К пост-гоночному разбору (ВН)" if GameState.in_career_mode else "В главное меню", false)
-	menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	menu_btn.pressed.connect(func() -> void:
-		if GameState.in_career_mode:
-			var post_id := "round_%02d_post" % (_config.round_index + 1)
-			if FileAccess.file_exists("res://data/dialogues/%s.json" % post_id):
-				SceneRouter.go_to_vn(post_id, 0)
-			else:
-				SeasonManager.advance_to_next_round()
-				SceneRouter.go_to_weekend_hub()
-		else:
+		var mp_menu_btn := _make_pause_btn("В главное меню", false)
+		mp_menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mp_menu_btn.pressed.connect(func() -> void:
+			NetworkManager.disconnect_from_server(true)
 			SceneRouter.go_to_main_menu()
-	)
-	btn_row.add_child(menu_btn)
+		)
+		btn_row.add_child(mp_menu_btn)
+	else:
+		var choc_btn := _make_pause_btn("Переиграть за шоколадку", true)
+		choc_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		choc_btn.pressed.connect(func() -> void:
+			GameState.add_chocolate_debt("Переигровка после финиша")
+			SceneRouter.reload_current_race()
+		)
+		btn_row.add_child(choc_btn)
+
+		var retry_btn := _make_pause_btn("Проехать ещё раз", false)
+		retry_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		retry_btn.pressed.connect(func() -> void: SceneRouter.reload_current_race())
+		btn_row.add_child(retry_btn)
+
+		var menu_btn := _make_pause_btn("К пост-гоночному разбору (ВН)" if GameState.in_career_mode else "В главное меню", false)
+		menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		menu_btn.pressed.connect(func() -> void:
+			if GameState.in_career_mode:
+				var post_id := "round_%02d_post" % (_config.round_index + 1)
+				if FileAccess.file_exists("res://data/dialogues/%s.json" % post_id):
+					SceneRouter.go_to_vn(post_id, 0)
+				else:
+					SeasonManager.advance_to_next_round()
+					SceneRouter.go_to_weekend_hub()
+			else:
+				SceneRouter.go_to_main_menu()
+		)
+		btn_row.add_child(menu_btn)
 
 
 static func _build_final_classification(live_table: Array[Dictionary], race_time: float, total_laps: int, ref_lap_sec: float) -> Array[Dictionary]:
@@ -1728,3 +1921,365 @@ func _format_time(sec: float) -> String:
 	var mins := int(sec / 60.0)
 	var rem := fmod(sec, 60.0)
 	return "%d:%06.3f" % [mins, rem]
+
+
+func _resolve_mp_local_name() -> String:
+	for entry_v: Variant in _config.multiplayer_roster:
+		if entry_v is Dictionary:
+			var ed := entry_v as Dictionary
+			if not bool(ed.get("is_bot", true)) and int(ed.get("peer_id", -1)) == NetworkManager.my_peer_id:
+				return str(ed.get("name", GameState.player_name))
+	if NetworkManager.my_player_name.strip_edges() != "":
+		return NetworkManager.my_player_name
+	return GameState.player_name
+
+
+func _spawn_multiplayer_grid() -> void:
+	var roster: Array = _config.multiplayer_roster
+	if roster.is_empty():
+		var local_peer := NetworkManager.my_peer_id if NetworkManager.my_peer_id > 0 else 1
+		roster = NetworkManager.build_multiplayer_roster([
+			{
+				"peer_id": local_peer,
+				"name": _mp_local_display_name if _mp_local_display_name != "" else GameState.player_name,
+				"team_id": _config.player_team_id,
+				"compound": str(_config.player_strategy.get("start_compound", "medium")),
+			}
+		], GameState.get_all_teams())
+
+	var local_peer_id := NetworkManager.my_peer_id
+	var act_as_host := NetworkManager.is_host or not NetworkManager.is_online
+	for entry_v: Variant in roster:
+		if not (entry_v is Dictionary):
+			continue
+		var ed := entry_v as Dictionary
+		var slot := clampi(int(ed.get("slot", 0)), 0, 9)
+		var is_bot := bool(ed.get("is_bot", true))
+		var pid := int(ed.get("peer_id", 0))
+		if not is_bot and ((pid > 0 and pid == local_peer_id) or (local_peer_id <= 0 and slot == _player_grid_slot)):
+			continue
+
+		var tid := str(ed.get("team_id", "barbatos_williams"))
+		var team_d := GameState.get_team(tid)
+		var comp := str(ed.get("compound", "medium"))
+		var start_xf := _track.get_start_transform(slot)
+
+		if is_bot and act_as_host:
+			var bot := AIDriver.new()
+			bot.name = "MP_AI_%s_%d" % [str(ed.get("code", "BOT")), slot]
+			bot.track_builder = _track
+			add_child(bot)
+			bot.configure(
+				str(ed.get("driver_id", "mp_bot_%d" % slot)),
+				str(ed.get("name", "Бот %d" % (slot + 1))),
+				str(ed.get("code", "BOT")),
+				team_d,
+				false,
+				_config.difficulty,
+				comp,
+				_config.laps
+			)
+			bot.place_on_grid(slot)
+			bot.set_controls_locked(true)
+			bot.lap_completed.connect(_on_ai_lap_completed)
+			_ai_drivers.append(bot)
+		else:
+			var proxy := RemoteCarProxy.new()
+			proxy.name = "Remote_%s_%d" % ["Bot" if is_bot else "Peer", pid if not is_bot else slot]
+			add_child(proxy)
+			proxy.configure(ed, team_d)
+			proxy.place_on_grid(start_xf, slot)
+			if is_bot:
+				_remote_bots[proxy.driver_id] = proxy
+			elif pid > 0:
+				_remote_players[pid] = proxy
+
+
+func _connect_mp_signals() -> void:
+	if not NetworkManager.remote_state_received.is_connected(_on_mp_remote_state):
+		NetworkManager.remote_state_received.connect(_on_mp_remote_state)
+	if not NetworkManager.bots_snapshot_received.is_connected(_on_mp_bots_snapshot):
+		NetworkManager.bots_snapshot_received.connect(_on_mp_bots_snapshot)
+	if not NetworkManager.race_event_received.is_connected(_on_mp_race_event):
+		NetworkManager.race_event_received.connect(_on_mp_race_event)
+	if not NetworkManager.player_left.is_connected(_on_mp_player_left):
+		NetworkManager.player_left.connect(_on_mp_player_left)
+	if not NetworkManager.host_changed.is_connected(_on_mp_host_changed):
+		NetworkManager.host_changed.connect(_on_mp_host_changed)
+	if not NetworkManager.disconnected_from_server.is_connected(_on_mp_disconnected):
+		NetworkManager.disconnected_from_server.connect(_on_mp_disconnected)
+
+
+func _disconnect_mp_signals() -> void:
+	if NetworkManager.remote_state_received.is_connected(_on_mp_remote_state):
+		NetworkManager.remote_state_received.disconnect(_on_mp_remote_state)
+	if NetworkManager.bots_snapshot_received.is_connected(_on_mp_bots_snapshot):
+		NetworkManager.bots_snapshot_received.disconnect(_on_mp_bots_snapshot)
+	if NetworkManager.race_event_received.is_connected(_on_mp_race_event):
+		NetworkManager.race_event_received.disconnect(_on_mp_race_event)
+	if NetworkManager.player_left.is_connected(_on_mp_player_left):
+		NetworkManager.player_left.disconnect(_on_mp_player_left)
+	if NetworkManager.host_changed.is_connected(_on_mp_host_changed):
+		NetworkManager.host_changed.disconnect(_on_mp_host_changed)
+	if NetworkManager.disconnected_from_server.is_connected(_on_mp_disconnected):
+		NetworkManager.disconnected_from_server.disconnect(_on_mp_disconnected)
+
+
+func _all_mp_peers_loaded() -> bool:
+	if NetworkManager.players.is_empty():
+		return true
+	for pid_v: Variant in NetworkManager.players.keys():
+		var pid := int(pid_v)
+		if pid > 0 and not _mp_loaded_peers.has(pid):
+			return false
+	return true
+
+
+func _process_mp_countdown(delta: float) -> void:
+	if not (NetworkManager.is_host or not NetworkManager.is_online):
+		return
+	if _mp_waiting_sync:
+		_mp_sync_timeout -= delta
+		if _all_mp_peers_loaded() or _mp_sync_timeout <= 0.0:
+			_mp_waiting_sync = false
+			if _mp_status_label != null:
+				_mp_status_label.visible = false
+			_countdown_timer = 0.45
+		return
+	_process_start_lights(delta)
+
+
+func _step_multiplayer_proxies(delta: float) -> void:
+	for p_var: Variant in _remote_players.values():
+		var rp := p_var as RemoteCarProxy
+		if rp != null:
+			rp.step_proxy(delta)
+	for b_var: Variant in _remote_bots.values():
+		var rb := b_var as RemoteCarProxy
+		if rb != null:
+			rb.step_proxy(delta)
+
+
+func _send_local_mp_state() -> void:
+	if not NetworkManager.is_online or _car == null:
+		return
+	var prog := _track.get_progress_at(_car.global_position)
+	var pkt := NetworkManager.build_player_state_packet(
+		_car.global_position,
+		_car.rotation.y,
+		_car.velocity.length(),
+		clampf(Input.get_axis("steer_right", "steer_left"), -1.0, 1.0),
+		_car.brake_val > 0.1 and _car.speed_kmh > 5.0,
+		_car.drs_active,
+		prog,
+		_player_total_progress,
+		_player_lap,
+		_best_lap,
+		_car.tire_system.compound,
+		_car.in_pit_stop or _car.pit_limiter_active,
+		_race_finished,
+		_total_race_time + float(_player_penalties_sec),
+		_player_penalties_sec
+	)
+	NetworkManager.send_player_state(pkt)
+
+
+func _check_remote_player_contacts() -> void:
+	if _total_race_time < 3.0 or _car == null:
+		return
+	var now_ms := Time.get_ticks_msec()
+	if (now_ms - _last_remote_contact_ms) < 250:
+		return
+	var p_on_pit := _track.is_on_pit_lane(_car.global_position)
+	var proxies: Array[RemoteCarProxy] = []
+	for p_var: Variant in _remote_players.values():
+		if p_var is RemoteCarProxy:
+			proxies.append(p_var as RemoteCarProxy)
+	for b_var: Variant in _remote_bots.values():
+		if b_var is RemoteCarProxy:
+			proxies.append(b_var as RemoteCarProxy)
+
+	for pr: RemoteCarProxy in proxies:
+		if pr.finished or pr.on_pit != p_on_pit:
+			continue
+		var delta_w := _car.global_position - pr.global_position
+		delta_w.y = 0.0
+		var dist_sq := delta_w.length_squared()
+		if dist_sq < 0.001 or dist_sq >= 18.0:
+			continue
+		var fwd_sep := delta_w.dot(-_car.global_transform.basis.z)
+		var lat_sep := delta_w.dot(_car.global_transform.basis.x)
+		if is_car_box_overlap(fwd_sep, lat_sep):
+			_last_remote_contact_ms = now_ms
+			var push_dir := delta_w.normalized()
+			var rel_spd := (_car.velocity - pr.estimated_velocity).length()
+			var push_mag := clampf(rel_spd * 0.28, 1.5, 6.0)
+			_car.velocity += push_dir * push_mag
+			_car.velocity.y = 0.0
+			if rel_spd >= 14.0:
+				var local_n := _car.global_transform.basis.inverse() * push_dir
+				var hit_n := _car.damage_system.apply_impact(local_n, rel_spd * 0.75)
+				if hit_n != "":
+					_on_car_impact(hit_n, _car.damage_system.get_state(hit_n), rel_spd)
+			break
+
+
+func _proxy_standing_dict(pr: RemoteCarProxy) -> Dictionary:
+	var team_d := GameState.get_team(pr.team_id)
+	return {
+		"driver_id": pr.driver_id,
+		"name": pr.display_name,
+		"code": pr.short_code,
+		"team_id": pr.team_id,
+		"team_name": str(team_d.get("name", "")),
+		"color": pr.team_color,
+		"is_player": false,
+		"start_grid_pos": pr.start_grid_pos,
+		"world_pos": pr.global_position,
+		"total_progress": pr.total_progress,
+		"finished": pr.finished,
+		"finish_time": pr.finish_time,
+		"best_lap": pr.best_lap_sec,
+		"penalties_sec": pr.penalties_sec,
+		"compound": pr.compound,
+		"in_pit": pr.on_pit,
+	}
+
+
+func _on_mp_remote_state(peer_id: int, data: Dictionary) -> void:
+	if not _remote_players.has(peer_id):
+		return
+	var rp := _remote_players[peer_id] as RemoteCarProxy
+	if rp == null:
+		return
+	rp.push_snapshot(data)
+	var blp := float(data.get("best_lap", 0.0))
+	if blp > 5.0 and (_fastest_lap_time <= 0.0 or blp < _fastest_lap_time):
+		_fastest_lap_time = blp
+		_fastest_lap_driver_id = rp.driver_id
+		_fastest_lap_code = rp.short_code
+	var r_lap := int(data.get("lap", 0))
+	if (NetworkManager.is_host or not NetworkManager.is_online) and r_lap > _mp_max_leader_lap:
+		_mp_max_leader_lap = r_lap
+		_weather.on_lap_changed(_mp_max_leader_lap)
+
+
+func _on_mp_bots_snapshot(bots: Array) -> void:
+	for b_var: Variant in bots:
+		if not (b_var is Dictionary):
+			continue
+		var bd := b_var as Dictionary
+		var did := str(bd.get("driver_id", ""))
+		if _remote_bots.has(did):
+			var rb := _remote_bots[did] as RemoteCarProxy
+			if rb != null:
+				rb.push_snapshot(bd)
+				var blp := float(bd.get("best_lap", 0.0))
+				if blp > 5.0 and (_fastest_lap_time <= 0.0 or blp < _fastest_lap_time):
+					_fastest_lap_time = blp
+					_fastest_lap_driver_id = rb.driver_id
+					_fastest_lap_code = rb.short_code
+
+
+func _on_mp_race_event(sender_id: int, kind: String, payload: Dictionary) -> void:
+	match kind:
+		"race_loaded":
+			var lp := int(payload.get("peer_id", sender_id))
+			if lp > 0:
+				_mp_loaded_peers[lp] = true
+		"start_lights":
+			if not NetworkManager.is_host:
+				_mp_waiting_sync = false
+				if _mp_status_label != null:
+					_mp_status_label.visible = false
+				_set_start_lights_count(int(payload.get("stage", 0)))
+		"start_go":
+			if not NetworkManager.is_host:
+				_trigger_race_go()
+		"weather_change":
+			if not NetworkManager.is_host:
+				_weather.force_rain(bool(payload.get("is_raining", false)))
+		"car_finished":
+			var f_peer := int(payload.get("peer_id", sender_id))
+			if _remote_players.has(f_peer):
+				var rp := _remote_players[f_peer] as RemoteCarProxy
+				if rp != null:
+					rp.finished = true
+					rp.finish_time = float(payload.get("finish_time", _total_race_time))
+					var bl := float(payload.get("best_lap", 0.0))
+					if bl > 5.0:
+						rp.best_lap_sec = bl
+					_show_radio("ФИНИШ", "%s завершил(а) Гран-при!" % rp.display_name, 3.5)
+
+
+func _on_mp_player_left(peer_id: int, p_name: String) -> void:
+	_mp_loaded_peers.erase(peer_id)
+	if _remote_players.has(peer_id):
+		var rp := _remote_players[peer_id] as RemoteCarProxy
+		_remote_players.erase(peer_id)
+		if rp != null and is_instance_valid(rp):
+			rp.queue_free()
+	_show_radio("ДИРЕКЦИЯ ГОНКИ", "%s покинул(а) сессию." % p_name, 3.8)
+
+
+func _on_mp_host_changed(new_host_id: int) -> void:
+	if new_host_id != NetworkManager.my_peer_id:
+		return
+	_show_radio("ДИРЕКЦИЯ ГОНКИ", "Прежний хост вышел — ты назначен новым хостом гонки!", 4.2)
+	# Переносим прокси-ботов в реальные AIDriver на новом хосте
+	var bot_keys := _remote_bots.keys()
+	for did_v: Variant in bot_keys:
+		var did := str(did_v)
+		var rb := _remote_bots[did] as RemoteCarProxy
+		_remote_bots.erase(did)
+		if rb == null or not is_instance_valid(rb):
+			continue
+		var bot := AIDriver.new()
+		bot.name = "MP_AI_Promoted_%s" % rb.short_code
+		bot.track_builder = _track
+		add_child(bot)
+		var td := GameState.get_team(rb.team_id)
+		bot.configure(
+			rb.driver_id,
+			rb.display_name,
+			rb.short_code,
+			td,
+			false,
+			_config.difficulty,
+			rb.compound,
+			_config.laps
+		)
+		bot.start_grid_pos = rb.start_grid_pos
+		bot.global_transform = rb.global_transform
+		bot.progress = rb.progress
+		bot.current_lap = rb.current_lap
+		bot.total_progress = rb.total_progress
+		bot.best_lap_sec = rb.best_lap_sec
+		bot.penalties_sec = rb.penalties_sec
+		bot.finished = rb.finished
+		bot.finish_time = rb.finish_time
+		bot.current_speed = rb.current_speed
+		bot.lane_offset = _track.get_lateral_offset_at(rb.global_position)
+		bot.target_lane_offset = bot.lane_offset
+		bot.set_controls_locked(not _race_started)
+		bot.lap_completed.connect(_on_ai_lap_completed)
+		_ai_drivers.append(bot)
+		rb.queue_free()
+
+	if _mp_waiting_sync:
+		_mp_waiting_sync = false
+		if _mp_status_label != null:
+			_mp_status_label.visible = false
+		_countdown_timer = 0.5
+
+
+func _on_mp_disconnected(reason: String) -> void:
+	_show_radio("СВЯЗЬ ПОТЕРЯНА", reason, 5.0)
+
+
+func _on_mp_return_to_lobby() -> void:
+	_mp_paused = false
+	get_tree().paused = false
+	if NetworkManager.is_host:
+		NetworkManager.send_return_to_lobby()
+	SceneRouter.go_to_multiplayer_lobby()

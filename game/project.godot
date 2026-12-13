@@ -22,6 +22,7 @@ SeasonManager="*res://autoload/SeasonManager.gd"
 SaveManager="*res://autoload/SaveManager.gd"
 AudioManager="*res://autoload/AudioManager.gd"
 AssetResolver="*res://autoload/AssetResolver.gd"
+NetworkManager="*res://autoload/NetworkManager.gd"
 SceneRouter="*res://autoload/SceneRouter.gd"
 
 [display]

@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: teyvat-racing-club-relay
+    runtime: python
+    plan: free
+    region: frankfurt
+    rootDir: server
+    buildCommand: pip install -r requirements.txt
+    startCommand: python relay_server.py
+    healthCheckPath: /health
+    autoDeploy: true

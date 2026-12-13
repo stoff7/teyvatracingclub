@@ -72,6 +72,7 @@ func _build_ui() -> void:
 		_add_vn_btn(btn_box, cont_txt, true, func() -> void: _on_continue_slot(latest_slot))
 
 	_add_vn_btn(btn_box, "Новая история (Карьера)", latest_slot < 0, _on_new_career)
+	_add_vn_btn(btn_box, "Мультиплеер (до 6 игроков)", false, _on_open_multiplayer)
 	_add_vn_btn(btn_box, "Загрузить сохранение", false, _on_open_load)
 	_add_vn_btn(btn_box, "Быстрый заезд (Выбор трассы)", false, _on_quick_drive)
 	_add_vn_btn(btn_box, "Памятка пилота (Обучение)", false, _on_open_tutorial)
@@ -99,7 +100,7 @@ func _build_ui() -> void:
 func _add_vn_btn(parent: Control, text: String, primary: bool, cb: Callable) -> Button:
 	var btn := Button.new()
 	btn.text = text
-	btn.custom_minimum_size = Vector2(460, 52)
+	btn.custom_minimum_size = Vector2(460, 48)
 	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	GenshinTheme.style_button(btn, primary, 20)
 	btn.pressed.connect(cb)
@@ -133,6 +134,11 @@ func _on_new_career() -> void:
 	SeasonManager.start_new_season()
 	SaveManager.save_profile()
 	SceneRouter.go_to_vn("prologue", 0)
+
+
+func _on_open_multiplayer() -> void:
+	GameState.in_career_mode = false
+	SceneRouter.go_to_multiplayer_lobby()
 
 
 func _on_open_load() -> void:

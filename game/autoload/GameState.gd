@@ -25,6 +25,8 @@ var car_upgrades: Dictionary = {
 var text_speed: int = 2 # 0=медленно, 1=средне, 2=быстро, 3=мгновенно
 var auto_speed: float = 2.5
 var fullscreen: bool = false
+var multiplayer_server_url: String = ""
+var multiplayer_nickname: String = ""
 var in_career_mode: bool = false
 var development_points: int = 0
 var current_vn_id: String = ""

@@ -3,6 +3,7 @@ extends Node
 
 const SCENE_MAIN_MENU: String = "res://scenes/menu/MainMenu.tscn"
 const SCENE_TEAM_SELECT: String = "res://scenes/menu/TeamSelect.tscn"
+const SCENE_MULTIPLAYER_LOBBY: String = "res://scenes/multiplayer/MultiplayerLobby.tscn"
 const SCENE_VN: String = "res://scenes/vn/VNScene.tscn"
 const SCENE_WEEKEND: String = "res://scenes/weekend/WeekendHub.tscn"
 const SCENE_RACE: String = "res://scenes/race/RaceScene.tscn"
@@ -30,6 +31,10 @@ func go_to_main_menu() -> void:
 
 func go_to_team_select() -> void:
 	_change_scene(SCENE_TEAM_SELECT)
+
+
+func go_to_multiplayer_lobby() -> void:
+	_change_scene(SCENE_MULTIPLAYER_LOBBY)
 
 
 func go_to_vn(dialogue_id: String, start_index: int = 0) -> void:

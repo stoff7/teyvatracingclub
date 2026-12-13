@@ -32,6 +32,9 @@ var weather_plan: Dictionary = {
 	"rain_end_lap": -1,
 	"is_fake_shamachurl": false,
 }
+var multiplayer_mode: bool = false
+var multiplayer_roster: Array = []
+var player_grid_slot: int = 0
 
 
 func to_dict() -> Dictionary:
@@ -47,6 +50,9 @@ func to_dict() -> Dictionary:
 		"starting_grid": starting_grid.duplicate(),
 		"player_strategy": player_strategy.duplicate(true),
 		"weather_plan": weather_plan.duplicate(true),
+		"multiplayer_mode": multiplayer_mode,
+		"multiplayer_roster": multiplayer_roster.duplicate(true),
+		"player_grid_slot": player_grid_slot,
 	}
 
 
@@ -73,4 +79,9 @@ static func from_dict(d: Dictionary) -> RaceConfig:
 	var raw_weather: Variant = d.get("weather_plan", {})
 	if raw_weather is Dictionary:
 		cfg.weather_plan = (raw_weather as Dictionary).duplicate(true)
+	cfg.multiplayer_mode = bool(d.get("multiplayer_mode", false))
+	var raw_roster: Variant = d.get("multiplayer_roster", [])
+	if raw_roster is Array:
+		cfg.multiplayer_roster = (raw_roster as Array).duplicate(true)
+	cfg.player_grid_slot = int(d.get("player_grid_slot", 0))
 	return cfg

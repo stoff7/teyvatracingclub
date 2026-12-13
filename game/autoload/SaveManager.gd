@@ -182,6 +182,8 @@ func save_settings(path: String = SETTINGS_PATH) -> bool:
 		"fullscreen": GameState.fullscreen,
 		"difficulty": GameState.difficulty,
 		"assists": GameState.assists,
+		"multiplayer_server_url": GameState.multiplayer_server_url,
+		"multiplayer_nickname": GameState.multiplayer_nickname,
 	}
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -206,6 +208,8 @@ func load_settings(path: String = SETTINGS_PATH) -> bool:
 	GameState.difficulty = str(data.get("difficulty", GameState.difficulty))
 	if data.get("assists") is Dictionary:
 		GameState.assists = (data["assists"] as Dictionary).duplicate(true)
+	GameState.multiplayer_server_url = str(data.get("multiplayer_server_url", ""))
+	GameState.multiplayer_nickname = str(data.get("multiplayer_nickname", ""))
 	GameState.apply_display_settings()
 	return true
 

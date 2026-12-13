@@ -1,11 +1,9 @@
 # Открытые задачи (Open Issues) — Teyvat Racing Club
 
 ## 1. Онлайн-мультиплеер (до 6 игроков + боты до 10 машин)
-1. **Реализация по [multiplayer-plan.md](multiplayer-plan.md):**
-   - `server/relay_server.py` + `server/requirements.txt` + `server/Dockerfile` + `render.yaml` (бесплатный WebSocket-релей с `/health` для пробуждения Render Free).
-   - `game/autoload/NetworkManager.gd`, `game/scenes/multiplayer/MultiplayerLobby.tscn/.gd`, `game/scripts/multiplayer/RemoteCarProxy.gd`.
-   - Кнопка мультиплеера в `MainMenu.gd` и синхронизированный заезд в `RaceConfig.gd` / `RaceScene.gd` (хост симулирует недостающих ИИ-ботов).
-   - Локальный тест 2–6 окон + деплой на Render (`wss://`).
+1. **Деплой Render.com и живой GUI-тест:**
+   - Код сервера (`server/relay_server.py`, `render.yaml`) и клиента (`NetworkManager.gd`, `MultiplayerLobby.tscn/.gd`, `RemoteCarProxy.gd`, `RaceScene.gd`) реализован и прошёл автотесты.
+   - Осталось: задеплоить Blueprint `render.yaml` на Render.com, при необходимости уточнить `NetworkManager.DEFAULT_SERVER_URL`, и прогнать живой GUI-тест 2–3 окон (старт → обгон → финиш).
 
 ## 2. Кодовые хуки под будущие ассеты (Фаза 4D / 5)
 2. **Логотипы команд в UI:** подключить загрузку `res://assets/2d/logos/<team_id>.png` с fallback в `TeamSelect.gd`, `WeekendHub.gd` и `SeasonFinale.gd` (сейчас файлы не подгружаются кодом).

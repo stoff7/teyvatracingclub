@@ -25,6 +25,7 @@ func _run_all() -> void:
 	_test_phase_4d_visuals_and_hitboxes()
 	_test_save_manager_roundtrip()
 	_test_settings_roundtrip()
+	_test_multiplayer_systems()
 	_test_scenes_load()
 
 	if _failures > 0:
@@ -861,6 +862,7 @@ func _test_scenes_load() -> void:
 	for scene_path: String in [
 		"res://scenes/menu/MainMenu.tscn",
 		"res://scenes/menu/TeamSelect.tscn",
+		"res://scenes/multiplayer/MultiplayerLobby.tscn",
 		"res://scenes/vn/VNScene.tscn",
 		"res://scenes/weekend/WeekendHub.tscn",
 		"res://scenes/race/RaceScene.tscn",
@@ -1080,3 +1082,134 @@ func _test_phase_4d_visuals_and_hitboxes() -> void:
 		_assert(lpf_eff != null and lpf_eff.cutoff_hz > 600.0 and int(eng_audio.get("_prev_gear_num")) == 3, "F1EngineAudio steps RPM layers, LPF cutoff & gear shifts smoothly")
 	root.remove_child(test_car)
 	test_car.free()
+
+
+func _test_multiplayer_systems() -> void:
+	var nm: Node = root.get_node_or_null("NetworkManager")
+	var gs: Node = root.get_node_or_null("GameState")
+	var sm: Node = root.get_node_or_null("SeasonManager")
+	_assert(nm != null and gs != null and sm != null, "NetworkManager autoload is registered alongside GameState & SeasonManager")
+	if nm == null or gs == null or sm == null:
+		return
+
+	# 1. RaceConfig multiplayer contract roundtrip & default isolation
+	var cfg_def := RaceConfig.new()
+	_assert(not cfg_def.multiplayer_mode and cfg_def.multiplayer_roster.is_empty(), "RaceConfig defaults to singleplayer (multiplayer_mode=false)")
+	var cfg_mp := RaceConfig.new()
+	cfg_mp.multiplayer_mode = true
+	cfg_mp.player_grid_slot = 3
+	cfg_mp.multiplayer_roster = [{"slot": 0, "peer_id": 1, "is_bot": false}]
+	var cfg_mp_back := RaceConfig.from_dict(cfg_mp.to_dict())
+	_assert(cfg_mp_back.multiplayer_mode and cfg_mp_back.player_grid_slot == 3 and cfg_mp_back.multiplayer_roster.size() == 1, "RaceConfig multiplayer fields roundtrip cleanly")
+
+	# 2. URL builders
+	var nm_script := load("res://autoload/NetworkManager.gd") as GDScript
+	_assert(str(nm_script.call("build_ws_url", "https://my-relay.onrender.com/")) == "wss://my-relay.onrender.com/ws", "NetworkManager build_ws_url converts https to wss/ws")
+	_assert(str(nm_script.call("build_health_url", "wss://my-relay.onrender.com/ws")) == "https://my-relay.onrender.com/health", "NetworkManager build_health_url converts wss to https/health")
+	_assert(str(nm_script.call("build_ws_url", "127.0.0.1:8765")) == "ws://127.0.0.1:8765/ws", "NetworkManager build_ws_url supports local IP:port")
+
+	# 3. Packet serialization roundtrips
+	var pkt := nm_script.call("build_player_state_packet", Vector3(12.34, 0.1, -45.67), 1.234, 68.5, -0.35, true, true, 0.42, 2.42, 3, 24.567, "soft", false, false, 0.0, 5) as Dictionary
+	var parsed := nm_script.call("parse_player_state_packet", pkt) as Dictionary
+	_assert((parsed["pos"] as Vector3).distance_to(Vector3(12.34, 0.1, -45.67)) < 0.05 and absf(float(parsed["speed"]) - 68.5) < 0.1 and bool(parsed["braking"]) and bool(parsed["drs"]) and int(parsed["penalties"]) == 5, "NetworkManager player state packet roundtrips accurately")
+
+	var bot_pkt := nm_script.call("build_bots_snapshot_packet", [{"id": "red_boar_mpbot_1", "px": 5.0, "py": 0.1, "pz": 9.0, "spd": 71.0, "lap": 2, "tpr": 1.5, "cmp": "hard"}]) as Dictionary
+	var parsed_bots := nm_script.call("parse_bots_snapshot_packet", bot_pkt) as Array
+	_assert(parsed_bots.size() == 1 and str((parsed_bots[0] as Dictionary).get("driver_id", "")) == "red_boar_mpbot_1" and str((parsed_bots[0] as Dictionary).get("compound", "")) == "hard", "NetworkManager bots snapshot roundtrips accurately")
+
+	# 4. Roster & start payload config
+	var all_teams: Array = gs.call("get_all_teams")
+	var sample_players := [
+		{"peer_id": 1, "name": "Host", "team_id": "barbatos_williams", "compound": "soft"},
+		{"peer_id": 2, "name": "GuestA", "team_id": "liyue_jade", "compound": "medium"},
+		{"peer_id": 3, "name": "GuestB", "team_id": "red_boar", "compound": "hard"},
+	]
+	var roster: Array = nm_script.call("build_multiplayer_roster", sample_players, all_teams)
+	_assert(roster.size() == 10, "build_multiplayer_roster fills all 10 grid slots (got %d)" % roster.size())
+	var human_cnt := 0
+	var bot_cnt := 0
+	for r_v: Variant in roster:
+		if r_v is Dictionary:
+			if bool((r_v as Dictionary).get("is_bot", true)):
+				bot_cnt += 1
+			else:
+				human_cnt += 1
+	_assert(human_cnt == 3 and bot_cnt == 7, "build_multiplayer_roster has 3 humans + 7 bots")
+
+	var start_cfg: RaceConfig = nm_script.call("build_race_config_from_start_payload", {
+		"settings": {"track_id": "fontaine", "laps": 5, "weather_mode": "rain", "difficulty": "tutututu"},
+		"roster": roster,
+	}, 2)
+	_assert(start_cfg.multiplayer_mode and start_cfg.track_id == "fontaine" and start_cfg.player_grid_slot == 1 and start_cfg.player_team_id == "liyue_jade" and str(start_cfg.weather_plan.get("mode", "")) == "planned_rain", "build_race_config_from_start_payload assigns peer slot, team, and rain plan")
+
+	# 5. RemoteCarProxy smoothing, bounded extrapolation, and teleport snap
+	var proxy_script := load("res://scripts/multiplayer/RemoteCarProxy.gd") as GDScript
+	var proxy: Node3D = proxy_script.new()
+	root.add_child(proxy)
+	proxy.call("configure", {"peer_id": 2, "driver_id": "mp_peer_2", "name": "GuestA", "code": "GUE", "team_id": "liyue_jade", "compound": "soft", "is_bot": false, "slot": 1}, gs.call("get_team", "liyue_jade"))
+	proxy.call("push_snapshot", {"pos": Vector3(0.0, 0.1, 0.0), "rot_y": 0.0, "speed": 50.0, "steer": 0.1, "braking": false, "drs": false, "compound": "soft", "progress": 0.1, "total_progress": 0.1, "lap": 1}, 1.0)
+	proxy.call("push_snapshot", {"pos": Vector3(0.0, 0.1, -10.0), "rot_y": 0.0, "speed": 50.0, "steer": 0.1, "braking": false, "drs": false, "compound": "hard", "progress": 0.12, "total_progress": 0.12, "lap": 1}, 1.2)
+	proxy.call("step_proxy", 0.016, 1.19) # render_t = 1.10 -> midpoint z = -5.0
+	_assert(absf(proxy.global_position.z - (-5.0)) < 0.25 and str(proxy.get("compound")) == "hard", "RemoteCarProxy interpolates midpoint smoothly and updates tire compound")
+	proxy.call("step_proxy", 0.016, 1.80) # render_t = 1.71 -> capped extrap 0.15s from z=-10 at 50m/s => z = -17.5
+	_assert(absf(proxy.global_position.z - (-17.5)) < 0.5, "RemoteCarProxy caps extrapolation at 150ms (z=%.2f)" % proxy.global_position.z)
+	proxy.call("push_snapshot", {"pos": Vector3(100.0, 0.1, 100.0), "rot_y": 0.0, "speed": 40.0}, 2.0)
+	_assert(proxy.global_position.distance_to(Vector3(100.0, 0.1, 100.0)) < 0.2, "RemoteCarProxy snaps immediately on large teleport")
+	root.remove_child(proxy)
+	proxy.free()
+
+	# 6. MultiplayerLobby enters & exits tree cleanly
+	var lobby_packed: PackedScene = load("res://scenes/multiplayer/MultiplayerLobby.tscn")
+	_assert(lobby_packed != null, "MultiplayerLobby.tscn loads")
+	if lobby_packed != null:
+		var lobby := lobby_packed.instantiate()
+		root.add_child(lobby)
+		_assert(lobby.get_node_or_null("PanelContainer") != null or lobby.get_child_count() > 0, "MultiplayerLobby builds UI cleanly in tree")
+		root.remove_child(lobby)
+		lobby.free()
+
+	# 7. RaceScene multiplayer host & guest spawning without touching career/chocolate
+	var prev_cfg: Variant = gs.get("pending_race_config")
+	var prev_debt := int(gs.get("chocolate_debt"))
+	var prev_round := int(sm.get("current_round"))
+	var race_packed: PackedScene = load("res://scenes/race/RaceScene.tscn")
+
+	var mp_roster_2p := nm_script.call("build_multiplayer_roster", [
+		{"peer_id": 1, "name": "Host", "team_id": "barbatos_williams", "compound": "soft"},
+		{"peer_id": 2, "name": "Guest", "team_id": "liyue_jade", "compound": "medium"},
+	], all_teams) as Array
+
+	# Host view (peer 1)
+	nm.set("is_online", true)
+	nm.set("is_host", true)
+	nm.set("my_peer_id", 1)
+	var host_cfg := nm_script.call("build_race_config_from_start_payload", {"settings": {"track_id": "mondstadt", "laps": 3, "weather_mode": "dry", "difficulty": "racer"}, "roster": mp_roster_2p}, 1) as RaceConfig
+	gs.set("pending_race_config", host_cfg)
+	var host_race := race_packed.instantiate()
+	root.add_child(host_race)
+	var host_ai: Array = host_race.get("_ai_drivers")
+	var host_rp: Dictionary = host_race.get("_remote_players")
+	var host_rb: Dictionary = host_race.get("_remote_bots")
+	var host_table: Array = host_race.call("_collect_live_standings")
+	_assert(host_ai.size() == 8 and host_rp.size() == 1 and host_rb.size() == 0 and host_table.size() == 10, "MP Host spawns 8 AIDriver + 1 RemoteCarProxy + local = 10 standings")
+	root.remove_child(host_race)
+	host_race.free()
+
+	# Guest view (peer 2)
+	nm.set("is_host", false)
+	nm.set("my_peer_id", 2)
+	var guest_cfg := nm_script.call("build_race_config_from_start_payload", {"settings": {"track_id": "mondstadt", "laps": 3, "weather_mode": "dry", "difficulty": "racer"}, "roster": mp_roster_2p}, 2) as RaceConfig
+	gs.set("pending_race_config", guest_cfg)
+	var guest_race := race_packed.instantiate()
+	root.add_child(guest_race)
+	var guest_ai: Array = guest_race.get("_ai_drivers")
+	var guest_rp: Dictionary = guest_race.get("_remote_players")
+	var guest_rb: Dictionary = guest_race.get("_remote_bots")
+	var guest_table: Array = guest_race.call("_collect_live_standings")
+	_assert(guest_ai.size() == 0 and guest_rp.size() == 1 and guest_rb.size() == 8 and guest_table.size() == 10, "MP Guest spawns 0 AIDriver + 1 remote human + 8 remote bots = 10 standings")
+	root.remove_child(guest_race)
+	guest_race.free()
+
+	nm.call("_reset_session_state", false)
+	gs.set("pending_race_config", prev_cfg)
+	_assert(int(gs.get("chocolate_debt")) == prev_debt and int(sm.get("current_round")) == prev_round, "Multiplayer RaceScene leaves chocolate_debt and SeasonManager untouched")

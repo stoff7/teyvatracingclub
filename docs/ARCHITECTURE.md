@@ -33,8 +33,9 @@
 ### ADR-06: Graceful Fallback для всех внешних ассетов
 - Вспомогательный загрузчик `AssetResolver` при запросе портрета, фона, логотипа, 3D-модели или звука сначала ищет файл в `res://assets/...`. Если файл ещё не добавлен — возвращает сгенерированный программно плейсхолдер (цветную плашку с подписью, примитивный болид в цветах команды, тишину).
 
-### ADR-07: Изолированный 6-игроковый онлайн-мультиплеер (`WebSocketPeer` + внешний релей) *(запланировано)*
-- Онлайн-режим «Быстрый Гран-при (до 6 игроков + ИИ-боты до 10 машин)» выделяется в отдельный модуль (`NetworkManager`, `MultiplayerLobby`, `RemoteCarProxy`) поверх встроенного `WebSocketPeer` (`wss://`) и тонкого Python-релея (Render.com Free), не затрагивая одиночную ВН-кампанию, `SeasonManager` и `chocolate_debt` (подробный план в `handoff/multiplayer-plan.md`).
+### ADR-07: Изолированный 6-игроковый онлайн-мультиплеер (`WebSocketPeer` + внешний релей)
+- Онлайн-режим «Быстрый Гран-при (до 6 игроков + ИИ-боты до 10 машин)» выделяется в отдельный модуль (`NetworkManager`, `MultiplayerLobby`, `RemoteCarProxy`) поверх встроенного `WebSocketPeer` (`wss://`) и тонкого Python-релея (`server/relay_server.py` на `aiohttp` для Render.com Free / локального запуска `ws://127.0.0.1:8765`), не затрагивая одиночную ВН-кампанию, `SeasonManager` и `chocolate_debt` (подробный план в `handoff/multiplayer-plan.md`).
+- Клиенты передают свои снапшоты состояния (20 Hz), хост симулирует недостающих ИИ-ботов и рассылает `bots_state` (15 Hz) и события старта/погоды/финиша (`race_event`), а гости отображают удалённые болиды через сглаживающие прокси `RemoteCarProxy`. При выходе хоста сервер автоматически передаёт роль хоста следующему живому игроку.
 
 ---
 
@@ -44,6 +45,7 @@
 teyvatracingclub/
 ├── README.md
 ├── AGENTS.md
+├── render.yaml                  # Конфиг Render.com Web Service для WS-релея
 ├── .github/workflows/
 │   └── build-windows.yml        # Автосборка Windows x86_64 .exe + .pck
 ├── docs/
@@ -51,6 +53,11 @@ teyvatracingclub/
 │   ├── ARCHITECTURE.md
 │   ├── ASSETS_SPEC.md
 │   └── ROADMAP.md
+├── server/
+│   ├── relay_server.py          # Тонкий Python aiohttp WebSocket-релей комнат (до 6 игроков)
+│   ├── requirements.txt         # Зависимости сервера (aiohttp)
+│   ├── Dockerfile               # Контейнер релея для облака/локального запуска
+│   └── test_relay.py            # Автотест 6-игрокового релея
 └── game/                        # Корень Godot 4 проекта
     ├── project.godot
     ├── export_presets.cfg
@@ -60,6 +67,7 @@ teyvatracingclub/
     │   ├── SaveManager.gd       # JSON-сохранения в user://save_slot_1.json
     │   ├── AudioManager.gd      # Шины Master / Music / Engine / SFX + тим-радио
     │   ├── AssetResolver.gd     # Загрузка ассетов с fallback-заглушками
+    │   ├── NetworkManager.gd    # WebSocket-клиент, пробуждение сервера, состояние комнаты
     │   └── SceneRouter.gd       # Плавные переходы между экранами
     ├── data/
     │   ├── teams.json           # 9 команд, цвета ливрей, пилоты, боссы, статы
@@ -70,6 +78,7 @@ teyvatracingclub/
     │   └── dialogues/           # JSON-сценарии ВН по главам и командным веткам
     ├── scenes/
     │   ├── menu/                # Главное меню, выбор команды
+    │   ├── multiplayer/         # Онлайн-лобби (создание/вход по коду, 6 слотов, настройки)
     │   ├── vn/                  # Сцена визуальной новеллы (VNRunner)
     │   ├── weekend/             # Экран уик-энда (практика, Q1/Q2, стратегия, таблица)
     │   ├── race/                # 3D-мир гонки, пит-лейн, HUD
@@ -77,6 +86,7 @@ teyvatracingclub/
     ├── scripts/
     │   ├── contracts/           # RaceConfig.gd, RaceResult.gd
     │   ├── cutscenes/           # RaceCutsceneDirector.gd (5-сек AnimationPlayer катсцены)
+    │   ├── multiplayer/         # RemoteCarProxy.gd (интерполяция/экстраполяция, Label3D)
     │   ├── physics/             # F1CarController.gd, F1CarVisual.gd, F1EngineAudio.gd, DamageSystem.gd, TireSystem.gd, StewardSystem.gd
     │   ├── ai/                  # AIDriver.gd
     │   ├── track/               # TrackBuilder.gd (@tool), TrackMaterialLibrary.gd, TrackEnvironmentBuilder.gd, WeatherController.gd
@@ -151,7 +161,10 @@ teyvatracingclub/
     "rain_start_lap": 3,
     "rain_end_lap": 7,
     "is_fake_shamachurl": false
-  }
+  },
+  "multiplayer_mode": false,
+  "multiplayer_roster": [],
+  "player_grid_slot": 0
 }
 ```
 
