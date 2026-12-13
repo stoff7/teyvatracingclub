@@ -19,6 +19,7 @@ var calendar: Array = [
 var current_round: int = 0
 var weekend_phase: String = "vn_pre" # vn_pre | practice | q1 | q2 | strategy | race | vn_post
 var practice_done: bool = false
+var practice_best_points_awarded: int = 0
 var q1_done: bool = false
 var q2_done: bool = false
 var player_grid_pos: int = 5
@@ -30,6 +31,7 @@ var qualifying_grid: Array = []
 var round_results: Array = []
 var driver_points: Dictionary = {}
 var constructor_points: Dictionary = {}
+var _sim_ref_lap_cache: Dictionary = {}
 
 
 func get_round_info(round_idx: int) -> Dictionary:
@@ -46,6 +48,7 @@ func start_new_season() -> void:
 	current_round = 0
 	weekend_phase = "vn_pre"
 	practice_done = false
+	practice_best_points_awarded = 0
 	q1_done = false
 	q2_done = false
 	player_grid_pos = 5
@@ -63,8 +66,7 @@ func start_new_season() -> void:
 			driver_points[tid] = 0
 
 
-func get_reference_lap_sec(track_id: String = "") -> float:
-	var tid := track_id if track_id != "" else str(get_round_info(current_round).get("track_id", "mondstadt"))
+func _get_analytical_ref_lap_sec(tid: String) -> float:
 	var path := "res://data/tracks/%s.json" % tid
 	if not FileAccess.file_exists(path):
 		return 26.2
@@ -88,6 +90,59 @@ func get_reference_lap_sec(track_id: String = "") -> float:
 	return maxf(18.0, total_len / 79.0)
 
 
+func get_reference_lap_sec(track_id: String = "") -> float:
+	var tid := track_id if track_id != "" else str(get_round_info(current_round).get("track_id", "mondstadt"))
+	if _sim_ref_lap_cache.has(tid):
+		return float(_sim_ref_lap_cache[tid])
+	if not is_inside_tree():
+		return _get_analytical_ref_lap_sec(tid)
+
+	var tb_script := load("res://scripts/track/TrackBuilder.gd") as GDScript
+	var ai_script := load("res://scripts/ai/AIDriver.gd") as GDScript
+	if tb_script == null or ai_script == null:
+		return _get_analytical_ref_lap_sec(tid)
+
+	var sim_root := Node3D.new()
+	sim_root.name = "SimRefRoot"
+	add_child(sim_root)
+
+	var sim_tb: Node3D = tb_script.new()
+	sim_tb.set("track_id", tid)
+	sim_tb.set("curve_only_mode", true)
+	sim_root.add_child(sim_tb)
+
+	var sim_bot: Node3D = ai_script.new()
+	sim_bot.set("simulation_only", true)
+	sim_root.add_child(sim_bot)
+
+	var neutral_team := {
+		"id": "ref_mid",
+		"stats": {"speed": 7, "downforce": 7, "ers": 7},
+	}
+	var sim_time := float(sim_bot.call("simulate_qualifying_hotlap", sim_tb, neutral_team, "racer", false, 1.0, 0.025))
+	remove_child(sim_root)
+	sim_root.free()
+
+	if sim_time > 10.0 and sim_time < 59.9:
+		_sim_ref_lap_cache[tid] = sim_time
+		return sim_time
+	return _get_analytical_ref_lap_sec(tid)
+
+
+func get_track_default_laps(track_id: String = "") -> int:
+	var tid := track_id if track_id != "" else str(get_round_info(current_round).get("track_id", "mondstadt"))
+	var path := "res://data/tracks/%s.json" % tid
+	if not FileAccess.file_exists(path):
+		return 12
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return 12
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	if not (parsed is Dictionary):
+		return 12
+	return maxi(3, int((parsed as Dictionary).get("default_laps", 12)))
+
+
 func get_practice_targets() -> Dictionary:
 	var ref := get_reference_lap_sec()
 	return {
@@ -97,11 +152,13 @@ func get_practice_targets() -> Dictionary:
 
 
 func simulate_practice() -> Dictionary:
+	var delta_pts := maxi(0, 2 - practice_best_points_awarded)
+	practice_best_points_awarded = maxi(practice_best_points_awarded, 2)
 	practice_done = true
 	weekend_phase = "q1"
-	GameState.development_points += 2
+	GameState.development_points += delta_pts
 	SaveManager.save_profile()
-	return {"medal": "Серебро", "points": 2, "simulated": true}
+	return {"medal": "Серебро", "points": delta_pts, "medal_points": 2, "simulated": true}
 
 
 func apply_practice_time(lap_sec: float) -> Dictionary:
@@ -114,14 +171,93 @@ func apply_practice_time(lap_sec: float) -> Dictionary:
 	elif lap_sec > 0.0 and lap_sec <= float(targets["silver"]):
 		medal = "Серебро"
 		pts = 2
+	var delta_pts := maxi(0, pts - practice_best_points_awarded)
+	practice_best_points_awarded = maxi(practice_best_points_awarded, pts)
 	practice_done = true
 	weekend_phase = "q1"
-	GameState.development_points += pts
+	GameState.development_points += delta_pts
 	SaveManager.save_profile()
-	return {"medal": medal, "points": pts, "lap_sec": lap_sec, "simulated": false}
+	return {"medal": medal, "points": delta_pts, "medal_points": pts, "lap_sec": lap_sec, "simulated": false}
 
 
-func evaluate_qualifying(stage: String, player_lap_sec: float) -> Dictionary:
+func simulate_qualifying_field(
+	track_id: String,
+	difficulty: String,
+	stage: String = "q1",
+	filter_driver_ids: Array[String] = [],
+	existing_track: Node3D = null
+) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var tb_script := load("res://scripts/track/TrackBuilder.gd") as GDScript
+	var ai_script := load("res://scripts/ai/AIDriver.gd") as GDScript
+	if tb_script == null or ai_script == null:
+		return out
+
+	var sim_root := Node3D.new()
+	sim_root.name = "SimQualiRoot"
+	add_child(sim_root)
+
+	var sim_track: Node3D = existing_track
+	if sim_track == null or not is_instance_valid(sim_track):
+		sim_track = tb_script.new()
+		sim_track.set("track_id", track_id)
+		sim_track.set("curve_only_mode", true)
+		sim_root.add_child(sim_track)
+
+	var sim_bot: Node3D = ai_script.new()
+	sim_bot.set("simulation_only", true)
+	sim_root.add_child(sim_bot)
+
+	var entrants: Array[Dictionary] = []
+	var player_team := GameState.get_team(GameState.selected_team_id)
+	entrants.append({
+		"driver_id": "%s_teammate" % GameState.selected_team_id,
+		"name": str(player_team.get("lead_driver", "Напарник")),
+		"team": player_team,
+		"is_teammate": true,
+	})
+	for t: Variant in GameState.get_all_teams():
+		if not (t is Dictionary):
+			continue
+		var td: Dictionary = t
+		var tid := str(td.get("id", ""))
+		if tid == GameState.selected_team_id:
+			continue
+		entrants.append({
+			"driver_id": "%s_lead" % tid,
+			"name": str(td.get("lead_driver", "Пилот")),
+			"team": td,
+			"is_teammate": false,
+		})
+
+	for entry: Dictionary in entrants:
+		var did := str(entry["driver_id"])
+		if not filter_driver_ids.is_empty() and not filter_driver_ids.has(did):
+			continue
+		var team_dict: Dictionary = entry["team"]
+		var is_tm := bool(entry["is_teammate"])
+		var pace_mult := 1.0
+		if stage == "q2":
+			pace_mult = randf_range(1.004, 1.016)
+		else:
+			pace_mult = randf_range(0.990, 1.006) if is_tm else randf_range(0.992, 1.008)
+
+		var lap_t := float(sim_bot.call("simulate_qualifying_hotlap", sim_track, team_dict, difficulty, is_tm, pace_mult, 0.025))
+		out.append({
+			"driver_id": did,
+			"name": str(entry["name"]),
+			"team_id": str(team_dict.get("id", "")),
+			"team_name": str(team_dict.get("name", "")),
+			"is_player": false,
+			"lap_sec": lap_t,
+		})
+
+	remove_child(sim_root)
+	sim_root.free()
+	return out
+
+
+func evaluate_qualifying(stage: String, player_lap_sec: float, existing_track: Node3D = null) -> Dictionary:
 	var table: Array = []
 	var player_team := GameState.get_team(GameState.selected_team_id)
 	table.append({
@@ -130,61 +266,18 @@ func evaluate_qualifying(stage: String, player_lap_sec: float) -> Dictionary:
 		"team_id": GameState.selected_team_id,
 		"team_name": str(player_team.get("name", "")),
 		"is_player": true,
-		"lap_sec": maxf(15.0, player_lap_sec),
+		"lap_sec": maxf(10.0, player_lap_sec),
 	})
 
-	var ref := get_reference_lap_sec()
-	var diff_shift := 1.6 if GameState.difficulty == "rookie" else (-1.0 if GameState.difficulty == "tutututu" else 0.0)
-	var season_pace_gain := -0.12 * float(current_round)
-	var all_teams := GameState.get_all_teams()
-
-	# Напарник (реалистичный темп в пределах ~1.5с пелотона)
-	var tm_stats: Dictionary = player_team.get("stats", {})
-	var tm_spd := float(tm_stats.get("speed", 7)) + float(tm_stats.get("downforce", 7))
-	var tm_time := ref + (16.0 - tm_spd) * 0.16 + diff_shift + season_pace_gain + randf_range(-0.22, 0.22)
-	table.append({
-		"driver_id": "%s_teammate" % GameState.selected_team_id,
-		"name": str(player_team.get("lead_driver", "Напарник")),
-		"team_id": GameState.selected_team_id,
-		"team_name": str(player_team.get("name", "")),
-		"is_player": false,
-		"lap_sec": tm_time,
-	})
-
-	for t: Variant in all_teams:
-		if not (t is Dictionary):
-			continue
-		var td: Dictionary = t
-		var tid := str(td.get("id", ""))
-		if tid == GameState.selected_team_id:
-			continue
-		var st: Dictionary = td.get("stats", {})
-		var rating := float(st.get("speed", 7)) + float(st.get("downforce", 7))
-		var ai_time := ref + (16.0 - rating) * 0.18 + diff_shift + season_pace_gain + randf_range(-0.25, 0.25)
-		if tid == "red_boar":
-			ai_time -= 0.35
-		table.append({
-			"driver_id": "%s_lead" % tid,
-			"name": str(td.get("lead_driver", "Пилот")),
-			"team_id": tid,
-			"team_name": str(td.get("name", "")),
-			"is_player": false,
-			"lap_sec": ai_time,
-		})
-
+	var tid := str(get_round_info(current_round).get("track_id", "mondstadt"))
+	var q2_ids: Array[String] = []
 	if stage == "q2" and q1_results.size() >= 6:
-		# Оставляем только топ-6 из Q1, заменяя время на Q2
-		var q2_ids: Array[String] = []
 		for i: int in range(6):
 			q2_ids.append(str((q1_results[i] as Dictionary).get("driver_id", "")))
-		var filtered: Array = []
-		for row: Variant in table:
-			var rd: Dictionary = row
-			if q2_ids.has(str(rd["driver_id"])):
-				if not bool(rd["is_player"]):
-					rd["lap_sec"] = float(rd["lap_sec"]) - randf_range(0.15, 0.45)
-				filtered.append(rd)
-		table = filtered
+
+	var ai_rows := simulate_qualifying_field(tid, GameState.difficulty, stage, q2_ids, existing_track)
+	for row: Dictionary in ai_rows:
+		table.append(row)
 
 	table.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return float(a["lap_sec"]) < float(b["lap_sec"])
@@ -213,7 +306,12 @@ func evaluate_qualifying(stage: String, player_lap_sec: float) -> Dictionary:
 
 	qualifying_grid.clear()
 	for r: Variant in table:
-		qualifying_grid.append(str((r as Dictionary).get("team_id", "")))
+		qualifying_grid.append(str((r as Dictionary).get("driver_id", "")))
+	if stage == "q2" and q1_results.size() > 6:
+		for i: int in range(6, q1_results.size()):
+			var q1_did := str((q1_results[i] as Dictionary).get("driver_id", ""))
+			if q1_did != "" and not qualifying_grid.has(q1_did):
+				qualifying_grid.append(q1_did)
 
 	SaveManager.save_profile()
 	return {
@@ -221,6 +319,7 @@ func evaluate_qualifying(stage: String, player_lap_sec: float) -> Dictionary:
 		"player_pos": player_pos,
 		"advanced_to_q2": stage == "q1" and player_pos <= 6,
 		"table": table,
+		"simulated_bots": true,
 	}
 
 
@@ -243,6 +342,7 @@ func advance_to_next_round() -> void:
 	current_round = mini(current_round + 1, calendar.size() - 1)
 	weekend_phase = "vn_pre"
 	practice_done = false
+	practice_best_points_awarded = 0
 	q1_done = false
 	q2_done = false
 	player_grid_pos = 5
@@ -251,7 +351,7 @@ func advance_to_next_round() -> void:
 	SaveManager.save_profile()
 
 
-func build_race_config(track_id: String = "mondstadt", session_type: String = "race", laps: int = 5) -> RaceConfig:
+func build_race_config(track_id: String = "mondstadt", session_type: String = "race", laps: int = 12) -> RaceConfig:
 	var resolved_track := track_id
 	if not FileAccess.file_exists("res://data/tracks/%s.json" % resolved_track):
 		resolved_track = "mondstadt"
@@ -275,11 +375,15 @@ func build_race_config(track_id: String = "mondstadt", session_type: String = "r
 	if track_id == random_rain_track_id and weather_mode == "dry":
 		weather_mode = "random_rain"
 
+	var r_start := maxi(2, int(round(float(laps) * 0.33)))
+	var r_end := maxi(r_start + 2, int(round(float(laps) * 0.75)))
+	r_end = mini(r_end, maxi(r_start, laps - 1))
+
 	cfg.weather_plan = {
 		"mode": weather_mode,
 		"start_state": "dry",
-		"rain_start_lap": 2 if weather_mode in ["planned_rain", "random_rain"] else -1,
-		"rain_end_lap": maxi(3, laps - 1) if weather_mode in ["planned_rain", "random_rain"] else -1,
+		"rain_start_lap": r_start if weather_mode in ["planned_rain", "random_rain"] else -1,
+		"rain_end_lap": r_end if weather_mode in ["planned_rain", "random_rain"] else -1,
 		"is_fake_shamachurl": weather_mode == "fake_shamachurl",
 	}
 	return cfg

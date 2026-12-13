@@ -73,7 +73,7 @@ func _build_ui() -> void:
 
 	_add_vn_btn(btn_box, "Новая история (Карьера)", latest_slot < 0, _on_new_career)
 	_add_vn_btn(btn_box, "Загрузить сохранение", false, _on_open_load)
-	_add_vn_btn(btn_box, "Быстрый заезд (Мондштадт)", false, _on_quick_drive)
+	_add_vn_btn(btn_box, "Быстрый заезд (Выбор трассы)", false, _on_quick_drive)
 	_add_vn_btn(btn_box, "Памятка пилота (Обучение)", false, _on_open_tutorial)
 	_add_vn_btn(btn_box, "Настройки звука и игры", false, _on_open_settings)
 	_add_vn_btn(btn_box, "Выход", false, _on_quit)
@@ -123,7 +123,8 @@ func _on_continue_slot(slot_idx: int) -> void:
 			SceneRouter.go_to_weekend_hub()
 	else:
 		var info := SeasonManager.get_round_info(SeasonManager.current_round)
-		SceneRouter.start_race(SeasonManager.build_race_config(str(info.get("track_id", "mondstadt")), "race", 5))
+		var tid := str(info.get("track_id", "mondstadt"))
+		SceneRouter.start_race(SeasonManager.build_race_config(tid, "race", SeasonManager.get_track_default_laps(tid)))
 
 
 func _on_new_career() -> void:

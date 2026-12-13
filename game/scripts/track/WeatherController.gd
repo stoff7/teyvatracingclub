@@ -41,7 +41,7 @@ func on_lap_changed(current_lap: int) -> void:
 		if current_lap == 2 and not _warned_upcoming:
 			_warned_upcoming = true
 			weather_warning.emit("ТРЕВОГА! Радар показывает 90% грозу — шамачурлы в пустыне затевают ритуал!")
-		elif current_lap >= 4 and not _warned_fake_done:
+		elif current_lap >= 6 and not _warned_fake_done:
 			_warned_fake_done = true
 			forecast_rain_pct = 10
 			weather_warning.emit("Ложная тревога: шамачурлы наколдовали вхолостую, трасса остаётся сухой!")

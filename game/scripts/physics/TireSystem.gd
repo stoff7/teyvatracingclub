@@ -100,13 +100,20 @@ func get_grip_multiplier(track_wetness: float) -> float:
 	var min_w := get_min_wear()
 	var wear_factor := 1.0
 	if min_w >= 25.0:
-		# Плавное падение 1.00 -> 0.91 от 100% до 25%
-		wear_factor = lerpf(0.91, 1.0, (min_w - 25.0) / 75.0)
+		# Плавное падение 1.00 -> 0.90 от 100% до 25%
+		wear_factor = lerpf(0.90, 1.0, (min_w - 25.0) / 75.0)
 	else:
-		# Резкий клифф: 0.91 -> 0.58 ниже 25%
-		wear_factor = lerpf(0.58, 0.91, clampf(min_w / 25.0, 0.0, 1.0))
+		# Жёсткий клифф: 0.90 -> 0.30 ниже 25%
+		wear_factor = lerpf(0.30, 0.90, clampf(min_w / 25.0, 0.0, 1.0))
 
 	return surface_grip * wear_factor
+
+
+func get_speed_multiplier() -> float:
+	var min_w := get_min_wear()
+	if min_w >= 25.0:
+		return 1.0
+	return lerpf(0.72, 1.0, clampf(min_w / 25.0, 0.0, 1.0))
 
 
 func get_min_wear() -> float:

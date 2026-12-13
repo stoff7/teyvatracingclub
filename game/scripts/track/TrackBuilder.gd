@@ -9,6 +9,12 @@ extends Node3D
 		if value:
 			build_from_track_id(track_id)
 
+const PIT_INNER_X: float = 10.35
+const PIT_FAST_LANE_X: float = 13.2
+const PIT_DIVIDER_X: float = 16.0
+const PIT_BOX_X: float = 19.2
+const PIT_OUTER_X: float = 23.6
+
 var track_config: Dictionary = {}
 var path_node: Path3D
 var drs_zones: Array = []
@@ -21,17 +27,19 @@ var _generated_root: Node3D
 var _road_mat: StandardMaterial3D
 var _pit_lane_mat: StandardMaterial3D
 var _base_asphalt_color: Color = Color(0.15, 0.16, 0.19)
+var curve_only_mode: bool = false
 var _start_light_mats: Array[StandardMaterial3D] = []
 var _team_pit_spots: Dictionary = {}
 
 
 func _ready() -> void:
 	if _generated_root == null:
-		build_from_track_id(track_id)
+		build_from_track_id(track_id, curve_only_mode)
 
 
-func build_from_track_id(id: String) -> void:
+func build_from_track_id(id: String, curve_only: bool = false) -> void:
 	track_id = id
+	curve_only_mode = curve_only
 	var path := "res://data/tracks/%s.json" % track_id
 	if not FileAccess.file_exists(path):
 		push_warning("Track JSON not found: %s" % path)
@@ -51,6 +59,8 @@ func build_from_track_id(id: String) -> void:
 
 	_clear_generated()
 	_build_curve()
+	if curve_only:
+		return
 	_build_ground()
 	_build_road_curbs_and_barriers()
 	_build_start_gantry()
@@ -115,14 +125,30 @@ func _build_ground() -> void:
 	col.shape = plane_shape
 	ground_body.add_child(col)
 
+	var center_x := 180.0
+	var center_z := 0.0
+	if path_node != null and path_node.curve != null and path_node.curve.point_count >= 3:
+		var min_x := 1e9
+		var max_x := -1e9
+		var min_z := 1e9
+		var max_z := -1e9
+		for i: int in range(48):
+			var p := path_node.curve.sample_baked((float(i) / 48.0) * _baked_length, false)
+			min_x = minf(min_x, p.x)
+			max_x = maxf(max_x, p.x)
+			min_z = minf(min_z, p.z)
+			max_z = maxf(max_z, p.z)
+		center_x = (min_x + max_x) * 0.5
+		center_z = (min_z + max_z) * 0.5
+
 	var mesh_inst := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(2600.0, 2600.0)
+	plane.size = Vector2(3600.0, 3600.0)
 	mesh_inst.mesh = plane
-	mesh_inst.position = Vector3(180.0, -0.05, 0.0)
+	mesh_inst.position = Vector3(center_x, -0.05, center_z)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color.from_string(str(track_config.get("ground_color", "#3F6212")), Color(0.25, 0.38, 0.07))
-	mat.roughness = 0.95
+	mat.roughness = float(track_config.get("ground_roughness", 0.95))
 	mesh_inst.material_override = mat
 	ground_body.add_child(mesh_inst)
 	_generated_root.add_child(ground_body)
@@ -156,6 +182,9 @@ func _build_road_curbs_and_barriers() -> void:
 
 	var st_pit_road := SurfaceTool.new()
 	st_pit_road.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var st_pit_divider := SurfaceTool.new()
+	st_pit_divider.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	var collider_body := StaticBody3D.new()
 	collider_body.name = "BarrierColliders"
@@ -212,8 +241,8 @@ func _build_road_curbs_and_barriers() -> void:
 
 		# Поребрики (чередуем цвета; правый пропускаем на участке въезда/выезда пит-лейна)
 		var curb_st := st_curb_a if (i % 2 == 0) else st_curb_b
-		var in_pit_span := _in_wrapped_range(ta, 0.910, 0.110)
-		var in_pit_wall_span := _in_wrapped_range(ta, 0.945, 0.080)
+		var in_pit_span := _in_wrapped_range(ta, 0.905, 0.110)
+		var in_pit_wall_span := _in_wrapped_range(ta, 0.940, 0.080)
 
 		# Левый поребрик
 		_add_quad(
@@ -235,7 +264,7 @@ func _build_road_curbs_and_barriers() -> void:
 				Vector3.UP
 			)
 
-		# Полотно пит-лейна и пит-уолл справа на [0.910, 0.110]
+		# Полотно пит-лейна и пит-уолл справа на [0.905, 0.110]
 		if in_pit_span:
 			var pit_in_a := _pit_inner_x(ta, half_road)
 			var pit_in_b := _pit_inner_x(fposmod(ta + 1.0 / float(count), 1.0), half_road)
@@ -252,8 +281,17 @@ func _build_road_curbs_and_barriers() -> void:
 			# Пит-уолл между основной трассой и пит-лейном
 			if in_pit_wall_span:
 				_add_barrier_segment(st_wall, collider_body, pa, pb, ra, rb, 9.6, 0.75, 1.1, 1.0)
+				# Разделительная линия между Fast Lane (слева) и Working Lane боксов (справа)
+				_add_quad(
+					st_pit_divider,
+					pa + ra * (PIT_DIVIDER_X - 0.15) + Vector3(0, 0.025, 0),
+					pa + ra * (PIT_DIVIDER_X + 0.15) + Vector3(0, 0.025, 0),
+					pb + rb * (PIT_DIVIDER_X + 0.15) + Vector3(0, 0.025, 0),
+					pb + rb * (PIT_DIVIDER_X - 0.15) + Vector3(0, 0.025, 0),
+					Vector3.UP
+				)
 
-		# Отбойники слева и справа (справа на участке пит-лейна уходит наружу к 19.2м)
+		# Отбойники слева и справа (справа на участке пит-лейна уходит наружу к PIT_OUTER_X)
 		for side: float in [-1.0, 1.0]:
 			var off_a := _wall_offset
 			var off_b := _wall_offset
@@ -265,6 +303,7 @@ func _build_road_curbs_and_barriers() -> void:
 	_base_asphalt_color = Color.from_string(str(track_config.get("asphalt_color", "#262930")), Color(0.15, 0.16, 0.19))
 	_road_mat = _finalize_mesh(st_road, "RoadMesh", _base_asphalt_color, 0.85)
 	_pit_lane_mat = _finalize_mesh(st_pit_road, "PitLaneRoadMesh", _base_asphalt_color.darkened(0.08), 0.82)
+	_finalize_mesh(st_pit_divider, "PitDividerMesh", Color(0.95, 0.85, 0.35), 0.55)
 	_finalize_mesh(st_curb_a, "CurbPrimaryMesh", Color.from_string(str(track_config.get("curb_primary", "#DC2626")), Color.RED), 0.7)
 	_finalize_mesh(st_curb_b, "CurbSecondaryMesh", Color.from_string(str(track_config.get("curb_secondary", "#F8FAFC")), Color.WHITE), 0.7)
 	_finalize_mesh(st_drs, "DRSLinesMesh", Color(0.13, 0.85, 0.45), 0.5)
@@ -303,8 +342,8 @@ func _finalize_mesh(st: SurfaceTool, node_name: String, color: Color, roughness:
 
 
 func _pit_inner_x(t: float, half_road: float) -> float:
-	if _in_wrapped_range(t, 0.910, 0.945):
-		var u := clampf((t - 0.910) / 0.035, 0.0, 1.0)
+	if _in_wrapped_range(t, 0.905, 0.940):
+		var u := clampf((t - 0.905) / 0.035, 0.0, 1.0)
 		return lerpf(half_road, 10.35, u)
 	if _in_wrapped_range(t, 0.080, 0.110):
 		var u := clampf((t - 0.080) / 0.030, 0.0, 1.0)
@@ -313,13 +352,13 @@ func _pit_inner_x(t: float, half_road: float) -> float:
 
 
 func _pit_outer_x(t: float) -> float:
-	if _in_wrapped_range(t, 0.910, 0.945):
-		var u := clampf((t - 0.910) / 0.035, 0.0, 1.0)
-		return lerpf(_wall_offset, 19.2, u)
+	if _in_wrapped_range(t, 0.905, 0.940):
+		var u := clampf((t - 0.905) / 0.035, 0.0, 1.0)
+		return lerpf(_wall_offset, PIT_OUTER_X, u)
 	if _in_wrapped_range(t, 0.080, 0.110):
 		var u := clampf((t - 0.080) / 0.030, 0.0, 1.0)
-		return lerpf(19.2, _wall_offset, u)
-	return 19.2
+		return lerpf(PIT_OUTER_X, _wall_offset, u)
+	return PIT_OUTER_X
 
 
 func _in_wrapped_range(t: float, start_t: float, end_t: float) -> bool:
@@ -363,8 +402,8 @@ func _add_barrier_segment_tapered(st_wall: SurfaceTool, collider_body: StaticBod
 
 func _build_pit_garages() -> void:
 	_team_pit_spots.clear()
-	_build_pit_gate(0.922, Color("#22C55E"), "PitInGate")
-	_build_pit_gate(0.082, Color("#38BDF8"), "PitOutGate")
+	_build_pit_gate(0.940, Color("#22C55E"), "PitInGate")
+	_build_pit_gate(0.080, Color("#38BDF8"), "PitOutGate")
 
 	var teams: Array = []
 	if is_inside_tree() and get_node_or_null("/root/GameState") != null:
@@ -408,7 +447,7 @@ func _build_pit_garages() -> void:
 		var body_m := BoxMesh.new()
 		body_m.size = Vector3(6.0, 4.6, 16.0)
 		body.mesh = body_m
-		body.position = Vector3(22.6, 2.3, 0.0)
+		body.position = Vector3(27.0, 2.3, 0.0)
 		body.material_override = wall_mat
 		garage.add_child(body)
 
@@ -416,7 +455,7 @@ func _build_pit_garages() -> void:
 		var bay_m := BoxMesh.new()
 		bay_m.size = Vector3(0.4, 3.3, 11.0)
 		bay.mesh = bay_m
-		bay.position = Vector3(19.55, 1.65, 0.0)
+		bay.position = Vector3(23.95, 1.65, 0.0)
 		bay.material_override = dark_mat
 		garage.add_child(bay)
 
@@ -424,7 +463,7 @@ func _build_pit_garages() -> void:
 		var canopy_m := BoxMesh.new()
 		canopy_m.size = Vector3(2.2, 0.55, 16.2)
 		canopy.mesh = canopy_m
-		canopy.position = Vector3(18.9, 4.3, 0.0)
+		canopy.position = Vector3(23.3, 4.3, 0.0)
 		canopy.material_override = prim_mat
 		garage.add_child(canopy)
 
@@ -432,16 +471,16 @@ func _build_pit_garages() -> void:
 		var stripe_m := BoxMesh.new()
 		stripe_m.size = Vector3(0.3, 0.45, 16.2)
 		stripe.mesh = stripe_m
-		stripe.position = Vector3(17.75, 4.3, 0.0)
+		stripe.position = Vector3(22.15, 4.3, 0.0)
 		stripe.material_override = sec_mat
 		garage.add_child(stripe)
 
-		# Разметка пит-бокса на асфальте пит-лейна (+14.6м)
+		# Разметка пит-бокса в рабочей полосе пит-лейна (PIT_BOX_X)
 		var pad := MeshInstance3D.new()
 		var pad_m := BoxMesh.new()
-		pad_m.size = Vector3(3.4, 0.05, 8.5)
+		pad_m.size = Vector3(3.6, 0.05, 8.5)
 		pad.mesh = pad_m
-		pad.position = Vector3(14.6, 0.03, 0.0)
+		pad.position = Vector3(PIT_BOX_X, 0.03, 0.0)
 		var pad_mat := StandardMaterial3D.new()
 		pad_mat.albedo_color = Color(c_prim.r, c_prim.g, c_prim.b, 0.9)
 		pad.material_override = pad_mat
@@ -454,7 +493,7 @@ func _build_pit_garages() -> void:
 		beacon_m.bottom_radius = 0.85
 		beacon_m.height = 5.5
 		beacon.mesh = beacon_m
-		beacon.position = Vector3(14.6, 3.2, 0.0)
+		beacon.position = Vector3(PIT_BOX_X, 3.2, 0.0)
 		beacon.visible = false
 		var b_mat := StandardMaterial3D.new()
 		b_mat.albedo_color = Color("#22C55E")
@@ -466,7 +505,7 @@ func _build_pit_garages() -> void:
 		beacon.material_override = b_mat
 		garage.add_child(beacon)
 
-		var spot_world := xf * Vector3(14.6, 0.0, 0.0)
+		var spot_world := xf * Vector3(PIT_BOX_X, 0.0, 0.0)
 		_team_pit_spots[tid] = {
 			"t": t_pos,
 			"pos": spot_world,
@@ -488,7 +527,7 @@ func _build_pit_gate(t_pos: float, color: Color, gate_name: String) -> void:
 	mat.emission = color
 	mat.emission_energy_multiplier = 1.2
 
-	for sx: float in [10.4, 18.6]:
+	for sx: float in [10.0, 23.8]:
 		var p := MeshInstance3D.new()
 		var pm := BoxMesh.new()
 		pm.size = Vector3(0.4, 4.4, 0.4)
@@ -499,9 +538,9 @@ func _build_pit_gate(t_pos: float, color: Color, gate_name: String) -> void:
 
 	var bar := MeshInstance3D.new()
 	var bar_m := BoxMesh.new()
-	bar_m.size = Vector3(8.6, 0.6, 0.5)
+	bar_m.size = Vector3(14.2, 0.6, 0.5)
 	bar.mesh = bar_m
-	bar.position = Vector3(14.5, 4.4, 0.0)
+	bar.position = Vector3(16.9, 4.4, 0.0)
 	bar.material_override = mat
 	gate.add_child(bar)
 
@@ -563,53 +602,383 @@ func _build_start_gantry() -> void:
 	_generated_root.add_child(gantry)
 
 
-func _build_scenery_props() -> void:
-	# Простые стилизованные трибуны у стартовой прямой и мельницы/деревья на безопасном расстоянии
-	var stand_xf := get_transform_at_progress(0.02)
-	var stand := MeshInstance3D.new()
-	stand.name = "MainGrandstand"
-	var stand_mesh := BoxMesh.new()
-	stand_mesh.size = Vector3(10.0, 8.0, 70.0)
-	stand.mesh = stand_mesh
-	var stand_mat := StandardMaterial3D.new()
-	stand_mat.albedo_color = Color(0.22, 0.26, 0.34)
-	stand.material_override = stand_mat
-	stand.transform = stand_xf
-	stand.translate_object_local(Vector3(-(_wall_offset + 14.0), 4.0, 0.0))
-	_generated_root.add_child(stand)
+func _is_clear_of_track(world_pos: Vector3, min_clearance: float) -> bool:
+	if path_node == null or path_node.curve == null or _baked_length <= 0.0:
+		return false
+	var closest := path_node.curve.get_closest_point(world_pos)
+	var dist := Vector2(world_pos.x - closest.x, world_pos.z - closest.z).length()
+	if dist < min_clearance:
+		return false
+	var t := get_progress_at(world_pos)
+	if _in_wrapped_range(t, 0.88, 0.13):
+		var lat := get_lateral_offset_at(world_pos)
+		if lat > -2.0 and lat < 35.0:
+			return false
+	return true
 
-	# Деревья и ветряные башни Мондштадта вдоль трассы
-	var trunk_mat := StandardMaterial3D.new()
-	trunk_mat.albedo_color = Color(0.42, 0.28, 0.16)
-	var crown_mat := StandardMaterial3D.new()
-	crown_mat.albedo_color = Color(0.16, 0.48, 0.18)
+
+func _try_make_prop_transform(t: float, side: float, lateral_dist: float, min_clearance: float) -> Dictionary:
+	for attempt_side: float in [side, -side]:
+		var xf := get_transform_at_progress(t)
+		xf.origin += xf.basis.x * (lateral_dist * attempt_side)
+		xf.origin.y = 0.0
+		if _is_clear_of_track(xf.origin, min_clearance):
+			return {"ok": true, "xf": xf, "side": attempt_side}
+	return {"ok": false}
+
+
+func _make_mat(color: Color, roughness: float = 0.85, emission_energy: float = 0.0) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = roughness
+	if emission_energy > 0.0:
+		mat.emission_enabled = true
+		mat.emission = color
+		mat.emission_energy_multiplier = emission_energy
+	return mat
+
+
+func _add_box_part(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> void:
+	var inst := MeshInstance3D.new()
+	var m := BoxMesh.new()
+	m.size = size
+	inst.mesh = m
+	inst.position = pos
+	inst.material_override = mat
+	parent.add_child(inst)
+
+
+func _add_cyl_part(parent: Node3D, top_r: float, bot_r: float, h: float, pos: Vector3, mat: Material, segs: int = 8) -> void:
+	var inst := MeshInstance3D.new()
+	var m := CylinderMesh.new()
+	m.top_radius = top_r
+	m.bottom_radius = bot_r
+	m.height = h
+	m.radial_segments = segs
+	inst.mesh = m
+	inst.position = pos
+	inst.material_override = mat
+	parent.add_child(inst)
+
+
+func _add_sphere_part(parent: Node3D, radius: float, pos: Vector3, mat: Material) -> void:
+	var inst := MeshInstance3D.new()
+	var m := SphereMesh.new()
+	m.radius = radius
+	m.height = radius * 2.0
+	m.radial_segments = 10
+	m.rings = 6
+	inst.mesh = m
+	inst.position = pos
+	inst.material_override = mat
+	parent.add_child(inst)
+
+
+func _build_scenery_props() -> void:
+	var scenery_root := Node3D.new()
+	scenery_root.name = "BiomeScenery"
+	_generated_root.add_child(scenery_root)
+
+	# Главная трибуна слева от стартовой прямой с цветным козырьком трассы
+	var stand_xf := get_transform_at_progress(0.02)
+	var stand := Node3D.new()
+	stand.name = "MainGrandstand"
+	stand.transform = stand_xf
+	stand.translate_object_local(Vector3(-(_wall_offset + 14.0), 0.0, 0.0))
+	scenery_root.add_child(stand)
+
+	var stand_mat := _make_mat(Color(0.20, 0.24, 0.32), 0.78)
+	var accent_col := Color.from_string(str(track_config.get("curb_primary", "#DC2626")), Color.RED)
+	var accent_mat := _make_mat(accent_col, 0.55)
+	_add_box_part(stand, Vector3(10.0, 7.6, 68.0), Vector3(0.0, 3.8, 0.0), stand_mat)
+	_add_box_part(stand, Vector3(11.6, 0.9, 70.0), Vector3(0.4, 8.0, 0.0), accent_mat)
+
+	var biome := str(track_config.get("biome", track_id))
+	match biome:
+		"mondstadt":
+			_build_biome_mondstadt(scenery_root)
+		"liyue":
+			_build_biome_liyue(scenery_root)
+		"inazuma":
+			_build_biome_inazuma(scenery_root)
+		"sumeru_forest":
+			_build_biome_sumeru_forest(scenery_root)
+		"sumeru_desert":
+			_build_biome_sumeru_desert(scenery_root)
+		"fontaine":
+			_build_biome_fontaine(scenery_root)
+		"natlan":
+			_build_biome_natlan(scenery_root)
+		"nodkrai":
+			_build_biome_nodkrai(scenery_root)
+		"snezhnaya":
+			_build_biome_snezhnaya(scenery_root)
+		_:
+			_build_biome_mondstadt(scenery_root)
+
+	if bool(track_config.get("has_floodlights", false)):
+		_build_floodlights(scenery_root)
+
+
+func _build_biome_mondstadt(root: Node3D) -> void:
+	var trunk_mat := _make_mat(Color(0.42, 0.28, 0.16), 0.9)
+	var crown_mat := _make_mat(Color(0.16, 0.48, 0.18), 0.85)
+	var stone_mat := _make_mat(Color(0.86, 0.84, 0.78), 0.85)
+	var roof_mat := _make_mat(Color(0.75, 0.20, 0.18), 0.7)
+	var sail_mat := _make_mat(Color(0.95, 0.92, 0.84), 0.75)
 
 	for i: int in range(18):
 		var t := fposmod(0.08 + float(i) * 0.05, 1.0)
-		var xf := get_transform_at_progress(t)
 		var side := -1.0 if (i % 2 == 0) else 1.0
-		var tree := Node3D.new()
-		tree.transform = xf
-		tree.translate_object_local(Vector3((_wall_offset + 14.0 + float((i * 7) % 15)) * side, 0.0, 0.0))
+		var lat := _wall_offset + 14.0 + float((i * 7) % 14)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
+		if not bool(res["ok"]):
+			continue
+		var prop := Node3D.new()
+		prop.transform = res["xf"] as Transform3D
+		if i % 5 == 0:
+			_add_cyl_part(prop, 2.2, 3.2, 13.0, Vector3(0.0, 6.5, 0.0), stone_mat)
+			_add_cyl_part(prop, 0.2, 2.8, 4.0, Vector3(0.0, 15.0, 0.0), roof_mat)
+			_add_box_part(prop, Vector3(11.0, 0.7, 0.4), Vector3(0.0, 11.2, 2.6), sail_mat)
+			_add_box_part(prop, Vector3(0.7, 11.0, 0.4), Vector3(0.0, 11.2, 2.6), sail_mat)
+		else:
+			_add_cyl_part(prop, 0.45, 0.65, 4.2, Vector3(0.0, 2.1, 0.0), trunk_mat)
+			_add_sphere_part(prop, 2.9, Vector3(0.0, 5.4, 0.0), crown_mat)
+		root.add_child(prop)
 
-		var trunk := MeshInstance3D.new()
-		var trunk_m := CylinderMesh.new()
-		trunk_m.top_radius = 0.45
-		trunk_m.bottom_radius = 0.65
-		trunk_m.height = 4.0
-		trunk.mesh = trunk_m
-		trunk.position = Vector3(0, 2.0, 0)
-		trunk.material_override = trunk_mat
-		tree.add_child(trunk)
 
-		var crown := MeshInstance3D.new()
-		var crown_m := SphereMesh.new()
-		crown_m.radius = 2.8
-		crown.mesh = crown_m
-		crown.position = Vector3(0, 5.2, 0)
-		crown.material_override = crown_mat
-		tree.add_child(crown)
-		_generated_root.add_child(tree)
+func _build_biome_liyue(root: Node3D) -> void:
+	var pillar_mat := _make_mat(Color(0.72, 0.14, 0.12), 0.65)
+	var gold_roof_mat := _make_mat(Color(0.88, 0.66, 0.18), 0.45)
+	var rock_mat := _make_mat(Color(0.56, 0.43, 0.28), 0.92)
+	var lantern_mat := _make_mat(Color(0.98, 0.35, 0.15), 0.4, 1.8)
+
+	for i: int in range(20):
+		var t := fposmod(0.07 + float(i) * 0.047, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 14.0 + float((i * 5) % 14)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
+		if not bool(res["ok"]):
+			continue
+		var prop := Node3D.new()
+		prop.transform = res["xf"] as Transform3D
+		if i % 4 == 0:
+			_add_box_part(prop, Vector3(6.8, 5.0, 6.8), Vector3(0.0, 2.5, 0.0), pillar_mat)
+			_add_cyl_part(prop, 1.2, 5.6, 2.6, Vector3(0.0, 6.3, 0.0), gold_roof_mat, 4)
+			_add_box_part(prop, Vector3(4.2, 3.4, 4.2), Vector3(0.0, 8.8, 0.0), pillar_mat)
+			_add_cyl_part(prop, 0.4, 3.8, 2.4, Vector3(0.0, 11.7, 0.0), gold_roof_mat, 4)
+		elif i % 2 == 0:
+			_add_cyl_part(prop, 2.6, 4.8, 16.0 + float(i % 3) * 4.0, Vector3(0.0, 8.0, 0.0), rock_mat, 6)
+		else:
+			_add_cyl_part(prop, 0.22, 0.28, 5.0, Vector3(0.0, 2.5, 0.0), pillar_mat)
+			_add_sphere_part(prop, 0.75, Vector3(0.0, 5.4, 0.0), lantern_mat)
+		root.add_child(prop)
+
+
+func _build_biome_inazuma(root: Node3D) -> void:
+	var trunk_mat := _make_mat(Color(0.24, 0.16, 0.20), 0.9)
+	var sakura_mat := _make_mat(Color(0.96, 0.62, 0.78), 0.8)
+	var torii_mat := _make_mat(Color(0.84, 0.14, 0.16), 0.6)
+	var electro_mat := _make_mat(Color(0.76, 0.38, 0.98), 0.35, 2.4)
+
+	for i: int in range(22):
+		var t := fposmod(0.06 + float(i) * 0.044, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 12.5 + float((i * 6) % 12)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.0)
+		if not bool(res["ok"]):
+			continue
+		var prop := Node3D.new()
+		prop.transform = res["xf"] as Transform3D
+		if i % 5 == 0:
+			_add_cyl_part(prop, 0.42, 0.48, 7.2, Vector3(-2.6, 3.6, 0.0), torii_mat)
+			_add_cyl_part(prop, 0.42, 0.48, 7.2, Vector3(2.6, 3.6, 0.0), torii_mat)
+			_add_box_part(prop, Vector3(7.8, 0.65, 0.8), Vector3(0.0, 7.2, 0.0), torii_mat)
+			_add_box_part(prop, Vector3(6.4, 0.45, 0.6), Vector3(0.0, 5.7, 0.0), torii_mat)
+		elif i % 3 == 0:
+			_add_cyl_part(prop, 0.25, 0.32, 4.5, Vector3(0.0, 2.25, 0.0), trunk_mat)
+			_add_box_part(prop, Vector3(0.9, 1.1, 0.9), Vector3(0.0, 4.9, 0.0), electro_mat)
+		else:
+			_add_cyl_part(prop, 0.42, 0.62, 4.4, Vector3(0.0, 2.2, 0.0), trunk_mat)
+			_add_sphere_part(prop, 3.0, Vector3(0.0, 5.5, 0.0), sakura_mat)
+		root.add_child(prop)
+
+
+func _build_biome_sumeru_forest(root: Node3D) -> void:
+	var trunk_mat := _make_mat(Color(0.32, 0.24, 0.16), 0.9)
+	var canopy_mat := _make_mat(Color(0.11, 0.44, 0.24), 0.85)
+	var shroom_stem := _make_mat(Color(0.84, 0.92, 0.82), 0.75)
+	var shroom_cap := _make_mat(Color(0.22, 0.88, 0.65), 0.45, 1.4)
+
+	for i: int in range(20):
+		var t := fposmod(0.07 + float(i) * 0.047, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 13.5 + float((i * 5) % 13)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
+		if not bool(res["ok"]):
+			continue
+		var prop := Node3D.new()
+		prop.transform = res["xf"] as Transform3D
+		if i % 3 == 0:
+			_add_cyl_part(prop, 0.45, 0.65, 3.6, Vector3(0.0, 1.8, 0.0), shroom_stem)
+			_add_cyl_part(prop, 0.6, 2.8, 1.5, Vector3(0.0, 4.0, 0.0), shroom_cap)
+		else:
+			_add_cyl_part(prop, 0.85, 1.25, 9.0, Vector3(0.0, 4.5, 0.0), trunk_mat)
+			_add_sphere_part(prop, 4.4, Vector3(0.0, 10.5, 0.0), canopy_mat)
+		root.add_child(prop)
+
+
+func _build_biome_sumeru_desert(root: Node3D) -> void:
+	var sand_stone := _make_mat(Color(0.76, 0.60, 0.36), 0.92)
+	var gold_tip := _make_mat(Color(0.98, 0.78, 0.25), 0.35, 2.0)
+	var palm_trunk := _make_mat(Color(0.45, 0.31, 0.18), 0.9)
+	var palm_leaf := _make_mat(Color(0.25, 0.52, 0.20), 0.8)
+
+	for i: int in range(18):
+		var t := fposmod(0.07 + float(i) * 0.052, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 16.0 + float((i * 6) % 16)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 7.5)
+		if not bool(res["ok"]):
+			continue
+		var prop := Node3D.new()
+		prop.transform = res["xf"] as Transform3D
+		if i % 4 == 0:
+			_add_cyl_part(prop, 0.4, 7.5, 11.0, Vector3(0.0, 5.5, 0.0), sand_stone, 4)
+			_add_cyl_part(prop, 0.05, 1.3, 2.4, Vector3(0.0, 11.8, 0.0), gold_tip, 4)
+		elif i % 2 == 0:
+			_add_box_part(prop, Vector3(2.0, 11.0, 2.0), Vector3(0.0, 5.5, 0.0), sand_stone)
+			_add_cyl_part(prop, 0.1, 1.4, 2.2, Vector3(0.0, 12.1, 0.0), gold_tip, 4)
+		else:
+			_add_cyl_part(prop, 0.32, 0.48, 5.8, Vector3(0.0, 2.9, 0.0), palm_trunk)
+			_add_sphere_part(prop, 2.3, Vector3(0.0, 6.2, 0.0), palm_leaf)
+		root.add_child(prop)
+
+
+func _build_biome_fontaine(root: Node3D) -> void:
+	var wall_mat := _make_mat(Color(0.88, 0.86, 0.80), 0.8)
+	var roof_mat := _make_mat(Color(0.18, 0.34, 0.58), 0.65)
+	var brass_mat := _make_mat(Color(0.84, 0.68, 0.28), 0.4)
+	var lamp_mat := _make_mat(Color(0.98, 0.90, 0.62), 0.3, 2.0)
+
+	for i: int in range(20):
+		var t := fposmod(0.07 + float(i) * 0.047, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 12.0 + float((i * 4) % 10)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.0)
+		if not bool(res["ok"]):
+			continue
+		var prop := Node3D.new()
+		prop.transform = res["xf"] as Transform3D
+		if i % 2 == 0:
+			var h := 7.5 + float(i % 3) * 2.5
+			_add_box_part(prop, Vector3(6.5, h, 7.5), Vector3(0.0, h * 0.5, 0.0), wall_mat)
+			_add_box_part(prop, Vector3(7.0, 0.4, 8.0), Vector3(0.0, h + 0.2, 0.0), brass_mat)
+			_add_cyl_part(prop, 2.4, 4.8, 2.6, Vector3(0.0, h + 1.6, 0.0), roof_mat, 4)
+		else:
+			_add_cyl_part(prop, 0.18, 0.26, 4.6, Vector3(0.0, 2.3, 0.0), brass_mat)
+			_add_sphere_part(prop, 0.55, Vector3(0.0, 4.9, 0.0), lamp_mat)
+		root.add_child(prop)
+
+
+func _build_biome_natlan(root: Node3D) -> void:
+	var mesa_mat := _make_mat(Color(0.58, 0.22, 0.14), 0.94)
+	var obsidian_mat := _make_mat(Color(0.14, 0.12, 0.18), 0.65)
+	var flame_mat := _make_mat(Color(0.98, 0.45, 0.10), 0.3, 2.5)
+
+	for i: int in range(18):
+		var t := fposmod(0.07 + float(i) * 0.052, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 14.0 + float((i * 6) % 14)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
+		if not bool(res["ok"]):
+			continue
+		var prop := Node3D.new()
+		prop.transform = res["xf"] as Transform3D
+		if i % 3 == 0:
+			_add_box_part(prop, Vector3(2.2, 6.2, 2.2), Vector3(0.0, 3.1, 0.0), obsidian_mat)
+			_add_sphere_part(prop, 1.15, Vector3(0.0, 6.8, 0.0), flame_mat)
+		else:
+			_add_cyl_part(prop, 3.4, 5.6, 11.0 + float(i % 3) * 3.0, Vector3(0.0, 5.5, 0.0), mesa_mat, 6)
+		root.add_child(prop)
+
+
+func _build_biome_nodkrai(root: Node3D) -> void:
+	var rock_mat := _make_mat(Color(0.24, 0.28, 0.34), 0.9)
+	var steel_mat := _make_mat(Color(0.52, 0.58, 0.66), 0.5)
+	var beacon_mat := _make_mat(Color(0.22, 0.78, 0.98), 0.3, 2.4)
+	var pine_mat := _make_mat(Color(0.14, 0.30, 0.28), 0.85)
+
+	for i: int in range(20):
+		var t := fposmod(0.06 + float(i) * 0.047, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 14.0 + float((i * 5) % 14)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
+		if not bool(res["ok"]):
+			continue
+		var prop := Node3D.new()
+		prop.transform = res["xf"] as Transform3D
+		if i % 4 == 0:
+			_add_cyl_part(prop, 0.8, 1.6, 11.0, Vector3(0.0, 5.5, 0.0), steel_mat)
+			_add_sphere_part(prop, 1.1, Vector3(0.0, 11.6, 0.0), beacon_mat)
+		elif i % 2 == 0:
+			_add_cyl_part(prop, 0.6, 3.8, 12.0, Vector3(0.0, 6.0, 0.0), rock_mat, 5)
+		else:
+			_add_cyl_part(prop, 0.25, 2.4, 7.5, Vector3(0.0, 4.5, 0.0), pine_mat, 6)
+			_add_cyl_part(prop, 0.35, 0.45, 2.0, Vector3(0.0, 1.0, 0.0), rock_mat)
+		root.add_child(prop)
+
+
+func _build_biome_snezhnaya(root: Node3D) -> void:
+	var snow_pine := _make_mat(Color(0.84, 0.92, 0.98), 0.72)
+	var dark_trunk := _make_mat(Color(0.26, 0.20, 0.18), 0.9)
+	var palace_mat := _make_mat(Color(0.86, 0.90, 0.96), 0.65)
+	var ice_dome := _make_mat(Color(0.38, 0.78, 0.98), 0.3, 1.2)
+	var banner_mat := _make_mat(Color(0.75, 0.12, 0.18), 0.7)
+
+	for i: int in range(22):
+		var t := fposmod(0.06 + float(i) * 0.044, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 14.0 + float((i * 5) % 14)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
+		if not bool(res["ok"]):
+			continue
+		var prop := Node3D.new()
+		prop.transform = res["xf"] as Transform3D
+		if i % 5 == 0:
+			_add_box_part(prop, Vector3(5.4, 10.0, 5.4), Vector3(0.0, 5.0, 0.0), palace_mat)
+			_add_sphere_part(prop, 2.8, Vector3(0.0, 11.4, 0.0), ice_dome)
+			_add_box_part(prop, Vector3(0.4, 4.2, 1.8), Vector3(2.9, 6.2, 0.0), banner_mat)
+		else:
+			_add_cyl_part(prop, 0.3, 0.45, 2.2, Vector3(0.0, 1.1, 0.0), dark_trunk)
+			_add_cyl_part(prop, 0.2, 2.5, 6.8, Vector3(0.0, 5.2, 0.0), snow_pine, 6)
+		root.add_child(prop)
+
+
+func _build_floodlights(root: Node3D) -> void:
+	var pole_mat := _make_mat(Color(0.22, 0.25, 0.30), 0.6)
+	var bulb_mat := _make_mat(Color(0.98, 0.96, 0.88), 0.2, 3.0)
+	var omni_count := 0
+	for i: int in range(12):
+		var t := fposmod(0.04 + float(i) * (1.0 / 12.0), 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var res := _try_make_prop_transform(t, side, _wall_offset + 4.5, _wall_offset + 3.0)
+		if not bool(res["ok"]):
+			continue
+		var mast := Node3D.new()
+		mast.transform = res["xf"] as Transform3D
+		_add_cyl_part(mast, 0.22, 0.32, 13.0, Vector3(0.0, 6.5, 0.0), pole_mat)
+		_add_box_part(mast, Vector3(2.6, 0.8, 1.2), Vector3(0.0, 13.0, 0.0), bulb_mat)
+		if i % 2 == 0 and omni_count < 6:
+			var light := OmniLight3D.new()
+			light.position = Vector3(0.0, 11.5, 0.0)
+			light.omni_range = 65.0
+			light.light_energy = 2.2
+			light.light_color = Color(0.95, 0.95, 1.0)
+			light.shadow_enabled = false
+			mast.add_child(light)
+			omni_count += 1
+		root.add_child(mast)
 
 
 func get_track_length() -> float:
@@ -666,7 +1035,11 @@ func is_in_drs_zone(progress: float) -> bool:
 
 func is_in_pit_box(progress: float) -> bool:
 	var t := fposmod(progress, 1.0)
-	return _in_wrapped_range(t, 0.945, 0.075)
+	return _in_wrapped_range(t, 0.940, 0.080)
+
+
+func get_half_road_width() -> float:
+	return _track_width * 0.5
 
 
 func get_lateral_offset_at(world_pos: Vector3) -> float:
@@ -677,19 +1050,21 @@ func get_lateral_offset_at(world_pos: Vector3) -> float:
 
 func is_on_pit_lane(world_pos: Vector3) -> bool:
 	var t := get_progress_at(world_pos)
-	if not _in_wrapped_range(t, 0.910, 0.110):
+	if not _in_wrapped_range(t, 0.936, 0.084):
 		return false
-	return get_lateral_offset_at(world_pos) > 9.4
+	return get_lateral_offset_at(world_pos) > 9.2
 
 
 func is_in_team_pit_box(world_pos: Vector3, team_id: String) -> bool:
 	if not is_on_pit_lane(world_pos):
 		return false
+	if get_lateral_offset_at(world_pos) < 15.6:
+		return false
 	if not _team_pit_spots.has(team_id):
 		return is_in_pit_box(get_progress_at(world_pos))
 	var spot_pos: Vector3 = (_team_pit_spots[team_id] as Dictionary)["pos"]
 	var flat_dist := Vector2(world_pos.x - spot_pos.x, world_pos.z - spot_pos.z).length()
-	return flat_dist <= 8.5
+	return flat_dist <= 5.5
 
 
 func get_team_pit_t(team_id: String) -> float:
@@ -763,3 +1138,18 @@ func get_curvature_at(t: float) -> float:
 	var f0 := -xf0.basis.z
 	var f1 := -xf1.basis.z
 	return 1.0 - clampf(f0.dot(f1), -1.0, 1.0)
+
+
+func get_signed_curvature_at(t: float) -> Dictionary:
+	var xf0 := get_transform_at_progress(t)
+	var xf1 := get_transform_at_progress(t + 0.025)
+	var f0 := -xf0.basis.z
+	var f1 := -xf1.basis.z
+	var curv := 1.0 - clampf(f0.dot(f1), -1.0, 1.0)
+	var cross_y := f0.cross(f1).y
+	var inner_side := -1.0 if cross_y > 0.03 else (1.0 if cross_y < -0.03 else 0.0)
+	return {
+		"curvature": curv,
+		"inner_side": inner_side,
+		"is_corner": curv > 0.10,
+	}

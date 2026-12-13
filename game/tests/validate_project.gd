@@ -5,6 +5,10 @@ var _failures: int = 0
 
 
 func _initialize() -> void:
+	call_deferred("_run_all")
+
+
+func _run_all() -> void:
 	print("=== Teyvat Racing Club: Headless Project Validation ===")
 	_test_teams_json()
 	_test_tutorials_json()
@@ -15,6 +19,7 @@ func _initialize() -> void:
 	_test_damage_system()
 	_test_tire_system()
 	_test_weather_controller()
+	_test_race_gameplay_fixes()
 	_test_season_weekend_flow()
 	_test_save_manager_roundtrip()
 	_test_settings_roundtrip()
@@ -75,46 +80,122 @@ func _test_memes_json() -> void:
 
 
 func _test_track_json_and_builder() -> void:
-	var data: Variant = _read_json("res://data/tracks/mondstadt.json")
-	_assert(data is Dictionary, "mondstadt.json parses cleanly")
-	if data is Dictionary:
-		var td: Dictionary = data
-		_assert((td.get("points", []) as Array).size() >= 12, "mondstadt.json has >= 12 points")
-		_assert((td.get("drs_zones", []) as Array).size() == 2, "mondstadt.json has 2 DRS zones")
+	var track_ids: Array[String] = [
+		"mondstadt", "liyue", "inazuma", "sumeru_forest",
+		"sumeru_desert", "fontaine", "natlan", "nodkrai", "snezhnaya",
+	]
+	var sm: Node = root.get_node("SeasonManager")
 
-	var tb := TrackBuilder.new()
-	root.add_child(tb)
-	tb.build_from_track_id("mondstadt")
-	var length := tb.get_track_length()
-	_assert(length > 1000.0, "TrackBuilder mondstadt length > 1000m (got %.1fm)" % length)
-	var start_xf := tb.get_start_transform(0)
-	_assert(start_xf.basis.get_euler().is_finite(), "Start transform 0 has finite basis")
-	_assert(tb.is_in_drs_zone(0.08), "Progress 0.08 is inside DRS zone 1")
-	_assert(not tb.is_in_drs_zone(0.45), "Progress 0.45 is outside DRS zones")
-	_assert(tb.is_in_pit_box(0.96), "Progress 0.96 is inside pit box")
-	var mm := tb.get_minimap_points(60)
-	_assert((mm.get("track", []) as Array).size() == 60, "Minimap returns 60 track points")
-	_assert((mm.get("pit", []) as Array).size() >= 10, "Minimap returns pit lane points")
-	var liyue_pit_t := tb.get_team_pit_t("liyue_jade")
-	var pit_xf := tb.get_transform_at_progress(liyue_pit_t)
-	var on_pit_pos := pit_xf * Vector3(14.6, 0.0, 0.0)
-	var on_main_pos := pit_xf * Vector3(0.0, 0.0, 0.0)
-	_assert(tb.is_on_pit_lane(on_pit_pos), "Position +14.6m at pit_t is on pit lane")
-	_assert(not tb.is_on_pit_lane(on_main_pos), "Centerline position is NOT on pit lane")
-	_assert(tb.is_in_team_pit_box(on_pit_pos, "liyue_jade"), "Team pit box detection works for liyue_jade")
-	tb.highlight_player_pit_box("liyue_jade", true)
-	tb.set_start_lights(3, false)
-	tb.set_wetness_visual(0.8)
-	tb.queue_free()
+	for tid: String in track_ids:
+		var data: Variant = _read_json("res://data/tracks/%s.json" % tid)
+		_assert(data is Dictionary, "Track JSON %s.json parses cleanly" % tid)
+		if not (data is Dictionary):
+			continue
+		var td: Dictionary = data
+		var pts: Array = td.get("points", [])
+		var drs: Array = td.get("drs_zones", [])
+		var tw := float(td.get("track_width", 16.0))
+		var wo := float(td.get("wall_offset", 11.5))
+		_assert(pts.size() >= 12, "%s.json has >= 12 points (got %d)" % [tid, pts.size()])
+		_assert(drs.size() >= 1, "%s.json has >= 1 DRS zone" % tid)
+		_assert(str(td.get("biome", "")) != "" and str(td.get("time_of_day", "")) != "", "%s.json has biome & time_of_day" % tid)
+		_assert(int(td.get("default_laps", 0)) >= 10, "%s.json has default_laps >= 10" % tid)
+		_assert(tw <= 17.5 and wo >= tw * 0.5 + 1.5, "%s.json track_width (%.1f) & wall_offset (%.1f) valid" % [tid, tw, wo])
+
+		var tb := TrackBuilder.new()
+		root.add_child(tb)
+		tb.build_from_track_id(tid)
+		var length := tb.get_track_length()
+		_assert(length >= 1500.0 and length <= 3400.0, "TrackBuilder %s length in [1500, 3400]m (got %.1fm)" % [tid, length])
+
+		# Проверка отсутствия самопересечений на 120 сэмплах
+		var sample_n := 120
+		var ring: Array[Vector2] = []
+		for i: int in range(sample_n):
+			var xf := tb.get_transform_at_progress(float(i) / float(sample_n))
+			ring.append(Vector2(xf.origin.x, xf.origin.z))
+		var min_nonadj := 1e9
+		for i: int in range(sample_n):
+			for j: int in range(i + 1, sample_n):
+				var step_diff := mini(j - i, sample_n - (j - i))
+				if step_diff >= 8:
+					min_nonadj = minf(min_nonadj, ring[i].distance_to(ring[j]))
+		_assert(min_nonadj >= 28.0, "%s has no self-intersections (min gap %.1fm >= 28m)" % [tid, min_nonadj])
+
+		# Проверка стартовой решётки (10 слотов)
+		var grid_ok := true
+		for slot: int in range(10):
+			var sxf := tb.get_start_transform(slot)
+			if not sxf.basis.get_euler().is_finite() or absf(tb.get_lateral_offset_at(sxf.origin)) >= 5.0:
+				grid_ok = false
+				break
+		_assert(grid_ok, "%s 10-car starting grid valid & inside track" % tid)
+
+		# Проверка DRS-зон и миникарты
+		for z: Variant in drs:
+			if z is Array and (z as Array).size() >= 2:
+				var mid := (float((z as Array)[0]) + float((z as Array)[1])) * 0.5
+				_assert(tb.is_in_drs_zone(mid), "%s mid-DRS %.2f is active" % [tid, mid])
+		var mm := tb.get_minimap_points(60)
+		_assert((mm.get("track", []) as Array).size() == 60 and (mm.get("pit", []) as Array).size() >= 10, "%s minimap valid" % tid)
+
+		# Проверка пит-лейна (Fast Lane + Working Lane) и 9 боксов команд + зазора от основной трассы
+		for team_id: String in ["barbatos_williams", "liyue_jade", "nodkrai_gp"]:
+			var p_t := tb.get_team_pit_t(team_id)
+			var pxf := tb.get_transform_at_progress(p_t)
+			var on_fast := pxf * Vector3(TrackBuilder.PIT_FAST_LANE_X, 0.0, 0.0)
+			var on_box := pxf * Vector3(TrackBuilder.PIT_BOX_X, 0.0, 0.0)
+			var on_main := pxf * Vector3(0.0, 0.0, 0.0)
+			_assert(tb.is_on_pit_lane(on_fast) and tb.is_on_pit_lane(on_box) and not tb.is_on_pit_lane(on_main), "%s 2-lane pit detection for %s" % [tid, team_id])
+			_assert(not tb.is_in_team_pit_box(on_fast, team_id) and tb.is_in_team_pit_box(on_box, team_id), "%s working-lane pit box isolation for %s" % [tid, team_id])
+
+		var min_pit_gap := 1e9
+		for i: int in range(24):
+			var pt := fposmod(0.91 + (float(i) / 23.0) * 0.20, 1.0)
+			var pxf := tb.get_transform_at_progress(pt)
+			var p_pos := pxf * Vector3(TrackBuilder.PIT_OUTER_X, 0.0, 0.0)
+			var p2 := Vector2(p_pos.x, p_pos.z)
+			for j: int in range(sample_n):
+				var tj := float(j) / float(sample_n)
+				if tj >= 0.16 and tj <= 0.86:
+					min_pit_gap = minf(min_pit_gap, p2.distance_to(ring[j]))
+		_assert(min_pit_gap >= 20.0, "%s wide pit lane clear of main track (gap %.1fm >= 20m)" % [tid, min_pit_gap])
+
+		# Проверка биом-декора и безопасной дистанции до полотна
+		var scenery := tb.get_node_or_null("GeneratedTrack/BiomeScenery")
+		_assert(scenery != null and scenery.get_child_count() >= 10, "%s has BiomeScenery with >= 10 props" % tid)
+		if scenery != null:
+			var props_clear := true
+			for prop: Node in scenery.get_children():
+				if not (prop is Node3D):
+					continue
+				var p3 := (prop as Node3D).position
+				var closest := tb.path_node.curve.get_closest_point(p3)
+				var d := Vector2(p3.x - closest.x, p3.z - closest.z).length()
+				var min_d := (wo + 5.0) if prop.name == "MainGrandstand" else (wo + 2.0)
+				if d < min_d:
+					props_clear = false
+					break
+			_assert(props_clear, "%s all BiomeScenery props clear of track" % tid)
+
+		if sm != null:
+			var ref_lap := float(sm.call("get_reference_lap_sec", tid))
+			var def_laps := int(sm.call("get_track_default_laps", tid))
+			_assert(ref_lap > 18.0 and def_laps >= 10, "%s SeasonManager ref_lap (%.1fs) & default_laps (%d) valid" % [tid, ref_lap, def_laps])
+
+		tb.set_start_lights(3, false)
+		tb.set_wetness_visual(0.8)
+		tb.free()
 
 
 func _test_contracts() -> void:
 	var cfg := RaceConfig.new()
 	cfg.track_id = "mondstadt"
-	cfg.laps = 5
+	cfg.session_type = "practice"
+	cfg.laps = 0
 	cfg.player_team_id = "liyue_jade"
 	var cfg_back := RaceConfig.from_dict(cfg.to_dict())
-	_assert(cfg_back.track_id == "mondstadt" and cfg_back.player_team_id == "liyue_jade", "RaceConfig roundtrip")
+	_assert(cfg_back.track_id == "mondstadt" and cfg_back.player_team_id == "liyue_jade" and cfg_back.laps == 0 and cfg_back.session_type == "practice", "RaceConfig infinite practice (laps=0) roundtrip")
 
 	var res := RaceResult.new()
 	res.completed = true
@@ -184,6 +265,311 @@ func _test_weather_controller() -> void:
 	wc.free()
 
 
+func _test_race_gameplay_fixes() -> void:
+	# 1. Арка PitInGate на t=0.940 и жёсткий пит-лимитер на F1CarController
+	var tb := TrackBuilder.new()
+	root.add_child(tb)
+	tb.build_from_track_id("mondstadt")
+	var gate_xf := tb.get_transform_at_progress(0.940)
+	_assert(tb.is_on_pit_lane(gate_xf * Vector3(14.5, 0.0, 0.0)), "Pit lane active right at PitInGate (t=0.940, x=14.5)")
+	_assert(not tb.is_on_pit_lane(gate_xf * Vector3(0.0, 0.0, 0.0)), "Main straight centerline at t=0.940 is NOT pit lane")
+
+	var car_script: GDScript = load("res://scripts/physics/F1CarController.gd")
+	var ai_script: GDScript = load("res://scripts/ai/AIDriver.gd")
+	var car: CharacterBody3D = car_script.new()
+	car.set("track_builder", tb)
+	root.add_child(car)
+	car.call("configure_from_team", {"stats": {"speed": 8, "downforce": 8, "tire_care": 7, "ers": 7}, "colors": {}}, {}, {"tc": true, "abs": true})
+	car.call("set_controls_locked", false)
+	car.global_transform = gate_xf * Transform3D(Basis.IDENTITY, Vector3(TrackBuilder.PIT_FAST_LANE_X, 0.1, 0.0))
+	car.velocity = -car.global_transform.basis.z * 70.0
+	car.set("pit_limiter_active", true)
+	for _i: int in range(20):
+		car._physics_process(0.05)
+	_assert(car.velocity.length() <= 23.0, "Pit limiter clamps 70 m/s down to <= 23 m/s within 1.0s (got %.1f m/s)" % car.velocity.length())
+
+	# Проверка зарядки ERS при отпускании газа (накат) и усиленной при торможении
+	car.set("pit_limiter_active", false)
+	car.set("ers_charge", 40.0)
+	car.velocity = -car.global_transform.basis.z * 55.0
+	for _i: int in range(10):
+		car._physics_process(0.05)
+	var coast_gain := float(car.get("ers_charge")) - 40.0
+	car.set("ers_charge", 40.0)
+	car.velocity = -car.global_transform.basis.z * 55.0
+	Input.action_press("brake")
+	for _i: int in range(10):
+		car._physics_process(0.05)
+	Input.action_release("brake")
+	var brake_gain := float(car.get("ers_charge")) - 40.0
+	_assert(coast_gain > 1.5 and brake_gain > coast_gain * 1.8, "Player ERS charges on coast (+%.1f) and stronger on brake (+%.1f)" % [coast_gain, brake_gain])
+	car.free()
+
+	# 2. Боты сбрасывают скорость перед шпильками на Фонтейне
+	var tb_mon := TrackBuilder.new()
+	root.add_child(tb_mon)
+	tb_mon.build_from_track_id("fontaine")
+	var bot1: Node3D = ai_script.new()
+	bot1.set("track_builder", tb_mon)
+	root.add_child(bot1)
+	var sample_team := {"id": "liyue_jade", "stats": {"speed": 8, "downforce": 8}, "colors": {"primary": "#D97706"}}
+	bot1.call("configure", "bot_1", "Bot 1", "B01", sample_team, false, "racer", "medium", 12)
+	var min_cf := 1.0
+	for k: int in range(100):
+		min_cf = minf(min_cf, float(bot1.call("compute_corner_factor", float(k) / 100.0)))
+	_assert(min_cf < 0.55, "AI slows down realistically in Fontaine hairpins (min corner_factor %.2f < 0.55)" % min_cf)
+
+	# 3. Боты не проходят друг сквозь друга при совпадении координат
+	var bot2: Node3D = ai_script.new()
+	bot2.set("track_builder", tb_mon)
+	root.add_child(bot2)
+	bot2.call("configure", "bot_2", "Bot 2", "B02", sample_team, false, "racer", "hard", 12)
+	bot1.set("progress", 0.30)
+	bot1.set("lane_offset", 0.0)
+	bot1.call("sync_transform_from_progress")
+	bot2.set("progress", 0.30)
+	bot2.set("lane_offset", 0.0)
+	bot2.call("sync_transform_from_progress")
+	ai_script.call("resolve_bot_overlaps", [bot1, bot2], tb_mon)
+	var sep_dist := bot1.global_position.distance_to(bot2.global_position)
+	_assert(sep_dist >= 2.2, "resolve_bot_overlaps separates overlapping bots (dist %.2fm >= 2.2m)" % sep_dist)
+
+	# 4. Обязательный пит-стоп ИИ в сухой 12-круговой гонке
+	var p_lap := int(bot1.get("planned_pit_lap"))
+	_assert(p_lap >= 4 and p_lap <= 8, "AI medium strategy schedules mandatory pit lap (%d)" % p_lap)
+	bot1.call("set_controls_locked", false)
+	bot1.set("_launch_reaction_timer", 0.0)
+	bot1.set("current_lap", p_lap)
+	bot1.set("progress", 0.89)
+	bot1.set("lane_offset", 4.0)
+	bot1.set("current_speed", 45.0)
+	bot1.call("sync_transform_from_progress")
+	for _step: int in range(300):
+		bot1.call("step_ai", 0.05, 0.0, false, Vector3(9999, 0, 9999), [bot1])
+		if int(bot1.get("pit_stops_count")) >= 1:
+			break
+	var stops := int(bot1.get("pit_stops_count"))
+	var ts_bot: TireSystem = bot1.get("tire_system")
+	_assert(stops >= 1 and ts_bot.compound != "medium", "AI completes mandatory pit stop and switches compound (stops=%d, tyre=%s)" % [stops, ts_bot.compound])
+
+	# 5. Жёсткий штраф темпа при 0% шин и разбитых крыльях/подвеске
+	var ds_dmg := DamageSystem.new()
+	ds_dmg.health["front_wing_left"] = 0.0
+	ds_dmg.health["front_wing_right"] = 0.0
+	ds_dmg.health["suspension"] = 0.0
+	var dmg_mods := ds_dmg.get_physics_modifiers()
+	_assert(float(dmg_mods["top_speed_mult"]) <= 0.75 and float(dmg_mods["downforce_mult"]) <= 0.35, "Broken wings+suspension cut top_speed (%.2f) and downforce (%.2f)" % [float(dmg_mods["top_speed_mult"]), float(dmg_mods["downforce_mult"])])
+	ds_dmg.free()
+
+	var ts_zero := TireSystem.new()
+	ts_zero.reset("medium")
+	ts_zero.wear = [0.0, 0.0, 0.0, 0.0]
+	_assert(ts_zero.get_speed_multiplier() <= 0.75 and ts_zero.get_grip_multiplier(0.0) <= 0.35, "0%% tires cut speed_mult (%.2f) and grip (%.2f)" % [ts_zero.get_speed_multiplier(), ts_zero.get_grip_multiplier(0.0)])
+	ts_zero.free()
+
+	# 6. Боевой темп ИИ на сложности «ТУТУТУТУ» на Мондштадте
+	var bot_fast: Node3D = ai_script.new()
+	bot_fast.set("track_builder", tb)
+	root.add_child(bot_fast)
+	bot_fast.call("configure", "rb_fast", "Kinich", "KIN", {"id": "red_boar", "stats": {"speed": 9, "downforce": 9}, "colors": {"primary": "#1E293B"}}, false, "tutututu", "soft", 12)
+	bot_fast.set("planned_pit_lap", 99)
+	bot_fast.call("set_controls_locked", false)
+	bot_fast.set("_launch_reaction_timer", 0.0)
+	bot_fast.set("current_lap", 1)
+	bot_fast.set("progress", 0.001)
+	bot_fast.set("current_speed", 75.0)
+	bot_fast.call("sync_transform_from_progress")
+	var sim_lap_sec := 0.0
+	for _s: int in range(900):
+		bot_fast.call("step_ai", 0.05, 0.0, false, bot_fast.global_position, [bot_fast])
+		sim_lap_sec += 0.05
+		if int(bot_fast.get("current_lap")) >= 2:
+			break
+	_assert(sim_lap_sec >= 23.0 and sim_lap_sec <= 29.0, "AI 'tutututu' Mondstadt flying lap is competitive (%.2fs in [23.0, 29.0])" % sim_lap_sec)
+	bot_fast.free()
+
+	# 7. Реальное применение штрафа +15с на финише против недоехавшего близкого бота
+	var race_script: GDScript = load("res://scenes/race/RaceScene.gd")
+	var live_mock: Array[Dictionary] = [
+		{"driver_id": "p", "name": "Yurio", "is_player": true, "finished": true, "finish_time": 315.0, "total_progress": 12.01, "best_lap": 25.5, "penalties_sec": 15},
+		{"driver_id": "b", "name": "Kinich", "is_player": false, "finished": false, "finish_time": 0.0, "total_progress": 11.80, "best_lap": 25.0, "penalties_sec": 0},
+	]
+	var classified: Array = race_script.call("_build_final_classification", live_mock, 300.0, 12, 26.0)
+	_assert(classified.size() == 2 and not bool((classified[0] as Dictionary)["is_player"]) and bool((classified[1] as Dictionary)["is_player"]), "Finish classification applies +15s penalty (bot overtakes penalized player)")
+
+	# 8. Очередь в боксы (double-stacking)
+	var mon_len := tb.get_track_length()
+	var liyue_t := tb.get_team_pit_t("liyue_jade")
+	var bot_q: Node3D = ai_script.new()
+	bot_q.set("track_builder", tb)
+	root.add_child(bot_q)
+	bot_q.call("configure", "q_bot", "Zhongli", "ZHO", sample_team, true, "racer", "medium", 12)
+	bot_q.call("set_controls_locked", false)
+	bot_q.set("_launch_reaction_timer", 0.0)
+	bot_q.set("current_lap", 6)
+	bot_q.set("pit_requested", true)
+	bot_q.set("progress", fposmod(liyue_t - 8.0 / mon_len, 1.0))
+	bot_q.set("lane_offset", 18.0)
+	bot_q.set("current_speed", 18.0)
+	bot_q.call("sync_transform_from_progress")
+	var occupied_state := {"in_pit_stop": true, "team_id": "liyue_jade", "on_pit_lane": true, "progress": liyue_t, "lane_offset": TrackBuilder.PIT_BOX_X}
+	for _i: int in range(25):
+		bot_q.call("step_ai", 0.05, 0.0, false, Vector3(9999, 0, 9999), [bot_q], occupied_state)
+	_assert(bool(bot_q.get("waiting_in_pit_queue")) and not bool(bot_q.get("in_pit_stop")) and float(bot_q.get("current_speed")) <= 1.0, "Teammate bot queues outside occupied pit box")
+
+	# 9. Уступление дороги при выезде из бокса в Fast Lane
+	bot_q.set("pit_requested", false)
+	bot_q.set("waiting_in_pit_queue", false)
+	bot_q.set("yielding_pit_release", true)
+	bot_q.set("_yield_wait_timer", 0.0)
+	bot_q.set("progress", liyue_t)
+	bot_q.set("lane_offset", TrackBuilder.PIT_BOX_X)
+	bot_q.call("sync_transform_from_progress")
+	var fast_traffic := {"in_pit_stop": false, "team_id": "red_boar", "on_pit_lane": true, "progress": fposmod(liyue_t - 5.0 / mon_len, 1.0), "lane_offset": TrackBuilder.PIT_FAST_LANE_X}
+	for _i: int in range(10):
+		bot_q.call("step_ai", 0.05, 0.0, false, Vector3(9999, 0, 9999), [bot_q], fast_traffic)
+	var stayed_yielding := bool(bot_q.get("yielding_pit_release")) and float(bot_q.get("lane_offset")) > 16.0 and float(bot_q.get("current_speed")) == 0.0
+	var clear_traffic := {"in_pit_stop": false, "team_id": "red_boar", "on_pit_lane": false, "progress": 0.4, "lane_offset": 0.0}
+	bot_q.call("step_ai", 0.05, 0.0, false, Vector3(9999, 0, 9999), [bot_q], clear_traffic)
+	_assert(stayed_yielding and not bool(bot_q.get("yielding_pit_release")), "Bot yields on pit release for Fast Lane traffic then exits when clear")
+	bot_q.free()
+
+	# 10. Логичный F1-уворот на трассе и зарядка ERS у ботов
+	var bot_ev: Node3D = ai_script.new()
+	var bot_slow: Node3D = ai_script.new()
+	bot_ev.set("track_builder", tb)
+	bot_slow.set("track_builder", tb)
+	root.add_child(bot_ev)
+	root.add_child(bot_slow)
+	bot_ev.call("configure", "ev1", "Evader", "EVA", sample_team, false, "racer", "medium", 12)
+	bot_slow.call("configure", "ev2", "Slow", "SLO", sample_team, false, "racer", "hard", 12)
+	bot_ev.call("set_controls_locked", false)
+	bot_ev.set("_launch_reaction_timer", 0.0)
+	bot_ev.set("current_lap", 2)
+	bot_ev.set("progress", 0.25)
+	bot_ev.set("lane_offset", 0.0)
+	bot_ev.set("current_speed", 70.0)
+	bot_ev.set("ers_charge", 35.0)
+	bot_ev.call("sync_transform_from_progress")
+	bot_slow.call("set_controls_locked", false)
+	bot_slow.set("current_lap", 2)
+	bot_slow.set("progress", fposmod(0.25 + 14.0 / mon_len, 1.0))
+	bot_slow.set("lane_offset", 0.0)
+	bot_slow.set("current_speed", 30.0)
+	bot_slow.call("sync_transform_from_progress")
+	bot_ev.call("step_ai", 0.05, 0.0, false, Vector3(9999, 0, 9999), [bot_ev, bot_slow], clear_traffic)
+	_assert(absf(float(bot_ev.get("target_lane_offset"))) >= 2.5, "AI takes F1 evasive line around slower car ahead (target_lane=%.2f)" % float(bot_ev.get("target_lane_offset")))
+
+	bot_ev.set("progress", 0.18)
+	bot_ev.set("lane_offset", 0.0)
+	bot_ev.set("current_speed", 82.0)
+	bot_ev.set("ers_charge", 35.0)
+	bot_ev.call("sync_transform_from_progress")
+	for _i: int in range(6):
+		bot_ev.call("step_ai", 0.05, 0.0, false, Vector3(9999, 0, 9999), [bot_ev], clear_traffic)
+	_assert(float(bot_ev.get("ers_charge")) > 35.0, "AI recharges ERS when braking/lifting into corner (ers=%.1f)" % float(bot_ev.get("ers_charge")))
+
+	# 11. Судейская система (StewardSystem): удар сзади ботом, брейк-чек, подрезка, дайвбомба, боковой удар, 50/50
+	var stew_script: GDScript = load("res://scripts/physics/StewardSystem.gd")
+	var ctx_straight := {"track_len": mon_len, "half_road": 8.0, "curvature": 0.01, "inner_side": 0.0, "is_corner": false}
+	var ctx_corner := {"track_len": mon_len, "half_road": 8.0, "curvature": 0.25, "inner_side": -1.0, "is_corner": true}
+
+	# 11a. Бот врезается в игрока сзади на торможении в поворот -> виноват бот ("b"), не игрок ("a")
+	var v_rear: Dictionary = stew_script.call(
+		"evaluate_incident",
+		{"progress": 0.25 + 3.2 / mon_len, "lane_offset": 0.0, "lat_vel": 0.0, "fwd_speed": 35.0, "brake_val": 0.8, "braking": true},
+		{"progress": 0.25, "lane_offset": 0.0, "lat_vel": 0.0, "fwd_speed": 66.0, "brake_val": 0.0, "braking": false},
+		ctx_corner
+	)
+	_assert(str(v_rear["culprit"]) == "b", "Steward blames rear-ending bot instead of player ahead")
+
+	# 11b. Брейк-чек на прямой -> виноват впереди идущий ("a")
+	var v_bc: Dictionary = stew_script.call(
+		"evaluate_incident",
+		{"progress": 0.05 + 3.5 / mon_len, "lane_offset": 0.0, "lat_vel": 0.0, "fwd_speed": 25.0, "brake_val": 0.9, "braking": true},
+		{"progress": 0.05, "lane_offset": 0.0, "lat_vel": 0.0, "fwd_speed": 72.0, "brake_val": 0.0, "braking": false},
+		ctx_straight
+	)
+	_assert(str(v_bc["culprit"]) == "a" and "Брейк-чек" in str(v_bc["reason"]), "Steward detects straight brake-check")
+
+	# 11c. Подрезка на апексе внешней машиной ("b") и дайвбомба внутренней ("a")
+	var v_cut: Dictionary = stew_script.call(
+		"evaluate_incident",
+		{"progress": 0.25, "lane_offset": -6.2, "lat_vel": 0.0, "fwd_speed": 45.0, "brake_val": 0.3, "braking": false},
+		{"progress": 0.25, "lane_offset": -4.2, "lat_vel": -3.2, "fwd_speed": 46.0, "brake_val": 0.2, "braking": false},
+		ctx_corner
+	)
+	_assert(str(v_cut["culprit"]) == "b" and "Подрезка" in str(v_cut["reason"]), "Steward detects apex cut-in by outer car")
+
+	var v_dive: Dictionary = stew_script.call(
+		"evaluate_incident",
+		{"progress": 0.25 - 2.2 / mon_len, "lane_offset": -4.0, "lat_vel": 0.0, "fwd_speed": 64.0, "brake_val": 0.0, "braking": false},
+		{"progress": 0.25, "lane_offset": -1.5, "lat_vel": -0.5, "fwd_speed": 42.0, "brake_val": 0.4, "braking": false},
+		ctx_corner
+	)
+	_assert(str(v_dive["culprit"]) == "a" and "дайвбомба" in str(v_dive["reason"]), "Steward detects corner divebomb")
+
+	# 11d. Боковой удар (движение + место уворота) и гоночный инцидент 50/50
+	var v_side: Dictionary = stew_script.call(
+		"evaluate_incident",
+		{"progress": 0.10, "lane_offset": -2.0, "lat_vel": 3.5, "fwd_speed": 65.0, "brake_val": 0.0, "braking": false},
+		{"progress": 0.10, "lane_offset": 0.0, "lat_vel": 0.0, "fwd_speed": 65.0, "brake_val": 0.0, "braking": false},
+		ctx_straight
+	)
+	_assert(str(v_side["culprit"]) == "a", "Steward blames car swerving laterally into rival with room")
+
+	var v_5050: Dictionary = stew_script.call(
+		"evaluate_incident",
+		{"progress": 0.10, "lane_offset": -1.0, "lat_vel": 0.5, "fwd_speed": 65.0, "brake_val": 0.0, "braking": false},
+		{"progress": 0.10, "lane_offset": 1.0, "lat_vel": -0.5, "fwd_speed": 65.0, "brake_val": 0.0, "braking": false},
+		ctx_straight
+	)
+	_assert(str(v_5050["culprit"]) == "none", "Steward treats symmetric light touch as racing incident")
+
+	# 12. Столкновение ботов -> урон, штраф виновному и экстренный пит-стоп на ремонт крыла (+4с)
+	bot_ev.set("total_race_time", 12.0)
+	bot_ev.set("penalties_sec", 0)
+	bot_ev.set("contact_warnings", 0)
+	bot_ev.set("_last_contact_ms", -10000)
+	bot_ev.set("progress", 0.05)
+	bot_ev.set("lane_offset", 0.0)
+	bot_ev.set("current_speed", 75.0)
+	bot_ev.set("is_braking_hard", false)
+	bot_ev.call("sync_transform_from_progress")
+
+	bot_slow.set("total_race_time", 12.0)
+	bot_slow.set("penalties_sec", 0)
+	bot_slow.set("contact_warnings", 0)
+	bot_slow.set("_last_contact_ms", -10000)
+	bot_slow.set("progress", 0.05 + 3.2 / mon_len)
+	bot_slow.set("lane_offset", 0.0)
+	bot_slow.set("current_speed", 45.0)
+	bot_slow.set("is_braking_hard", false)
+	bot_slow.call("sync_transform_from_progress")
+
+	var ds_ev: DamageSystem = bot_ev.get("damage_system")
+	var ds_sl: DamageSystem = bot_slow.get("damage_system")
+	ds_ev.reset_all()
+	ds_sl.reset_all()
+	var bot_incs: Array = ai_script.call("resolve_bot_overlaps", [bot_ev, bot_slow], tb)
+	_assert(bot_incs.size() == 1 and int(bot_ev.get("penalties_sec")) == 5 and ds_ev.get_hp("front_wing_left") < 100.0 and ds_sl.get_hp("rear_wing") < 100.0, "Bot-vs-bot crash applies damage to both and +5s penalty to culprit")
+
+	ds_ev.health["front_wing_left"] = 10.0
+	bot_ev.set("current_lap", 2)
+	bot_ev.set("pit_requested", false)
+	bot_ev.set("pit_repair_wings", false)
+	bot_ev.call("step_ai", 0.05, 0.0, false, Vector3(9999, 0, 9999), [bot_ev], clear_traffic)
+	_assert(bool(bot_ev.get("pit_requested")) and bool(bot_ev.get("pit_repair_wings")), "Critical wing damage triggers AI emergency pit stop with repair")
+
+	bot_ev.free()
+	bot_slow.free()
+
+	bot1.free()
+	bot2.free()
+	tb_mon.free()
+	tb.free()
+
+
 func _test_dialogues_json() -> void:
 	for d_id: String in ["prologue", "round_01_pre", "round_01_post"]:
 		var d: Variant = _read_json("res://data/dialogues/%s.json" % d_id)
@@ -201,20 +587,63 @@ func _test_season_weekend_flow() -> void:
 		return
 	sm.call("start_new_season")
 	gs.set("development_points", 0)
+	gs.set("chocolate_debt", 0)
+	gs.set("difficulty", "racer")
+
+	var targets: Dictionary = sm.call("get_practice_targets")
+	var silver_lap := float(targets.get("silver", 30.0)) - 0.1
+	var gold_lap := float(targets.get("gold", 27.0)) - 0.1
+	var p_silv: Dictionary = sm.call("apply_practice_time", silver_lap)
+	_assert(int(p_silv.get("points", 0)) == 2 and int(gs.get("development_points")) == 2, "Practice Silver awards +2 dev points")
+	var p_gold: Dictionary = sm.call("apply_practice_time", gold_lap)
+	_assert(int(p_gold.get("points", 0)) == 1 and int(gs.get("development_points")) == 3, "Upgrading practice to Gold awards +1 delta (total 3, no farming)")
+	var p_repeat: Dictionary = sm.call("apply_practice_time", gold_lap - 0.3)
+	_assert(int(p_repeat.get("points", 0)) == 0 and int(gs.get("development_points")) == 3, "Repeating Gold practice awards +0 extra points")
+	_assert(int(gs.get("chocolate_debt")) == 0, "Free practice retries keep chocolate_debt at 0")
+
 	var sim_res: Dictionary = sm.call("simulate_practice")
-	_assert(int(sim_res.get("points", 0)) == 2 and int(gs.get("development_points")) == 2, "simulate_practice awards +2 dev points")
-	_assert(bool(sm.get("practice_done")), "simulate_practice marks practice_done")
+	_assert(int(sim_res.get("points", 0)) == 0 and bool(sm.get("practice_done")), "simulate_practice respects awarded points & marks practice_done")
+
+	var mon_ref := float(sm.call("get_reference_lap_sec", "mondstadt"))
+	var fon_ref := float(sm.call("get_reference_lap_sec", "fontaine"))
+	_assert(mon_ref > 18.0 and fon_ref > 20.0 and absf(mon_ref - fon_ref) > 0.2, "Real AIDriver sim ref laps valid (mondstadt=%.2fs, fontaine=%.2fs)" % [mon_ref, fon_ref])
 
 	var q1_res: Dictionary = sm.call("evaluate_qualifying", "q1", 25.2)
+	_assert(bool(q1_res.get("simulated_bots", false)), "Q1 marks simulated_bots=true")
 	_assert(bool(q1_res.get("advanced_to_q2", false)), "Fast Q1 lap (25.2s) advances to Q2")
 	var q1_table: Array = q1_res.get("table", [])
 	if q1_table.size() >= 10:
 		var spread := float((q1_table[9] as Dictionary)["lap_sec"]) - float((q1_table[0] as Dictionary)["lap_sec"])
-		_assert(spread < 3.5, "Q1 field spread P1..P10 is realistic (< 3.5s, got %.2fs)" % spread)
+		_assert(spread < 3.5, "Q1 simulated field spread P1..P10 is realistic (< 3.5s, got %.2fs)" % spread)
 	var q2_res: Dictionary = sm.call("evaluate_qualifying", "q2", 24.9)
 	_assert(int(q2_res.get("player_pos", 99)) >= 1 and int(q2_res.get("player_pos", 99)) <= 6, "Q2 places player in top 6")
+	var grid_full: Array = sm.get("qualifying_grid")
+	_assert(grid_full.size() == 10, "Q2 preserves full 10-car qualifying_grid (got %d)" % grid_full.size())
 
-	for bg_name: String in ["menu_key_art.png", "paddock_day.png", "garage_pitwall.png"]:
+	# Проверка чувствительности симуляции квалы к сложности (tutututu быстрее rookie)
+	gs.set("difficulty", "rookie")
+	var rookie_q: Dictionary = sm.call("evaluate_qualifying", "q1", 25.2)
+	gs.set("difficulty", "tutututu")
+	var tutu_q: Dictionary = sm.call("evaluate_qualifying", "q1", 25.2)
+	var rookie_ai_sum := 0.0
+	var tutu_ai_sum := 0.0
+	for r: Variant in rookie_q.get("table", []):
+		if r is Dictionary and not bool((r as Dictionary).get("is_player", false)):
+			rookie_ai_sum += float((r as Dictionary).get("lap_sec", 0.0))
+	for r: Variant in tutu_q.get("table", []):
+		if r is Dictionary and not bool((r as Dictionary).get("is_player", false)):
+			tutu_ai_sum += float((r as Dictionary).get("lap_sec", 0.0))
+	_assert(tutu_ai_sum < rookie_ai_sum - 5.0, "Simulated Q1 bots are faster on tutututu (sum=%.2fs) than rookie (sum=%.2fs)" % [tutu_ai_sum, rookie_ai_sum])
+	gs.set("difficulty", "racer")
+
+	for bg_name: String in [
+		"menu_key_art.png",
+		"paddock_day.png",
+		"garage_pitwall.png",
+		"podium_ceremony.png",
+		"track_mondstadt.png",
+		"steward_office.png",
+	]:
 		_assert(FileAccess.file_exists("res://assets/2d/backgrounds/%s" % bg_name), "Generated background exists: %s" % bg_name)
 
 

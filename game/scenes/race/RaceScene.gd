@@ -7,6 +7,9 @@ var _track: TrackBuilder
 var _car: F1CarController
 var _weather: WeatherController
 var _sun: DirectionalLight3D
+var _base_sun_energy: float = 1.35
+var _base_fog_density: float = 0.0
+var _env: Environment
 var _rain_particles: CPUParticles3D
 var _ai_drivers: Array[AIDriver] = []
 
@@ -52,6 +55,7 @@ var _lap_label: Label
 var _time_label: Label
 var _best_label: Label
 var _weather_label: Label
+var _practice_hint_label: Label
 var _drs_panel: PanelContainer
 var _drs_label: Label
 var _slipstream_label: Label
@@ -85,6 +89,7 @@ var _abs_check: CheckButton
 var _rain_test_btn: Button
 var _chocolate_toast: Label
 var _chocolate_restarting: bool = false
+var _practice_finish_btn: Button
 var _finish_overlay: Control
 
 
@@ -94,7 +99,7 @@ var _player_grid_slot: int = 4
 func _ready() -> void:
 	_config = GameState.pending_race_config
 	if _config == null:
-		_config = SeasonManager.build_race_config("mondstadt", "race", 5)
+		_config = SeasonManager.build_race_config("mondstadt", "race", SeasonManager.get_track_default_laps("mondstadt"))
 	_team = GameState.get_team(_config.player_team_id)
 	_pit_target_compound = str(_config.player_strategy.get("next_compound", "hard"))
 	_player_grid_slot = clampi(SeasonManager.player_grid_pos - 1, 0, 9) if (GameState.in_career_mode and _config.session_type == "race") else 4
@@ -117,9 +122,16 @@ func _ready() -> void:
 		_car.velocity = -roll_xf.basis.z * 46.0
 		_prev_progress = 0.90
 		_player_total_progress = -0.10
-		var mode_title := "ПРАКТИКА" if _config.session_type == "practice" else _config.session_type.to_upper()
-		_lap_label.text = "%s • 1 КРУГ" % mode_title
-		_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(), "Старт с хода! Покажи чистое время круга.", 4.0)
+		if _config.session_type == "practice":
+			_lap_label.text = "ПРАКТИКА • ПРОГРЕВ (∞)"
+			var targets := SeasonManager.get_practice_targets()
+			_practice_hint_label.text = "Золото <= %.1fс • Серебро <= %.1fс\n[ESC] Завершить или перезапустить бесплатно" % [float(targets["gold"]), float(targets["silver"])]
+			_practice_hint_label.visible = true
+			_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(), "Свободная практика: катайся сколько угодно кругов! [ESC] — завершить (в зачёт лучший круг) или перезапустить бесплатно.", 4.8)
+		else:
+			_lap_label.text = "%s • 1 КРУГ" % _config.session_type.to_upper()
+			_practice_hint_label.visible = false
+			_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(), "Старт с хода! Покажи чистое время круга.", 4.0)
 	else:
 		_weather.on_lap_changed(1)
 		_show_radio(
@@ -145,25 +157,47 @@ func _build_3d_world() -> void:
 	)
 	_weather.rain_state_changed.connect(_on_rain_state_changed)
 
-	# Небо и освещение
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
+	# Небо, туман и освещение биома
+	var cfg_t: Dictionary = _track.track_config
+	_env = Environment.new()
+	_env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color.from_string(str(_track.track_config.get("sky_top", "#2563EB")), Color(0.15, 0.39, 0.92))
-	sky_mat.sky_horizon_color = Color.from_string(str(_track.track_config.get("sky_horizon", "#BAE6FD")), Color(0.73, 0.90, 0.99))
+	sky_mat.sky_top_color = Color.from_string(str(cfg_t.get("sky_top", "#2563EB")), Color(0.15, 0.39, 0.92))
+	sky_mat.sky_horizon_color = Color.from_string(str(cfg_t.get("sky_horizon", "#BAE6FD")), Color(0.73, 0.90, 0.99))
+	var sky_gnd := Color.from_string(str(cfg_t.get("sky_ground_color", cfg_t.get("ground_color", "#3F6212"))), Color(0.25, 0.38, 0.07))
+	sky_mat.ground_horizon_color = sky_gnd
+	sky_mat.ground_bottom_color = sky_gnd.darkened(0.35)
 	sky.sky_material = sky_mat
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.7
+	_env.sky = sky
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	_env.ambient_light_energy = float(cfg_t.get("ambient_energy", 0.72))
+	_env.glow_enabled = true
+	_env.glow_bloom = 0.15
+	_env.glow_intensity = 0.45
+	_env.glow_hdr_threshold = 1.15
+
+	var fog_on := bool(cfg_t.get("fog_enabled", false))
+	_base_fog_density = float(cfg_t.get("fog_density", 0.0005))
+	if fog_on:
+		_env.fog_enabled = true
+		_env.fog_light_color = Color.from_string(str(cfg_t.get("fog_color", cfg_t.get("sky_horizon", "#BAE6FD"))), Color(0.7, 0.8, 0.9))
+		_env.fog_density = _base_fog_density
+		_env.fog_aerial_perspective = 0.35
 
 	var world_env := WorldEnvironment.new()
-	world_env.environment = env
+	world_env.environment = _env
 	add_child(world_env)
 
 	_sun = DirectionalLight3D.new()
-	_sun.rotation_degrees = Vector3(-48.0, 35.0, 0.0)
-	_sun.light_energy = 1.35
+	var sun_rot: Array = cfg_t.get("sun_rotation", [-48.0, 35.0, 0.0])
+	if sun_rot.size() >= 3:
+		_sun.rotation_degrees = Vector3(float(sun_rot[0]), float(sun_rot[1]), float(sun_rot[2]))
+	else:
+		_sun.rotation_degrees = Vector3(-48.0, 35.0, 0.0)
+	_base_sun_energy = float(cfg_t.get("sun_energy", 1.35))
+	_sun.light_color = Color.from_string(str(cfg_t.get("sun_color", "#FFFFFF")), Color.WHITE)
+	_sun.light_energy = _base_sun_energy
 	_sun.shadow_enabled = true
 	add_child(_sun)
 
@@ -239,14 +273,36 @@ func _spawn_ai_grid() -> void:
 			"teammate": false,
 		})
 
-	# Сортируем соперников по скорости, чтобы лидеры (Red Boar, Liyue, Fontaine) были впереди
-	entrants.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var sa: Dictionary = (a["team"] as Dictionary).get("stats", {})
-		var sb: Dictionary = (b["team"] as Dictionary).get("stats", {})
-		var pa := int(sa.get("speed", 7)) + int(sa.get("downforce", 7))
-		var pb := int(sb.get("speed", 7)) + int(sb.get("downforce", 7))
-		return pa > pb
-	)
+	if GameState.in_career_mode and _config.starting_grid.size() >= 6:
+		var grid_ref: Array = _config.starting_grid
+		entrants.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var ia := grid_ref.find(str(a["driver_id"]))
+			if ia < 0:
+				ia = grid_ref.find(str((a["team"] as Dictionary).get("id", "")))
+			var ib := grid_ref.find(str(b["driver_id"]))
+			if ib < 0:
+				ib = grid_ref.find(str((b["team"] as Dictionary).get("id", "")))
+			if ia >= 0 and ib >= 0 and ia != ib:
+				return ia < ib
+			if ia >= 0 and ib < 0:
+				return true
+			if ib >= 0 and ia < 0:
+				return false
+			var sa: Dictionary = (a["team"] as Dictionary).get("stats", {})
+			var sb: Dictionary = (b["team"] as Dictionary).get("stats", {})
+			var pa := int(sa.get("speed", 7)) + int(sa.get("downforce", 7))
+			var pb := int(sb.get("speed", 7)) + int(sb.get("downforce", 7))
+			return pa > pb
+		)
+	else:
+		# Сортируем соперников по скорости, чтобы лидеры (Red Boar, Liyue, Fontaine) были впереди
+		entrants.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var sa: Dictionary = (a["team"] as Dictionary).get("stats", {})
+			var sb: Dictionary = (b["team"] as Dictionary).get("stats", {})
+			var pa := int(sa.get("speed", 7)) + int(sa.get("downforce", 7))
+			var pb := int(sb.get("speed", 7)) + int(sb.get("downforce", 7))
+			return pa > pb
+		)
 
 	var compounds: Array[String] = ["soft", "medium", "hard"]
 	var slot_idx := 0
@@ -329,6 +385,13 @@ func _build_hud() -> void:
 	_weather_label.add_theme_font_size_override("font_size", 14)
 	_weather_label.add_theme_color_override("font_color", Color("#94A3B8"))
 	tl_box.add_child(_weather_label)
+
+	_practice_hint_label = Label.new()
+	_practice_hint_label.visible = false
+	_practice_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_practice_hint_label.add_theme_font_size_override("font_size", 13)
+	_practice_hint_label.add_theme_color_override("font_color", Color("#FACC15"))
+	tl_box.add_child(_practice_hint_label)
 
 	# F1 Timing Tower (P1..P10) слева под блоком круга
 	_timing_tower = F1TimingTower.new()
@@ -572,7 +635,8 @@ func _build_pause_menu() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_pause_overlay.add_child(center)
 
-	var panel := _make_panel(Vector2(540, 670))
+	var is_practice := _config.session_type == "practice"
+	var panel := _make_panel(Vector2(540, 720 if is_practice else 670))
 	center.add_child(panel)
 
 	var box := VBoxContainer.new()
@@ -580,15 +644,20 @@ func _build_pause_menu() -> void:
 	panel.add_child(box)
 
 	var title := Label.new()
-	title.text = "ПАУЗА ЗАЕЗДА"
+	title.text = "ПАУЗА ПРАКТИКИ" if is_practice else "ПАУЗА ЗАЕЗДА"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 30)
 	title.add_theme_color_override("font_color", Color("#F8FAFC"))
 	box.add_child(title)
 
-	var resume_btn := _make_pause_btn("Продолжить гонку", false)
+	var resume_btn := _make_pause_btn("Продолжить практику" if is_practice else "Продолжить гонку", false)
 	resume_btn.pressed.connect(_toggle_pause)
 	box.add_child(resume_btn)
+
+	if is_practice:
+		_practice_finish_btn = _make_pause_btn("Завершить практику", true)
+		_practice_finish_btn.pressed.connect(_on_finish_practice_from_pause)
+		box.add_child(_practice_finish_btn)
 
 	var save_btn := _make_pause_btn("Сохранить / Загрузить", false)
 	save_btn.pressed.connect(func() -> void:
@@ -634,9 +703,14 @@ func _build_pause_menu() -> void:
 	)
 	box.add_child(_abs_check)
 
-	var choc_btn := _make_pause_btn("Переиграть за шоколадку", true)
-	choc_btn.pressed.connect(_on_replay_for_chocolate)
-	box.add_child(choc_btn)
+	if is_practice:
+		var free_restart_btn := _make_pause_btn("Перезапустить практику (бесплатно)", false)
+		free_restart_btn.pressed.connect(_on_free_restart_practice)
+		box.add_child(free_restart_btn)
+	else:
+		var choc_btn := _make_pause_btn("Переиграть за шоколадку", true)
+		choc_btn.pressed.connect(_on_replay_for_chocolate)
+		box.add_child(choc_btn)
 
 	_chocolate_toast = Label.new()
 	_chocolate_toast.text = ""
@@ -719,11 +793,29 @@ func _process(delta: float) -> void:
 	_car.track_wetness = _weather.track_wetness
 	_track.set_wetness_visual(_weather.track_wetness)
 	if _sun != null:
-		_sun.light_energy = lerpf(1.35, 0.72, _weather.track_wetness)
+		_sun.light_energy = lerpf(_base_sun_energy, _base_sun_energy * 0.52, _weather.track_wetness)
 
-	# ИИ-соперники
+	# ИИ-соперники (с учётом положения/скорости игрока на трассе и пит-лейне)
+	var player_state := {
+		"vel": _car.velocity,
+		"speed": _car.velocity.length(),
+		"team_id": _config.player_team_id,
+		"in_pit_stop": _car.in_pit_stop,
+		"on_pit_lane": _track.is_on_pit_lane(_car.global_position),
+		"progress": _track.get_progress_at(_car.global_position),
+		"lane_offset": _track.get_lateral_offset_at(_car.global_position),
+	}
 	for bot: AIDriver in _ai_drivers:
-		bot.step_ai(delta, _weather.track_wetness, _weather.is_raining, _car.global_position)
+		bot.step_ai(delta, _weather.track_wetness, _weather.is_raining, _car.global_position, _ai_drivers, player_state)
+	var bot_incidents := AIDriver.resolve_bot_overlaps(_ai_drivers, _track)
+	for inc: Dictionary in bot_incidents:
+		var pen_add := int(inc.get("penalty_added", 0))
+		if pen_add > 0:
+			var c_bot := inc.get("culprit") as AIDriver
+			if c_bot != null:
+				_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +%dс для %s (%s): %s." % [pen_add, c_bot.display_name, c_bot.short_code, str(inc.get("reason", ""))], 4.2)
+				break
+	_check_bot_contact_with_player(player_state)
 
 	_update_player_pit_stop(delta)
 	_update_lap_tracking()
@@ -824,6 +916,16 @@ func _update_player_pit_stop(delta: float) -> void:
 	_car.pit_limiter_active = on_pit
 	if _pit_exit_cooldown <= 0.0 and on_pit and (_pit_requested or _car.speed_kmh < 105.0):
 		if _track.is_in_team_pit_box(_car.global_position, _config.player_team_id):
+			var teammate_in_box := false
+			for bot: AIDriver in _ai_drivers:
+				if bot.team_id == _config.player_team_id and bot.in_pit_stop:
+					teammate_in_box = true
+					break
+			if teammate_in_box:
+				_pit_panel.visible = true
+				_pit_status_lbl.text = "БОКС ЗАНЯТ НАПАРНИКОМ — ОЖИДАНИЕ"
+				_car.velocity = _car.velocity.move_toward(Vector3.ZERO, 45.0 * delta)
+				return
 			_car.in_pit_stop = true
 			_pit_stop_total = 2.8 + (4.0 if _pit_repair_wings else 0.0)
 			_pit_stop_timer = _pit_stop_total
@@ -847,9 +949,10 @@ func _update_lap_tracking() -> void:
 			_lap_time = 0.0
 			_passed_s1 = false
 			_passed_s2 = false
-			_lap_label.text = "КРУГ 1 / %d" % _config.laps
+			_lap_label.text = "ПРАКТИКА • КРУГ 1 (∞)" if _config.session_type == "practice" else ("КРУГ 1 / %d" % _config.laps)
 		elif _passed_s1 and _passed_s2:
-			if _best_lap <= 0.0 or _lap_time < _best_lap:
+			var is_new_best := _best_lap <= 0.0 or _lap_time < _best_lap
+			if is_new_best:
 				_best_lap = _lap_time
 				_best_label.text = "ЛУЧШИЙ: %s" % _format_time(_best_lap)
 			if _fastest_lap_time <= 0.0 or _lap_time < _fastest_lap_time:
@@ -860,6 +963,15 @@ func _update_lap_tracking() -> void:
 			_lap_time = 0.0
 			_passed_s1 = false
 			_passed_s2 = false
+			if _config.session_type == "practice":
+				_lap_label.text = "ПРАКТИКА • КРУГ %d (∞)" % _player_lap
+				if is_new_best:
+					var targets := SeasonManager.get_practice_targets()
+					var medal_hint := "Золото!" if _best_lap <= float(targets["gold"]) else ("Серебро!" if _best_lap <= float(targets["silver"]) else "Бронза (гони быстрее!)")
+					_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(), "Новый лучший круг: %s (%s) — катай ещё или жми [ESC] для зачёта!" % [_format_time(_best_lap), medal_hint], 4.2)
+				_player_total_progress = float(_player_lap - 1) + prog
+				_prev_progress = prog
+				return
 			if _player_lap > _config.laps:
 				if _config.session_type != "race":
 					_finish_solo_session(_best_lap)
@@ -962,7 +1074,7 @@ func _collect_live_standings() -> Array[Dictionary]:
 			"best_lap": bot.best_lap_sec,
 			"penalties_sec": bot.penalties_sec,
 			"compound": bot.tire_system.compound,
-			"in_pit": bot.in_pit_stop,
+			"in_pit": bot.in_pit_stop or bot.waiting_in_pit_queue or bot.yielding_pit_release or bot.is_on_pit_lane(),
 		})
 
 	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -1004,7 +1116,10 @@ func _update_hud_values(delta: float) -> void:
 		else:
 			_rpm_leds[i].color = Color("#1E293B")
 
-	if _car.damage_system.get_state("rear_wing") == "critical":
+	if _car.pit_limiter_active:
+		_drs_label.text = "PIT LIMITER 80"
+		_drs_label.add_theme_color_override("font_color", Color("#F97316"))
+	elif _car.damage_system.get_state("rear_wing") == "critical":
 		_drs_label.text = "DRS ПОВРЕЖДЁН"
 		_drs_label.add_theme_color_override("font_color", Color("#EF4444"))
 	elif _weather.track_wetness >= 0.35:
@@ -1041,19 +1156,86 @@ func _on_car_impact(node_id: String, state: String, _speed_mps: float) -> void:
 		_show_radio("ИНЖЕНЕР %s" % eng, "Урон узла: %s (жёлтый статус)." % part_ru, 3.6)
 
 
-func _on_ai_contact(_ai_driver: Node, speed_mps: float) -> void:
-	if speed_mps < 15.0:
+func _check_bot_contact_with_player(player_state: Dictionary) -> void:
+	if _total_race_time < 3.0 or _car == null or _track == null:
+		return
+	var now_ms := Time.get_ticks_msec()
+	if (now_ms - _last_ai_contact_ms) < 2200:
+		return
+	var p_on_pit := bool(player_state.get("on_pit_lane", false))
+	var p_vel := player_state.get("vel", Vector3.ZERO) as Vector3
+	for bot: AIDriver in _ai_drivers:
+		if bot.finished or bot.in_pit_stop or bot.is_on_pit_lane() != p_on_pit:
+			continue
+		if bot.global_position.distance_to(_car.global_position) >= 4.4:
+			continue
+		var bot_vel := (-bot.global_transform.basis.z) * bot.current_speed + bot.global_transform.basis.x * bot.lat_vel
+		var rel_spd := (p_vel - bot_vel).length()
+		if rel_spd >= 11.5:
+			var dir_from_bot := (_car.global_position - bot.global_position).normalized()
+			var p_local_norm := _car.global_transform.basis.inverse() * dir_from_bot
+			var hit_p := _car.damage_system.apply_impact(p_local_norm, rel_spd)
+			if hit_p != "":
+				_on_car_impact(hit_p, _car.damage_system.get_state(hit_p), rel_spd)
+			bot.current_speed = minf(bot.current_speed, maxf(10.0, _car.track_fwd_speed * 0.85))
+			_on_ai_contact(bot, rel_spd)
+			break
+
+
+func _on_ai_contact(ai_driver: Node, speed_mps: float) -> void:
+	if speed_mps < 11.0 or not (ai_driver is AIDriver):
 		return
 	var now_ms := Time.get_ticks_msec()
 	if (now_ms - _last_ai_contact_ms) < 2200:
 		return
 	_last_ai_contact_ms = now_ms
-	_contact_warnings += 1
-	if _contact_warnings == 1:
-		_show_radio("СТЮАРД НЁВИЛЛЕТ", "Предупреждение за опасный контакт. Соблюдайте верховенство апекса!", 4.2)
+
+	var bot := ai_driver as AIDriver
+	var dir_to_bot := (bot.global_position - _car.global_position).normalized()
+	var bot_local_norm := bot.global_transform.basis.inverse() * (-dir_to_bot)
+	bot.apply_contact_damage(bot_local_norm, speed_mps, true)
+
+	var track_len := _track.get_track_length()
+	var p_prog := _track.get_progress_at(_car.global_position)
+	var p_lat := _track.get_lateral_offset_at(_car.global_position)
+	var curv_info := _track.get_signed_curvature_at((p_prog + bot.progress) * 0.5)
+	var ctx := {
+		"track_len": track_len,
+		"half_road": _track.get_half_road_width(),
+		"curvature": float(curv_info["curvature"]),
+		"inner_side": float(curv_info["inner_side"]),
+		"is_corner": bool(curv_info["is_corner"]),
+	}
+	var player_snap := {
+		"id": "player",
+		"progress": p_prog,
+		"lane_offset": p_lat,
+		"lat_vel": _car.track_lat_vel,
+		"fwd_speed": _car.track_fwd_speed,
+		"brake_val": _car.brake_val,
+		"braking": _car.brake_val >= 0.45,
+	}
+	var verdict := StewardSystem.evaluate_incident(player_snap, bot.make_steward_snapshot(), ctx)
+	var culprit := str(verdict.get("culprit", "none"))
+	var reason := str(verdict.get("reason", "Гоночный контакт"))
+	var severe := bool(verdict.get("severe", false))
+
+	if culprit == "a":
+		_contact_warnings += 1
+		if _contact_warnings == 1 and not severe:
+			_show_radio("СТЮАРД НЁВИЛЛЕТ", "Предупреждение (%s): %s!" % [bot.short_code, reason], 4.2)
+		else:
+			_player_penalties_sec += 5
+			_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +5с для %s: %s!" % [GameState.player_name, reason], 4.5)
+	elif culprit == "b":
+		bot.contact_warnings += 1
+		if bot.contact_warnings == 1 and not severe:
+			_show_radio("СТЮАРД НЁВИЛЛЕТ", "Предупреждение для %s (%s): %s." % [bot.display_name, bot.short_code, reason], 4.2)
+		else:
+			bot.penalties_sec += 5
+			_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +5с сопернику %s (%s): %s!" % [bot.display_name, bot.short_code, reason], 4.5)
 	else:
-		_player_penalties_sec += 5
-		_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +5 секунд! Неуважение к сопернику на трассе.", 4.5)
+		_show_radio("СТЮАРД НЁВИЛЛЕТ", "Гоночный инцидент (%s) — без штрафов." % bot.short_code, 3.6)
 
 
 func _on_camera_changed(mode_name: String) -> void:
@@ -1082,6 +1264,25 @@ func _toggle_pause() -> void:
 	var next_paused := not get_tree().paused
 	get_tree().paused = next_paused
 	_pause_overlay.visible = next_paused
+	if next_paused and _config.session_type == "practice" and _practice_finish_btn != null:
+		if _best_lap > 0.0:
+			_practice_finish_btn.text = "Завершить практику (лучший: %s)" % _format_time(_best_lap)
+		else:
+			_practice_finish_btn.text = "Вернуться в паддок (без зачёта)"
+
+
+func _on_free_restart_practice() -> void:
+	get_tree().paused = false
+	SceneRouter.reload_current_race()
+
+
+func _on_finish_practice_from_pause() -> void:
+	get_tree().paused = false
+	_pause_overlay.visible = false
+	if _best_lap > 0.0:
+		_finish_solo_session(_best_lap)
+	else:
+		SceneRouter.go_to_weekend_hub()
 
 
 func _on_manual_save() -> void:
@@ -1111,7 +1312,8 @@ func _finish_race() -> void:
 	for bot: AIDriver in _ai_drivers:
 		bot.set_controls_locked(true)
 
-	var final_table := _collect_live_standings()
+	var ref_lap := SeasonManager.get_reference_lap_sec(_config.track_id)
+	var final_table := _build_final_classification(_collect_live_standings(), _total_race_time, _config.laps, ref_lap)
 	var player_pos := 1
 	for i: int in range(final_table.size()):
 		if bool(final_table[i]["is_player"]):
@@ -1165,7 +1367,7 @@ func _finish_solo_session(lap_sec: float) -> void:
 	overlay.add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(720, 520)
+	panel.custom_minimum_size = Vector2(760, 560)
 	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 16))
 	center.add_child(panel)
 
@@ -1181,21 +1383,33 @@ func _finish_solo_session(lap_sec: float) -> void:
 
 	if _config.session_type == "practice":
 		var info := SeasonManager.apply_practice_time(lap_sec)
+		var awarded := int(info["points"])
 		title.text = "✦  ПРАКТИКА ЗАВЕРШЕНА: %s!  ✦" % str(info["medal"]).to_upper()
 		var lbl := Label.new()
-		lbl.text = "Время круга: %s\nНаграда: +%d очка(ов) развития болида!" % [_format_time(lap_sec), int(info["points"])]
+		var bonus_note := "\n(Награда за эту медаль уже получена ранее в этом уик-энде)" if awarded == 0 else ""
+		lbl.text = "Лучшее время круга: %s\nНаграда: +%d очка(ов) развития болида!%s" % [_format_time(lap_sec), awarded, bonus_note]
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.add_theme_font_size_override("font_size", 22)
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.add_theme_font_size_override("font_size", 21)
 		lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
 		box.add_child(lbl)
 	else:
-		var q_res := SeasonManager.evaluate_qualifying(_config.session_type, lap_sec)
+		var q_res := SeasonManager.evaluate_qualifying(_config.session_type, lap_sec, _track)
 		title.text = "✦  %s: ТВОЯ ПОЗИЦИЯ P%d  ✦" % [_config.session_type.to_upper(), int(q_res["player_pos"])]
+		var sub := Label.new()
+		sub.text = "Реальная симуляция круга каждого бота • %s • сложность: %s" % [str(_track.track_config.get("nation", "Тейват")), _config.difficulty.to_upper()]
+		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sub.add_theme_font_size_override("font_size", 14)
+		sub.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+		box.add_child(sub)
 		var table: Array = q_res.get("table", [])
+		var pole_time := float((table[0] as Dictionary)["lap_sec"]) if not table.is_empty() else lap_sec
 		for i: int in range(mini(10, table.size())):
 			var e: Dictionary = table[i]
+			var lap_t := float(e["lap_sec"])
+			var gap_str := "POLE" if i == 0 else "+%.3fс" % maxf(0.0, lap_t - pole_time)
 			var row_lbl := Label.new()
-			row_lbl.text = "P%-2d  %-16s  [%s]   %s" % [i + 1, str(e["name"]), str(e["team_name"]), _format_time(float(e["lap_sec"]))]
+			row_lbl.text = "P%-2d  %-16s  [%s]   %s  (%s)" % [i + 1, str(e["name"]), str(e["team_name"]), _format_time(lap_t), gap_str]
 			row_lbl.add_theme_font_size_override("font_size", 17)
 			row_lbl.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if bool(e["is_player"]) else GenshinTheme.TEXT_LIGHT)
 			box.add_child(row_lbl)
@@ -1208,16 +1422,27 @@ func _finish_solo_session(lap_sec: float) -> void:
 	btn_row.add_theme_constant_override("separation", 14)
 	box.add_child(btn_row)
 
-	var choc_btn := Button.new()
-	choc_btn.text = "Переиграть за шоколадку"
-	choc_btn.custom_minimum_size = Vector2(0, 50)
-	choc_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	GenshinTheme.style_button(choc_btn, false, 17)
-	choc_btn.pressed.connect(func() -> void:
-		GameState.add_chocolate_debt("Переигровка в %s" % _config.session_type)
-		SceneRouter.reload_current_race()
-	)
-	btn_row.add_child(choc_btn)
+	if _config.session_type == "practice":
+		var retry_btn := Button.new()
+		retry_btn.text = "Проехать ещё раз (бесплатно)"
+		retry_btn.custom_minimum_size = Vector2(0, 50)
+		retry_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		GenshinTheme.style_button(retry_btn, false, 17)
+		retry_btn.pressed.connect(func() -> void:
+			SceneRouter.reload_current_race()
+		)
+		btn_row.add_child(retry_btn)
+	else:
+		var choc_btn := Button.new()
+		choc_btn.text = "Переиграть за шоколадку"
+		choc_btn.custom_minimum_size = Vector2(0, 50)
+		choc_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		GenshinTheme.style_button(choc_btn, false, 17)
+		choc_btn.pressed.connect(func() -> void:
+			GameState.add_chocolate_debt("Переигровка в %s" % _config.session_type)
+			SceneRouter.reload_current_race()
+		)
+		btn_row.add_child(choc_btn)
 
 	var hub_btn := Button.new()
 	hub_btn.text = "Вернуться в паддок уик-энда"
@@ -1307,6 +1532,26 @@ func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
 			SceneRouter.go_to_main_menu()
 	)
 	btn_row.add_child(menu_btn)
+
+
+static func _build_final_classification(live_table: Array[Dictionary], race_time: float, total_laps: int, ref_lap_sec: float) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for item: Dictionary in live_table:
+		var entry := item.duplicate(true)
+		var eff_time: float
+		if bool(entry.get("finished", false)):
+			eff_time = float(entry.get("finish_time", race_time))
+		else:
+			var rem_laps := maxf(0.0, float(total_laps) - float(entry.get("total_progress", 0.0)))
+			var lap_est := float(entry.get("best_lap", 0.0)) if float(entry.get("best_lap", 0.0)) > 10.0 else ref_lap_sec
+			eff_time = race_time + rem_laps * lap_est + float(entry.get("penalties_sec", 0))
+		entry["finish_time"] = eff_time
+		entry["finished"] = true
+		out.append(entry)
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["finish_time"]) < float(b["finish_time"])
+	)
+	return out
 
 
 func _format_time(sec: float) -> String:

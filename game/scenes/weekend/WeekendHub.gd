@@ -1,332 +1,598 @@
 extends Control
-## Хаб гоночного уик-энда: Практика (играть/симулировать), Квала Q1/Q2, Стратегия, Апгрейды и Таблица.
+## Предгоночный хаб уик-энда: чистый 3-шаговый поток (Практика -> Квала -> Старт гонки) и модалки улучшений/таблицы.
 
-var _round_info: Dictionary
-var _team: Dictionary
-var _phase_box: VBoxContainer
-var _dev_pts_lbl: Label
-var _upgrade_rows: Dictionary = {}
+const TIRE_META: Dictionary = {
+	"soft": {"label": "SOFT", "hint": "Темп", "color": Color("#E5484D")},
+	"medium": {"label": "MEDIUM", "hint": "Баланс", "color": Color("#F2C94C")},
+	"hard": {"label": "HARD", "hint": "Ресурс", "color": Color("#E8ECEF")},
+	"inter": {"label": "INTER", "hint": "Дождь", "color": Color("#3ECF8E")},
+}
+
+const UPGRADE_ITEMS: Array = [
+	["speed", "Скорость двигателя"],
+	["downforce", "Прижимная сила"],
+	["tire_wear", "Бережливость к шинам"],
+	["ers_capacity", "Ёмкость батареи ERS"],
+]
+
+var _round_info: Dictionary = {}
+var _team: Dictionary = {}
+var _weather_mode: String = "dry"
+
+var _upgrades_nav_btn: Button = null
+var _stepper_row: HBoxContainer = null
+var _phase_box: VBoxContainer = null
+
 var _start_compound: String = "medium"
 var _pit_compound: String = "hard"
+
+var _upgrades_overlay: Control = null
 var _standings_overlay: Control = null
+var _upg_pts_lbl: Label = null
+var _upg_rows: Dictionary = {}
 
 
 func _ready() -> void:
 	_round_info = SeasonManager.get_round_info(SeasonManager.current_round)
 	_team = GameState.get_team(GameState.selected_team_id)
+	_weather_mode = _resolve_weather_mode()
 	_build_ui()
-	_refresh_phase_panel()
-	_refresh_upgrades()
+	_refresh_all()
 	AudioManager.play_music("res://assets/audio/music/vn_paddock.ogg")
 
 
+func _resolve_weather_mode() -> String:
+	var mode: String = str(_round_info.get("weather_mode", "dry"))
+	var track_id: String = str(_round_info.get("track_id", "mondstadt"))
+	if track_id == SeasonManager.random_rain_track_id and mode == "dry":
+		mode = "random_rain"
+	return mode
+
+
 func _build_ui() -> void:
-	GenshinTheme.create_backdrop(self, "res://assets/2d/backgrounds/garage_pitwall.png", str(_round_info.get("title", "Гран-при")))
+	var track_id: String = str(_round_info.get("track_id", "mondstadt"))
+	var track_bg: String = "res://assets/2d/backgrounds/track_%s.png" % track_id
+	var bg_path: String = track_bg if AssetResolver.load_texture_or_null(track_bg) != null else "res://assets/2d/backgrounds/garage_pitwall.png"
+	GenshinTheme.create_backdrop(self, bg_path, str(_round_info.get("title", "Гран-при")))
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 60)
-	margin.add_theme_constant_override("margin_top", 56)
-	margin.add_theme_constant_override("margin_right", 60)
-	margin.add_theme_constant_override("margin_bottom", 46)
+	margin.add_theme_constant_override("margin_left", 56)
+	margin.add_theme_constant_override("margin_top", 38)
+	margin.add_theme_constant_override("margin_right", 56)
+	margin.add_theme_constant_override("margin_bottom", 42)
 	add_child(margin)
 
 	var outer := VBoxContainer.new()
-	outer.add_theme_constant_override("separation", 18)
+	outer.add_theme_constant_override("separation", 24)
 	margin.add_child(outer)
 
-	# Верхняя панель этапа и навигации
+	# 1. Компактная верхняя панель (в духе VNScene)
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 12)
 	outer.add_child(top_bar)
 
-	var title := Label.new()
-	title.text = "✦  ЭТАП %d/%d • %s (%s)" % [
-		SeasonManager.current_round + 1,
-		SeasonManager.calendar.size(),
-		str(_round_info.get("title", "")),
-		str(_round_info.get("prototype", "")),
-	]
-	title.add_theme_font_size_override("font_size", 26)
-	title.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_bar.add_child(title)
+	var left_info := HBoxContainer.new()
+	left_info.add_theme_constant_override("separation", 14)
+	left_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_bar.add_child(left_info)
 
-	_add_nav_btn(top_bar, "Таблица F1", _open_standings)
-	_add_nav_btn(top_bar, "Сохранить", func() -> void: add_child(SaveLoadModal.new("save")))
-	_add_nav_btn(top_bar, "Загрузить", func() -> void: add_child(SaveLoadModal.new("load")))
-	_add_nav_btn(top_bar, "Настройки", func() -> void: add_child(SettingsModal.new()))
-	_add_nav_btn(top_bar, "В меню", func() -> void:
+	var round_pill := _make_pill_label(
+		"ЭТАП %d / %d" % [SeasonManager.current_round + 1, SeasonManager.calendar.size()],
+		GenshinTheme.GOLD_BRIGHT,
+		Color(0.14, 0.17, 0.27, 0.82),
+		GenshinTheme.GOLD
+	)
+	left_info.add_child(round_pill)
+
+	var title_lbl := Label.new()
+	title_lbl.text = str(_round_info.get("title", "Гран-при"))
+	title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title_lbl.add_theme_font_size_override("font_size", 24)
+	title_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	left_info.add_child(title_lbl)
+
+	var w_info: Dictionary = _get_weather_badge_info()
+	var weather_pill := _make_pill_label(
+		str(w_info["short"]),
+		w_info["color"] as Color,
+		Color(0.10, 0.13, 0.22, 0.76),
+		Color((w_info["color"] as Color).r, (w_info["color"] as Color).g, (w_info["color"] as Color).b, 0.55)
+	)
+	left_info.add_child(weather_pill)
+
+	_upgrades_nav_btn = _add_top_btn(top_bar, "Улучшения", _open_upgrades, 146)
+	_add_top_btn(top_bar, "Таблица", _open_standings, 108)
+	_add_top_btn(top_bar, "Сейв", func() -> void: add_child(SaveLoadModal.new("save")), 92)
+	_add_top_btn(top_bar, "Настройки", func() -> void: add_child(SettingsModal.new()), 118)
+	_add_top_btn(top_bar, "Меню", func() -> void:
 		SaveManager.save_profile()
 		SceneRouter.go_to_main_menu()
-	)
+	, 90)
 
-	# Прогресс-лента уик-энда
-	var step_bar := PanelContainer.new()
-	step_bar.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 10))
-	outer.add_child(step_bar)
-	var step_lbl := Label.new()
-	var p1 := "[✓] Практика" if SeasonManager.practice_done else "[•] 1. Практика"
-	var p2 := "[✓] Квала Q1/Q2 (P%d)" % SeasonManager.player_grid_pos if (SeasonManager.q1_done and SeasonManager.q2_done) else "[•] 2. Квала Q1→Q2"
-	var p3 := "[•] 3. Стратегия и Старт Гонки"
-	step_lbl.text = "%s    ───►    %s    ───►    %s      |      Команда: %s (Долг: %d шок.)" % [
-		p1, p2, p3, str(_team.get("name", "")), GameState.chocolate_debt
-	]
-	step_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	step_lbl.add_theme_font_size_override("font_size", 17)
-	step_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
-	step_bar.add_child(step_lbl)
+	# 2. Визуальный 3-шаговый прогресс-бар в рамке
+	var stepper_center := CenterContainer.new()
+	outer.add_child(stepper_center)
 
-	# Основная сетка: слева активная сессия уик-энда, справа апгрейды болида
-	var split := HBoxContainer.new()
-	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	split.add_theme_constant_override("separation", 24)
-	outer.add_child(split)
+	var stepper_panel := PanelContainer.new()
+	stepper_panel.custom_minimum_size = Vector2(780, 0)
+	var stepper_sb := StyleBoxFlat.new()
+	stepper_sb.bg_color = Color(0.09, 0.12, 0.20, 0.84)
+	stepper_sb.border_color = GenshinTheme.GOLD
+	stepper_sb.set_border_width_all(2)
+	stepper_sb.set_corner_radius_all(16)
+	stepper_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.35)
+	stepper_sb.shadow_size = 10
+	stepper_sb.content_margin_left = 18
+	stepper_sb.content_margin_right = 18
+	stepper_sb.content_margin_top = 10
+	stepper_sb.content_margin_bottom = 10
+	stepper_panel.add_theme_stylebox_override("panel", stepper_sb)
+	stepper_center.add_child(stepper_panel)
 
-	var left_panel := PanelContainer.new()
-	left_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 16))
-	split.add_child(left_panel)
+	_stepper_row = HBoxContainer.new()
+	_stepper_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stepper_row.add_theme_constant_override("separation", 10)
+	stepper_panel.add_child(_stepper_row)
+
+	# 3. Центральная фокусная карточка текущего шага
+	var center_wrap := CenterContainer.new()
+	center_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer.add_child(center_wrap)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(780, 0)
+	var card_sb := StyleBoxFlat.new()
+	card_sb.bg_color = Color(0.09, 0.12, 0.20, 0.88)
+	card_sb.border_color = GenshinTheme.GOLD
+	card_sb.set_border_width_all(2)
+	card_sb.set_corner_radius_all(18)
+	card_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	card_sb.shadow_size = 16
+	card_sb.content_margin_left = 34
+	card_sb.content_margin_right = 34
+	card_sb.content_margin_top = 26
+	card_sb.content_margin_bottom = 28
+	card.add_theme_stylebox_override("panel", card_sb)
+	center_wrap.add_child(card)
 
 	_phase_box = VBoxContainer.new()
-	_phase_box.add_theme_constant_override("separation", 16)
-	left_panel.add_child(_phase_box)
-
-	var right_panel := PanelContainer.new()
-	right_panel.custom_minimum_size = Vector2(460, 0)
-	right_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 16))
-	split.add_child(right_panel)
-
-	var r_box := VBoxContainer.new()
-	r_box.add_theme_constant_override("separation", 14)
-	right_panel.add_child(r_box)
-
-	var upg_hdr := Label.new()
-	upg_hdr.text = "✦  РАЗВИТИЕ БОЛИДА И ПИЛОТА  ✦"
-	upg_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	upg_hdr.add_theme_font_size_override("font_size", 19)
-	upg_hdr.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
-	r_box.add_child(upg_hdr)
-
-	_dev_pts_lbl = Label.new()
-	_dev_pts_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_dev_pts_lbl.add_theme_font_size_override("font_size", 18)
-	_dev_pts_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
-	r_box.add_child(_dev_pts_lbl)
-	r_box.add_child(GenshinTheme.make_divider())
-
-	for u_pair: Array in [
-		["speed", "Двигатель (Скорость)"],
-		["downforce", "Аэродинамика (Прижим)"],
-		["tire_wear", "Бережливость к шинам"],
-		["ers_capacity", "Ёмкость батареи ERS"],
-	]:
-		var ukey: String = u_pair[0]
-		var urow := HBoxContainer.new()
-		urow.add_theme_constant_override("separation", 10)
-		r_box.add_child(urow)
-
-		var ulbl := Label.new()
-		ulbl.text = u_pair[1]
-		ulbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ulbl.add_theme_font_size_override("font_size", 16)
-		ulbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
-		urow.add_child(ulbl)
-
-		var lvl_lbl := Label.new()
-		lvl_lbl.custom_minimum_size = Vector2(72, 0)
-		lvl_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		lvl_lbl.add_theme_font_size_override("font_size", 16)
-		lvl_lbl.add_theme_color_override("font_color", GenshinTheme.GOLD)
-		urow.add_child(lvl_lbl)
-
-		var up_btn := Button.new()
-		up_btn.text = "+1"
-		up_btn.custom_minimum_size = Vector2(56, 38)
-		GenshinTheme.style_button(up_btn, true, 16)
-		up_btn.pressed.connect(func() -> void: _buy_upgrade(ukey))
-		urow.add_child(up_btn)
-
-		_upgrade_rows[ukey] = {"lbl": lvl_lbl, "btn": up_btn}
+	_phase_box.add_theme_constant_override("separation", 18)
+	card.add_child(_phase_box)
 
 
-func _add_nav_btn(parent: Control, text: String, cb: Callable) -> void:
+func _add_top_btn(parent: Control, text: String, cb: Callable, min_w: int = 104) -> Button:
 	var btn := Button.new()
 	btn.text = text
-	btn.custom_minimum_size = Vector2(124, 42)
-	GenshinTheme.style_button(btn, false, 15)
+	btn.custom_minimum_size = Vector2(min_w, 40)
+	_style_top_button(btn, false)
 	btn.pressed.connect(cb)
 	parent.add_child(btn)
+	return btn
 
 
-func _refresh_phase_panel() -> void:
+func _style_top_button(btn: Button, highlight: bool) -> void:
+	btn.add_theme_font_size_override("font_size", 15)
+	if highlight:
+		GenshinTheme.style_button(btn, true, 15)
+		return
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.11, 0.14, 0.23, 0.72)
+	normal.border_color = GenshinTheme.GOLD_DIM
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(10)
+	normal.content_margin_left = 14
+	normal.content_margin_right = 14
+	normal.content_margin_top = 6
+	normal.content_margin_bottom = 6
+
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.18, 0.23, 0.37, 0.88)
+	hover.border_color = GenshinTheme.GOLD
+
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", hover)
+	btn.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	btn.add_theme_color_override("font_hover_color", GenshinTheme.GOLD_BRIGHT)
+
+
+func _make_pill_label(text: String, text_col: Color, bg_col: Color, border_col: Color) -> PanelContainer:
+	var pc := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg_col
+	sb.border_color = border_col
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(12)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	pc.add_theme_stylebox_override("panel", sb)
+
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.add_theme_font_size_override("font_size", 14)
+	lbl.add_theme_color_override("font_color", text_col)
+	pc.add_child(lbl)
+	return pc
+
+
+func _get_weather_badge_info() -> Dictionary:
+	if _weather_mode == "planned_rain":
+		return {"short": "🌧 Дождь по прогнозу", "detail": "Во второй половине гонки пойдёт дождь — приготовь шины Inter.", "color": GenshinTheme.ACCENT_HYDRO}
+	if _weather_mode == "random_rain":
+		return {"short": "🌦 Переменная облачность", "detail": "Синоптики не исключают внезапный ливень по ходу дистанции.", "color": GenshinTheme.ACCENT_HYDRO}
+	if _weather_mode == "fake_shamachurl":
+		return {"short": "⚡ Радар 90% (Шамачурлы)", "detail": "Радар кричит про грозу из-за шамачурлов — верить ли прогнозу?", "color": GenshinTheme.GOLD_BRIGHT}
+	return {"short": "☀ Сухо и ясно", "detail": "Трасса сухая, осадков на дистанцию не ожидается.", "color": Color("#A3E635")}
+
+
+func _refresh_all() -> void:
+	_refresh_top_upgrades_btn()
+	_refresh_stepper()
+	_refresh_phase_card()
+
+
+func _refresh_top_upgrades_btn() -> void:
+	if _upgrades_nav_btn == null:
+		return
+	var pts: int = GameState.development_points
+	if pts > 0:
+		_upgrades_nav_btn.text = "Улучшения (+%d)" % pts
+		_style_top_button(_upgrades_nav_btn, true)
+	else:
+		_upgrades_nav_btn.text = "Улучшения"
+		_style_top_button(_upgrades_nav_btn, false)
+
+
+func _refresh_stepper() -> void:
+	for ch: Node in _stepper_row.get_children():
+		ch.queue_free()
+
+	var step1_done: bool = SeasonManager.practice_done
+	var step2_done: bool = SeasonManager.q1_done and SeasonManager.q2_done
+	var step1_active: bool = not step1_done
+	var step2_active: bool = step1_done and not step2_done
+	var step3_active: bool = step1_done and step2_done
+
+	var s1_txt: String = "✓ Практика" if step1_done else "1  Практика"
+	var s2_txt: String = "2  Квала"
+	if step2_done:
+		s2_txt = "✓ Старт P%d" % SeasonManager.player_grid_pos
+	elif SeasonManager.q1_done and not SeasonManager.q2_done:
+		s2_txt = "2  Квала Q2"
+	elif step2_active:
+		s2_txt = "2  Квала Q1"
+	var s3_txt: String = "3  Старт гонки"
+
+	_stepper_row.add_child(_make_step_pill(s1_txt, step1_active, step1_done))
+	_stepper_row.add_child(_make_step_connector(step1_done))
+	_stepper_row.add_child(_make_step_pill(s2_txt, step2_active, step2_done))
+	_stepper_row.add_child(_make_step_connector(step2_done))
+	_stepper_row.add_child(_make_step_pill(s3_txt, step3_active, false))
+
+
+func _make_step_pill(text: String, active: bool, done: bool) -> PanelContainer:
+	var pc := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.set_corner_radius_all(14)
+	sb.content_margin_left = 20
+	sb.content_margin_right = 20
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	if active:
+		sb.bg_color = Color(0.20, 0.24, 0.36, 0.92)
+		sb.border_color = GenshinTheme.GOLD_BRIGHT
+		sb.set_border_width_all(2)
+	elif done:
+		sb.bg_color = Color(0.11, 0.20, 0.19, 0.85)
+		sb.border_color = Color("#4ADE80")
+		sb.set_border_width_all(1)
+	else:
+		sb.bg_color = Color(0.09, 0.11, 0.18, 0.68)
+		sb.border_color = Color(1.0, 1.0, 1.0, 0.14)
+		sb.set_border_width_all(1)
+	pc.add_theme_stylebox_override("panel", sb)
+
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.add_theme_font_size_override("font_size", 16)
+	if active:
+		lbl.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	elif done:
+		lbl.add_theme_color_override("font_color", Color("#86EFAC"))
+	else:
+		lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+	pc.add_child(lbl)
+	return pc
+
+
+func _make_step_connector(lit: bool) -> CenterContainer:
+	var cc := CenterContainer.new()
+	cc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var line := ColorRect.new()
+	line.custom_minimum_size = Vector2(56, 2)
+	line.color = GenshinTheme.GOLD if lit else Color(1.0, 1.0, 1.0, 0.18)
+	cc.add_child(line)
+	return cc
+
+
+func _refresh_phase_card() -> void:
 	for ch: Node in _phase_box.get_children():
 		ch.queue_free()
 
+	_add_team_meta_bar()
+
 	if not SeasonManager.practice_done:
-		_build_practice_ui()
+		_build_practice_card()
 	elif not SeasonManager.q1_done:
-		_build_q1_ui()
+		_build_q1_card()
 	elif not SeasonManager.q2_done:
-		_build_q2_ui()
+		_build_q2_card()
 	else:
-		_build_strategy_ui()
+		_build_strategy_card()
 
 
-func _build_practice_ui() -> void:
-	_add_phase_header("1. СВОБОДНАЯ ПРАКТИКА (В СТИЛЕ FIFA)", "Заработай очки развития для прокачки болида перед квалификацией.")
-	var targets := SeasonManager.get_practice_targets()
-	var desc := Label.new()
-	desc.text = "Испытание круга:\n• Золото (<= %.1fс): +3 очка развития\n• Серебро (<= %.1fс): +2 очка развития\n• Бронза (> %.1fс): +1 очко развития\n\nЕсли не хочется тратить время — можно симулировать за гарантированное Серебро (+2)." % [
-		float(targets["gold"]), float(targets["silver"]), float(targets["silver"])
-	]
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 19)
-	desc.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
-	_phase_box.add_child(desc)
+func _add_team_meta_bar() -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	_phase_box.add_child(row)
 
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_phase_box.add_child(spacer)
+	var colors: Dictionary = _team.get("colors", {})
+	var dot := ColorRect.new()
+	dot.custom_minimum_size = Vector2(12, 12)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dot.color = Color(str(colors.get("primary", "#DEC07D")))
+	row.add_child(dot)
+
+	var team_lbl := Label.new()
+	team_lbl.text = "%s  •  %s" % [str(_team.get("name", "Команда")), GameState.player_name]
+	team_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	team_lbl.add_theme_font_size_override("font_size", 15)
+	team_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+	row.add_child(team_lbl)
+
+	if GameState.chocolate_debt > 0:
+		var choc := _make_pill_label(
+			"🍫 Долг: %d" % GameState.chocolate_debt,
+			GenshinTheme.GOLD_BRIGHT,
+			Color(0.24, 0.18, 0.11, 0.85),
+			GenshinTheme.GOLD_DIM
+		)
+		row.add_child(choc)
+
+
+func _add_card_title(title_txt: String, sub_txt: String, right_badge: PanelContainer = null) -> void:
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 12)
+	_phase_box.add_child(hdr)
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 4)
+	hdr.add_child(col)
+
+	var t := Label.new()
+	t.text = title_txt
+	t.add_theme_font_size_override("font_size", 28)
+	t.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	col.add_child(t)
+
+	var s := Label.new()
+	s.text = sub_txt
+	s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	s.add_theme_font_size_override("font_size", 16)
+	s.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+	col.add_child(s)
+
+	if right_badge != null:
+		hdr.add_child(right_badge)
+
+	_phase_box.add_child(GenshinTheme.make_divider())
+
+
+func _build_practice_card() -> void:
+	_add_card_title("Свободная практика", "Бесконечное число кругов и бесплатный перезапуск. В зачёт идёт твой лучший круг!")
+
+	var targets: Dictionary = SeasonManager.get_practice_targets()
+	var medals := HBoxContainer.new()
+	medals.add_theme_constant_override("separation", 14)
+	_phase_box.add_child(medals)
+
+	medals.add_child(_make_medal_tile("ЗОЛОТО", "<= %.1fс" % float(targets["gold"]), "+3 очка", Color("#F3D999")))
+	medals.add_child(_make_medal_tile("СЕРЕБРО", "<= %.1fс" % float(targets["silver"]), "+2 очка", Color("#CBD5E1")))
+	medals.add_child(_make_medal_tile("БРОНЗА", "Финиш круга", "+1 очко", Color("#D99B66")))
 
 	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 16)
+	btn_row.add_theme_constant_override("separation", 14)
 	_phase_box.add_child(btn_row)
 
 	var drive_btn := Button.new()
-	drive_btn.text = "Выехать на трассу (1 быстрый круг)"
-	drive_btn.custom_minimum_size = Vector2(360, 56)
+	drive_btn.text = "Выехать на практику (∞ кругов)"
+	drive_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	drive_btn.custom_minimum_size = Vector2(0, 54)
 	GenshinTheme.style_button(drive_btn, true, 19)
 	drive_btn.pressed.connect(func() -> void:
-		var cfg := SeasonManager.build_race_config(str(_round_info["track_id"]), "practice", 1)
+		var cfg: RaceConfig = SeasonManager.build_race_config(str(_round_info["track_id"]), "practice", 0)
 		SceneRouter.start_race(cfg)
 	)
 	btn_row.add_child(drive_btn)
 
 	var sim_btn := Button.new()
-	sim_btn.text = "Симулировать практику (+2 очка)"
-	sim_btn.custom_minimum_size = Vector2(320, 56)
-	GenshinTheme.style_button(sim_btn, false, 18)
+	sim_btn.text = "Пропустить (+2 очка)"
+	sim_btn.custom_minimum_size = Vector2(240, 54)
+	GenshinTheme.style_button(sim_btn, false, 17)
 	sim_btn.pressed.connect(func() -> void:
 		SeasonManager.simulate_practice()
-		_refresh_phase_panel()
-		_refresh_upgrades()
+		_refresh_all()
 	)
 	btn_row.add_child(sim_btn)
 
 
-func _build_q1_ui() -> void:
-	_add_phase_header("2. КВАЛИФИКАЦИЯ • СЕССИЯ Q1", "10 болидов борются за выход в Топ-6. Покажи 1 быстрый круг с хода!")
-	var desc := Label.new()
-	desc.text = "• Топ-6 проходят в финальную битву за поул-позицию (Q2).\n• Места 7–10 фиксируются на стартовой решётке гонки."
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 19)
-	desc.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
-	_phase_box.add_child(desc)
+func _make_medal_tile(tier: String, goal: String, reward: String, accent: Color) -> PanelContainer:
+	var pc := PanelContainer.new()
+	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.13, 0.16, 0.26, 0.80)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.65)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(12)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	sb.content_margin_top = 14
+	sb.content_margin_bottom = 14
+	pc.add_theme_stylebox_override("panel", sb)
 
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_phase_box.add_child(spacer)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 4)
+	pc.add_child(vb)
+
+	var t := Label.new()
+	t.text = tier
+	t.add_theme_font_size_override("font_size", 14)
+	t.add_theme_color_override("font_color", accent)
+	vb.add_child(t)
+
+	var g := Label.new()
+	g.text = goal
+	g.add_theme_font_size_override("font_size", 20)
+	g.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	vb.add_child(g)
+
+	var r := Label.new()
+	r.text = reward
+	r.add_theme_font_size_override("font_size", 15)
+	r.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+	vb.add_child(r)
+	return pc
+
+
+func _build_q1_card() -> void:
+	_add_card_title("Квалификация • Q1", "10 болидов сражаются за выход в финал Q2.")
+
+	var info_row := HBoxContainer.new()
+	info_row.add_theme_constant_override("separation", 14)
+	_phase_box.add_child(info_row)
+	info_row.add_child(_make_info_tile("ФОРМАТ", "1 быстрый круг с хода"))
+	info_row.add_child(_make_info_tile("ЦЕЛЬ", "Войти в Топ-6"))
+
+	if GameState.development_points > 0:
+		var hint := Label.new()
+		hint.text = "✦ У тебя есть %d нераспределённых очков — загляни в «Улучшения» наверху перед выездом." % GameState.development_points
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hint.add_theme_font_size_override("font_size", 15)
+		hint.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+		_phase_box.add_child(hint)
 
 	var go_btn := Button.new()
-	go_btn.text = "ВЫЕХАТЬ НА Q1 (1 БЫСТРЫЙ КРУГ)"
-	go_btn.custom_minimum_size = Vector2(0, 58)
+	go_btn.text = "Выехать на Q1"
+	go_btn.custom_minimum_size = Vector2(0, 56)
 	GenshinTheme.style_button(go_btn, true, 20)
 	go_btn.pressed.connect(func() -> void:
-		var cfg := SeasonManager.build_race_config(str(_round_info["track_id"]), "q1", 1)
+		var cfg: RaceConfig = SeasonManager.build_race_config(str(_round_info["track_id"]), "q1", 1)
 		SceneRouter.start_race(cfg)
 	)
 	_phase_box.add_child(go_btn)
 
 
-func _build_q2_ui() -> void:
-	_add_phase_header("2. КВАЛИФИКАЦИЯ • ФИНАЛ Q2 (ТОП-6)", "Ты прошла Q1 на позиции P%d! Разыграй поул-позицию в Q2." % SeasonManager.player_grid_pos)
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_phase_box.add_child(spacer)
+func _build_q2_card() -> void:
+	var pos_pill := _make_pill_label(
+		"Сейчас P%d" % SeasonManager.player_grid_pos,
+		GenshinTheme.GOLD_BRIGHT,
+		Color(0.20, 0.24, 0.36, 0.90),
+		GenshinTheme.GOLD
+	)
+	_add_card_title("Финал квалификации • Q2", "Ты прошла в Топ-6! Разыграй поул-позицию перед гонкой.", pos_pill)
+
+	var info_row := HBoxContainer.new()
+	info_row.add_theme_constant_override("separation", 14)
+	_phase_box.add_child(info_row)
+	info_row.add_child(_make_info_tile("УЧАСТНИКИ", "6 быстрейших болидов"))
+	info_row.add_child(_make_info_tile("СТАВКА", "Стартовая решётка P1–P6"))
 
 	var go_btn := Button.new()
-	go_btn.text = "ВЫЕХАТЬ НА Q2 ЗА ПОУЛ"
-	go_btn.custom_minimum_size = Vector2(0, 58)
+	go_btn.text = "Выехать на Q2 за поул"
+	go_btn.custom_minimum_size = Vector2(0, 56)
 	GenshinTheme.style_button(go_btn, true, 20)
 	go_btn.pressed.connect(func() -> void:
-		var cfg := SeasonManager.build_race_config(str(_round_info["track_id"]), "q2", 1)
+		var cfg: RaceConfig = SeasonManager.build_race_config(str(_round_info["track_id"]), "q2", 1)
 		SceneRouter.start_race(cfg)
 	)
 	_phase_box.add_child(go_btn)
 
 
-func _build_strategy_ui() -> void:
-	_add_phase_header("3. ПИТ-УОЛЛ • ВЫБОР СТРАТЕГИИ ГОНКИ", "Стартовая позиция Юрио: P%d. Выбери шины на старт и плановый пит-стоп." % SeasonManager.player_grid_pos)
+func _make_info_tile(caption: String, value: String) -> PanelContainer:
+	var pc := PanelContainer.new()
+	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.13, 0.16, 0.26, 0.78)
+	sb.border_color = GenshinTheme.GOLD_DIM
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(12)
+	sb.content_margin_left = 18
+	sb.content_margin_right = 18
+	sb.content_margin_top = 14
+	sb.content_margin_bottom = 14
+	pc.add_theme_stylebox_override("panel", sb)
 
-	var w_mode := str(_round_info.get("weather_mode", "dry"))
-	var w_txt := "Прогноз: Сухо и ясно."
-	if w_mode == "planned_rain":
-		w_txt = "Прогноз: Во второй половине гонки ожидается сильный дождь (готовь Inter!)."
-	elif w_mode == "fake_shamachurl":
-		w_txt = "Прогноз: Радар кричит про 90% грозу из-за шамачурлов!"
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 4)
+	pc.add_child(vb)
 
+	var c := Label.new()
+	c.text = caption
+	c.add_theme_font_size_override("font_size", 13)
+	c.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+	vb.add_child(c)
+
+	var v := Label.new()
+	v.text = value
+	v.add_theme_font_size_override("font_size", 19)
+	v.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	vb.add_child(v)
+	return pc
+
+
+func _build_strategy_card() -> void:
+	var grid_pill := _make_pill_label(
+		"Старт: P%d" % SeasonManager.player_grid_pos,
+		GenshinTheme.GOLD_BRIGHT,
+		Color(0.22, 0.25, 0.38, 0.94),
+		GenshinTheme.GOLD
+	)
+	_add_card_title("Выбор стратегии", "Подбери стартовый комплект и шины на пит-стоп.", grid_pill)
+
+	var w_info: Dictionary = _get_weather_badge_info()
 	var w_lbl := Label.new()
-	w_lbl.text = w_txt
-	w_lbl.add_theme_font_size_override("font_size", 18)
-	w_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
+	w_lbl.text = str(w_info["detail"])
+	w_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	w_lbl.add_theme_font_size_override("font_size", 16)
+	w_lbl.add_theme_color_override("font_color", w_info["color"] as Color)
 	_phase_box.add_child(w_lbl)
 
-	# Выбор стартовых шин
-	var s_row := HBoxContainer.new()
-	s_row.add_theme_constant_override("separation", 12)
-	_phase_box.add_child(s_row)
-	var s_lbl := Label.new()
-	s_lbl.text = "Старт на шинах:"
-	s_lbl.custom_minimum_size = Vector2(210, 0)
-	s_lbl.add_theme_font_size_override("font_size", 18)
-	s_row.add_child(s_lbl)
-	for c: String in ["soft", "medium", "hard"]:
-		var cb := Button.new()
-		cb.text = c.to_upper()
-		cb.custom_minimum_size = Vector2(120, 42)
-		GenshinTheme.style_button(cb, c == _start_compound, 16)
-		cb.pressed.connect(func() -> void:
-			_start_compound = c
-			_refresh_phase_panel()
-		)
-		s_row.add_child(cb)
+	_phase_box.add_child(_make_tire_selector_row("Старт:", ["soft", "medium", "hard"], _start_compound, func(c: String) -> void:
+		_start_compound = c
+		_refresh_phase_card()
+	))
 
-	# Выбор шин на пит-стоп
-	var p_row := HBoxContainer.new()
-	p_row.add_theme_constant_override("separation", 12)
-	_phase_box.add_child(p_row)
-	var p_lbl := Label.new()
-	p_lbl.text = "План пит-стопа:"
-	p_lbl.custom_minimum_size = Vector2(210, 0)
-	p_lbl.add_theme_font_size_override("font_size", 18)
-	p_row.add_child(p_lbl)
-	for c: String in ["soft", "medium", "hard", "inter"]:
-		var pb := Button.new()
-		pb.text = c.to_upper()
-		pb.custom_minimum_size = Vector2(105, 42)
-		GenshinTheme.style_button(pb, c == _pit_compound, 16)
-		pb.pressed.connect(func() -> void:
-			_pit_compound = c
-			_refresh_phase_panel()
-		)
-		p_row.add_child(pb)
+	var race_laps := SeasonManager.get_track_default_laps(str(_round_info["track_id"]))
+	var planned_pit := maxi(2, race_laps / 2)
 
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_phase_box.add_child(spacer)
+	_phase_box.add_child(_make_tire_selector_row("Пит-стоп (%d кр.):" % planned_pit, ["soft", "medium", "hard", "inter"], _pit_compound, func(c: String) -> void:
+		_pit_compound = c
+		_refresh_phase_card()
+	))
 
 	var race_btn := Button.new()
-	race_btn.text = "НА СТАРТОВУЮ РЕШЁТКУ (ГОНКА 5 КРУГОВ)"
-	race_btn.custom_minimum_size = Vector2(0, 62)
-	GenshinTheme.style_button(race_btn, true, 22)
+	race_btn.text = "На старт гонки (%d кругов)" % race_laps
+	race_btn.custom_minimum_size = Vector2(0, 58)
+	GenshinTheme.style_button(race_btn, true, 21)
 	race_btn.pressed.connect(func() -> void:
-		var cfg := SeasonManager.build_race_config(str(_round_info["track_id"]), "race", 5)
+		var cfg: RaceConfig = SeasonManager.build_race_config(str(_round_info["track_id"]), "race", race_laps)
 		cfg.player_strategy = {
 			"start_compound": _start_compound,
-			"planned_pit_lap": 3,
+			"planned_pit_lap": planned_pit,
 			"next_compound": _pit_compound,
 		}
 		SeasonManager.weekend_phase = "race"
@@ -336,39 +602,172 @@ func _build_strategy_ui() -> void:
 	_phase_box.add_child(race_btn)
 
 
-func _add_phase_header(title_txt: String, sub_txt: String) -> void:
-	var t := Label.new()
-	t.text = "✦  %s" % title_txt
-	t.add_theme_font_size_override("font_size", 24)
-	t.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
-	_phase_box.add_child(t)
+func _make_tire_selector_row(label_txt: String, compounds: Array, selected: String, on_pick: Callable) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
 
-	var s := Label.new()
-	s.text = sub_txt
-	s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	s.add_theme_font_size_override("font_size", 17)
-	s.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
-	_phase_box.add_child(s)
-	_phase_box.add_child(GenshinTheme.make_divider())
+	var lbl := Label.new()
+	lbl.text = label_txt
+	lbl.custom_minimum_size = Vector2(168, 0)
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 16)
+	lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	row.add_child(lbl)
+
+	for comp: String in compounds:
+		var meta: Dictionary = TIRE_META[comp]
+		var col: Color = meta["color"] as Color
+		var is_sel: bool = (comp == selected)
+
+		var btn := Button.new()
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(0, 52)
+		btn.text = "● %s\n%s" % [str(meta["label"]), str(meta["hint"])]
+
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(col.r, col.g, col.b, 0.22 if is_sel else 0.08)
+		sb.border_color = col if is_sel else Color(1.0, 1.0, 1.0, 0.16)
+		sb.set_border_width_all(2 if is_sel else 1)
+		sb.set_corner_radius_all(12)
+		sb.content_margin_left = 10
+		sb.content_margin_right = 10
+		sb.content_margin_top = 6
+		sb.content_margin_bottom = 6
+
+		var hover := sb.duplicate() as StyleBoxFlat
+		hover.bg_color = Color(col.r, col.g, col.b, 0.28)
+		hover.border_color = col
+
+		btn.add_theme_font_size_override("font_size", 14)
+		btn.add_theme_stylebox_override("normal", sb)
+		btn.add_theme_stylebox_override("hover", hover)
+		btn.add_theme_stylebox_override("pressed", hover)
+		btn.add_theme_color_override("font_color", col if is_sel else GenshinTheme.TEXT_LIGHT)
+		btn.add_theme_color_override("font_hover_color", col)
+		btn.pressed.connect(func() -> void: on_pick.call(comp))
+		row.add_child(btn)
+
+	return row
 
 
-func _refresh_upgrades() -> void:
-	_dev_pts_lbl.text = "Доступно очков развития: %d" % GameState.development_points
-	for ukey: String in _upgrade_rows.keys():
-		var row: Dictionary = _upgrade_rows[ukey]
-		var lvl := int(GameState.car_upgrades.get(ukey, 0))
-		(row["lbl"] as Label).text = "Ур. %d / 5" % lvl
+func _open_upgrades() -> void:
+	if _upgrades_overlay != null:
+		return
+	_upgrades_overlay = Control.new()
+	_upgrades_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_upgrades_overlay)
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.04, 0.08, 0.78)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_upgrades_overlay.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_upgrades_overlay.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(650, 440)
+	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 18))
+	center.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 16)
+	panel.add_child(vbox)
+
+	var hdr := Label.new()
+	hdr.text = "✦  УЛУЧШЕНИЯ БОЛИДА  ✦"
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.add_theme_font_size_override("font_size", 24)
+	hdr.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	vbox.add_child(hdr)
+
+	_upg_pts_lbl = Label.new()
+	_upg_pts_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_upg_pts_lbl.add_theme_font_size_override("font_size", 17)
+	_upg_pts_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
+	vbox.add_child(_upg_pts_lbl)
+	vbox.add_child(GenshinTheme.make_divider())
+
+	_upg_rows.clear()
+	for u_pair: Array in UPGRADE_ITEMS:
+		var ukey: String = str(u_pair[0])
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 14)
+		vbox.add_child(row)
+
+		var ulbl := Label.new()
+		ulbl.text = str(u_pair[1])
+		ulbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ulbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		ulbl.add_theme_font_size_override("font_size", 17)
+		ulbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+		row.add_child(ulbl)
+
+		var seg_box := HBoxContainer.new()
+		seg_box.add_theme_constant_override("separation", 5)
+		seg_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(seg_box)
+
+		var segs: Array[ColorRect] = []
+		for _i: int in range(5):
+			var seg := ColorRect.new()
+			seg.custom_minimum_size = Vector2(28, 12)
+			seg_box.add_child(seg)
+			segs.append(seg)
+
+		var up_btn := Button.new()
+		up_btn.text = "+1"
+		up_btn.custom_minimum_size = Vector2(60, 40)
+		GenshinTheme.style_button(up_btn, true, 16)
+		up_btn.pressed.connect(func() -> void: _buy_upgrade(ukey))
+		row.add_child(up_btn)
+
+		_upg_rows[ukey] = {"segs": segs, "btn": up_btn}
+
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(spacer)
+
+	var close_btn := Button.new()
+	close_btn.text = "Готово"
+	close_btn.custom_minimum_size = Vector2(0, 48)
+	GenshinTheme.style_button(close_btn, true, 18)
+	close_btn.pressed.connect(func() -> void:
+		_upgrades_overlay.queue_free()
+		_upgrades_overlay = null
+		_upg_rows.clear()
+		_upg_pts_lbl = null
+	)
+	vbox.add_child(close_btn)
+
+	_refresh_upgrades_modal()
+
+
+func _refresh_upgrades_modal() -> void:
+	if _upg_pts_lbl != null:
+		_upg_pts_lbl.text = "Доступно очков развития: %d" % GameState.development_points
+	for ukey: String in _upg_rows.keys():
+		var row: Dictionary = _upg_rows[ukey]
+		var lvl: int = int(GameState.car_upgrades.get(ukey, 0))
+		var segs: Array = row["segs"]
+		for i: int in range(segs.size()):
+			var seg: ColorRect = segs[i] as ColorRect
+			seg.color = GenshinTheme.GOLD_BRIGHT if i < lvl else Color(1.0, 1.0, 1.0, 0.14)
 		(row["btn"] as Button).disabled = (GameState.development_points <= 0 or lvl >= 5)
 
 
 func _buy_upgrade(ukey: String) -> void:
-	var lvl := int(GameState.car_upgrades.get(ukey, 0))
+	var lvl: int = int(GameState.car_upgrades.get(ukey, 0))
 	if GameState.development_points <= 0 or lvl >= 5:
 		return
 	GameState.development_points -= 1
 	GameState.car_upgrades[ukey] = lvl + 1
 	SaveManager.save_profile()
-	_refresh_upgrades()
+	_refresh_upgrades_modal()
+	_refresh_top_upgrades_btn()
+	if SeasonManager.practice_done and not SeasonManager.q1_done:
+		_refresh_phase_card()
 
 
 func _open_standings() -> void:
@@ -389,7 +788,7 @@ func _open_standings() -> void:
 
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(720, 560)
-	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 16))
+	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 18))
 	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
@@ -397,11 +796,12 @@ func _open_standings() -> void:
 	panel.add_child(vbox)
 
 	var hdr := Label.new()
-	hdr.text = "✦  КУБОК КОНСТРУКТОРОВ (9 КОМАНД)  ✦"
+	hdr.text = "✦  КУБОК КОНСТРУКТОРОВ  ✦"
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hdr.add_theme_font_size_override("font_size", 24)
 	hdr.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
 	vbox.add_child(hdr)
+	vbox.add_child(GenshinTheme.make_divider())
 
 	var teams := GameState.get_all_teams().duplicate()
 	teams.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -411,13 +811,39 @@ func _open_standings() -> void:
 	)
 	for i: int in range(teams.size()):
 		var td: Dictionary = teams[i]
-		var tid := str(td["id"])
-		var pts := int(SeasonManager.constructor_points.get(tid, 0))
-		var lbl := Label.new()
-		lbl.text = "%d. %-26s (%s) — %d оч." % [i + 1, str(td["name"]), str(td["nation"]), pts]
-		lbl.add_theme_font_size_override("font_size", 18)
-		lbl.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if tid == GameState.selected_team_id else GenshinTheme.TEXT_LIGHT)
-		vbox.add_child(lbl)
+		var tid: String = str(td["id"])
+		var pts: int = int(SeasonManager.constructor_points.get(tid, 0))
+		var tcols: Dictionary = td.get("colors", {})
+		var is_player: bool = (tid == GameState.selected_team_id)
+
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		vbox.add_child(row)
+
+		var pos_lbl := Label.new()
+		pos_lbl.text = "%d." % (i + 1)
+		pos_lbl.custom_minimum_size = Vector2(30, 0)
+		pos_lbl.add_theme_font_size_override("font_size", 17)
+		pos_lbl.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_player else GenshinTheme.TEXT_MUTED)
+		row.add_child(pos_lbl)
+
+		var bar := ColorRect.new()
+		bar.custom_minimum_size = Vector2(6, 20)
+		bar.color = Color(str(tcols.get("primary", "#DEC07D")))
+		row.add_child(bar)
+
+		var name_lbl := Label.new()
+		name_lbl.text = "%s (%s)" % [str(td["name"]), str(td["nation"])]
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_lbl.add_theme_font_size_override("font_size", 17)
+		name_lbl.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_player else GenshinTheme.TEXT_LIGHT)
+		row.add_child(name_lbl)
+
+		var pts_lbl := Label.new()
+		pts_lbl.text = "%d оч." % pts
+		pts_lbl.add_theme_font_size_override("font_size", 17)
+		pts_lbl.add_theme_color_override("font_color", GenshinTheme.GOLD if is_player else GenshinTheme.TEXT_LIGHT)
+		row.add_child(pts_lbl)
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL

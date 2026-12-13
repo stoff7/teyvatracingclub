@@ -13,6 +13,7 @@ var _detail_desc: Label
 var _detail_roster: Label
 var _stat_bars: Dictionary = {}
 var _diff_buttons: Dictionary = {}
+var _quick_track_id: String = "mondstadt"
 
 
 func _ready() -> void:
@@ -154,6 +155,32 @@ func _build_ui() -> void:
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	r_vbox.add_child(spacer)
 
+	if not GameState.in_career_mode:
+		var track_row := HBoxContainer.new()
+		track_row.add_theme_constant_override("separation", 12)
+		r_vbox.add_child(track_row)
+
+		var track_lbl := Label.new()
+		track_lbl.text = "Трасса быстрого заезда:"
+		track_lbl.add_theme_font_size_override("font_size", 17)
+		track_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+		track_row.add_child(track_lbl)
+
+		var track_opt := OptionButton.new()
+		track_opt.custom_minimum_size = Vector2(380, 42)
+		track_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		track_opt.add_theme_font_size_override("font_size", 16)
+		for i: int in range(SeasonManager.calendar.size()):
+			var c_entry: Dictionary = SeasonManager.calendar[i]
+			var tid: String = str(c_entry.get("track_id", "mondstadt"))
+			var title: String = "%d. %s (%s)" % [i + 1, str(c_entry.get("title", tid)), str(c_entry.get("prototype", ""))]
+			track_opt.add_item(title, i)
+			track_opt.set_item_metadata(i, tid)
+		track_opt.item_selected.connect(func(idx: int) -> void:
+			_quick_track_id = str(track_opt.get_item_metadata(idx))
+		)
+		track_row.add_child(track_opt)
+
 	var diff_row := HBoxContainer.new()
 	diff_row.add_theme_constant_override("separation", 12)
 	r_vbox.add_child(diff_row)
@@ -245,5 +272,6 @@ func _on_confirm_team() -> void:
 		SceneRouter.go_to_vn("round_01_pre", 0)
 	else:
 		SaveManager.save_profile()
-		var cfg := SeasonManager.build_race_config("mondstadt", "race", 5)
+		var laps := SeasonManager.get_track_default_laps(_quick_track_id)
+		var cfg := SeasonManager.build_race_config(_quick_track_id, "race", laps)
 		SceneRouter.start_race(cfg)

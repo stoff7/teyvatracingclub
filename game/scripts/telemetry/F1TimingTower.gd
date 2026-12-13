@@ -205,7 +205,7 @@ func update_standings(
 		if bool(e.get("in_pit", false)):
 			gap_lbl.text = "PIT"
 			gap_lbl.add_theme_color_override("font_color", Color("#F97316"))
-		elif pen > 0 and is_player:
+		elif pen > 0:
 			gap_lbl.text = "+%ds PEN" % pen
 			gap_lbl.add_theme_color_override("font_color", Color("#EF4444"))
 		elif i == 0:

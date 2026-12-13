@@ -124,19 +124,23 @@ func get_physics_modifiers() -> Dictionary:
 
 	match get_state("front_wing_left"):
 		"warning":
-			downforce_mult -= 0.10
-			steer_bias += 0.06
+			downforce_mult -= 0.12
+			top_speed_mult -= 0.03
+			steer_bias += 0.07
 		"critical":
-			downforce_mult -= 0.25
-			steer_bias += 0.15
+			downforce_mult -= 0.28
+			top_speed_mult -= 0.08
+			steer_bias += 0.18
 
 	match get_state("front_wing_right"):
 		"warning":
-			downforce_mult -= 0.10
-			steer_bias -= 0.06
+			downforce_mult -= 0.12
+			top_speed_mult -= 0.03
+			steer_bias -= 0.07
 		"critical":
-			downforce_mult -= 0.25
-			steer_bias -= 0.15
+			downforce_mult -= 0.28
+			top_speed_mult -= 0.08
+			steer_bias -= 0.18
 
 	match get_state("rear_wing"):
 		"warning":
@@ -149,25 +153,28 @@ func get_physics_modifiers() -> Dictionary:
 
 	match get_state("power_unit"):
 		"warning":
-			top_speed_mult = 0.94
-			accel_mult = 0.92
+			top_speed_mult -= 0.06
+			accel_mult *= 0.92
 		"critical":
-			top_speed_mult = 0.86
-			accel_mult = 0.82
+			top_speed_mult -= 0.14
+			accel_mult *= 0.82
 
 	match get_state("suspension"):
 		"warning":
-			brake_mult = 0.90
-			downforce_mult -= 0.05
+			brake_mult = 0.88
+			downforce_mult -= 0.08
+			top_speed_mult -= 0.04
 		"critical":
-			brake_mult = 0.78
-			downforce_mult -= 0.12
+			brake_mult = 0.72
+			downforce_mult -= 0.18
+			top_speed_mult -= 0.12
+			accel_mult *= 0.85
 
 	return {
-		"downforce_mult": maxf(0.45, downforce_mult),
+		"downforce_mult": maxf(0.28, downforce_mult),
 		"steer_bias": steer_bias,
 		"rear_stability_mult": rear_stability_mult,
-		"top_speed_mult": top_speed_mult,
+		"top_speed_mult": maxf(0.58, top_speed_mult),
 		"accel_mult": accel_mult,
 		"brake_mult": brake_mult,
 		"drs_allowed": drs_allowed,

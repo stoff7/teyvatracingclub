@@ -171,4 +171,5 @@ func _load_and_route(slot_idx: int) -> void:
 			SceneRouter.go_to_weekend_hub()
 	else:
 		var info := SeasonManager.get_round_info(SeasonManager.current_round)
-		SceneRouter.start_race(SeasonManager.build_race_config(str(info.get("track_id", "mondstadt")), "race", 5))
+		var tid := str(info.get("track_id", "mondstadt"))
+		SceneRouter.start_race(SeasonManager.build_race_config(tid, "race", SeasonManager.get_track_default_laps(tid)))

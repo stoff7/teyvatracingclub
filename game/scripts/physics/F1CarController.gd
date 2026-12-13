@@ -48,6 +48,8 @@ var throttle_val: float = 0.0
 var brake_val: float = 0.0
 var tire_wear: Array[float] = [100.0, 100.0, 100.0, 100.0] # FL, FR, RL, RR
 var tire_compound: String = "medium"
+var track_lat_vel: float = 0.0
+var track_fwd_speed: float = 0.0
 
 var _steer_smoothed: float = 0.0
 var _controls_locked: bool = false
@@ -108,7 +110,7 @@ func configure_from_team(team: Dictionary, upgrades: Dictionary, assists: Dictio
 
 	base_top_speed = 76.0 + spd * 1.15
 	base_accel = 29.0 + spd * 0.85
-	base_grip = 11.0 + df * 0.45
+	base_grip = 13.2 + df * 0.52
 	base_ers_capacity = 90.0 + ers * 2.5
 	ers_charge = base_ers_capacity
 	tire_care_stat = float(stats.get("tire_care", 7)) + float(upgrades.get("tire_wear", 0)) * 0.5
@@ -172,15 +174,17 @@ func _physics_process(delta: float) -> void:
 	if not drs_available or brake_val > 0.15 or fwd_speed < 20.0:
 		drs_active = false
 
-	# Батарея ERS
+	# Батарея ERS (MGU-K: сильная зарядка на торможении и рекуперация при отпускании газа)
 	ers_active = Input.is_action_pressed("ers_boost") and ers_charge > 1.0 and throttle_val > 0.2
 	if ers_active:
 		ers_charge = maxf(0.0, ers_charge - 22.0 * delta)
 	elif brake_val > 0.1 and abs_speed > 8.0:
-		ers_charge = minf(base_ers_capacity, ers_charge + 14.0 * brake_val * delta)
+		ers_charge = minf(base_ers_capacity, ers_charge + 28.0 * brake_val * delta)
+	elif throttle_val < 0.08 and abs_speed > 12.0:
+		ers_charge = minf(base_ers_capacity, ers_charge + 10.5 * clampf(abs_speed / 55.0, 0.4, 1.2) * delta)
 
 	# Максимальная скорость и разгон
-	var top_speed := base_top_speed * float(dmg_mods["top_speed_mult"])
+	var top_speed := base_top_speed * float(dmg_mods["top_speed_mult"]) * tire_system.get_speed_multiplier()
 	if drs_active:
 		top_speed *= 1.11
 	if ers_active:
@@ -190,43 +194,49 @@ func _physics_process(delta: float) -> void:
 	if pit_limiter_active:
 		top_speed = minf(top_speed, 22.2) # 80 км/ч на пит-лейне
 
-	var accel_force := base_accel * float(dmg_mods["accel_mult"]) * clampf(tire_grip, 0.55, 1.1)
+	var accel_force := base_accel * float(dmg_mods["accel_mult"]) * clampf(tire_grip, 0.32, 1.1)
 	if ers_active:
 		accel_force *= 1.28
 	if slipstream_active:
 		accel_force *= 1.06
 
 	# Ускорение / торможение / задний ход
-	if throttle_val > 0.05:
+	if throttle_val > 0.05 and (not pit_limiter_active or fwd_speed < top_speed):
 		var tc_mult := 1.0 if assist_tc else (0.94 if absf(steer_raw) > 0.5 and fwd_speed < 25.0 else 1.04)
 		var speed_factor := clampf(1.0 - (fwd_speed / top_speed) * 0.45, 0.2, 1.0)
 		fwd_speed += throttle_val * accel_force * speed_factor * tc_mult * delta
+		if pit_limiter_active:
+			fwd_speed = minf(fwd_speed, top_speed)
 	if brake_val > 0.05:
 		if fwd_speed > 1.5:
 			var abs_mult := 1.0 if assist_abs else 0.92
-			var brake_grip := clampf(tire_grip, 0.55, 1.08)
+			var brake_grip := clampf(tire_grip, 0.35, 1.08)
 			fwd_speed = maxf(0.0, fwd_speed - brake_val * 54.0 * float(dmg_mods["brake_mult"]) * brake_grip * abs_mult * delta)
 		else:
 			# Задний ход
 			fwd_speed = maxf(-18.0, fwd_speed - brake_val * 16.0 * delta)
 
-	# Аэродинамическое сопротивление и накат
-	if throttle_val < 0.05 and brake_val < 0.05:
-		fwd_speed = move_toward(fwd_speed, 0.0, (4.5 + abs_speed * 0.08) * delta)
+	# Жёсткий пит-лимитер, аэродинамическое сопротивление и накат
+	if pit_limiter_active and fwd_speed > top_speed:
+		fwd_speed = move_toward(fwd_speed, top_speed, 75.0 * delta)
+	elif throttle_val < 0.05 and brake_val < 0.05:
+		fwd_speed = move_toward(fwd_speed, 0.0, (5.5 + abs_speed * 0.09) * delta)
 	elif fwd_speed > top_speed:
 		fwd_speed = move_toward(fwd_speed, top_speed, 22.0 * delta)
 
 	# Рулевое управление (острое в медленных поворотах, стабильное на высокой скорости)
 	var target_steer := steer_raw + float(dmg_mods["steer_bias"]) * clampf(abs_speed / 45.0, 0.0, 1.0)
-	_steer_smoothed = lerpf(_steer_smoothed, target_steer, clampf(delta * 9.5, 0.0, 1.0))
+	_steer_smoothed = lerpf(_steer_smoothed, target_steer, clampf(delta * 11.5, 0.0, 1.0))
 
+	var corner_authority := clampf(tire_grip * float(dmg_mods["downforce_mult"]), 0.34, 1.12)
 	var speed_turn_window := clampf(abs_speed / 6.0, 0.0, 1.0)
-	var high_speed_damp := lerpf(1.95, 0.88, clampf(abs_speed / 78.0, 0.0, 1.0))
+	var high_speed_damp := lerpf(2.35, 1.12, clampf(abs_speed / 82.0, 0.0, 1.0))
 	var turn_direction := 1.0 if fwd_speed >= -0.5 else -1.0
-	var yaw_rate := _steer_smoothed * high_speed_damp * speed_turn_window * turn_direction
+	var yaw_rate := _steer_smoothed * high_speed_damp * speed_turn_window * turn_direction * clampf(0.45 + corner_authority * 0.55, 0.55, 1.08)
+	var pre_vel_h := Vector3(velocity.x, 0.0, velocity.z)
 	rotate_y(yaw_rate * delta)
 
-	# Боковое сцепление (учитывает прижим, шины, влажность трассы и повреждения крыльев)
+	# Боковое сцепление, реальный андерстир и потеря скорости в дуге на убитых шинах/крыльях
 	var updated_fwd := -global_transform.basis.z
 	updated_fwd.y = 0.0
 	updated_fwd = updated_fwd.normalized()
@@ -234,14 +244,27 @@ func _physics_process(delta: float) -> void:
 	updated_right.y = 0.0
 	updated_right = updated_right.normalized()
 
+	var rotated_fwd := pre_vel_h.dot(updated_fwd)
+	var rotated_lat := pre_vel_h.dot(updated_right)
+	var grip_transfer := clampf(corner_authority * 0.85, 0.32, 0.90)
+	fwd_speed = lerpf(rotated_fwd, fwd_speed, grip_transfer)
+	lat_speed = lerpf(rotated_lat, lat_speed, grip_transfer)
+	var scrub := absf(yaw_rate) * abs_speed * lerpf(0.26, 0.07, clampf(corner_authority, 0.0, 1.0))
+	fwd_speed = move_toward(fwd_speed, 0.0, scrub * delta)
+
 	var grip := base_grip * tire_grip * float(dmg_mods["downforce_mult"]) * float(dmg_mods["rear_stability_mult"])
 	lat_speed = move_toward(lat_speed, 0.0, grip * delta)
-	# Мягко ограничиваем чрезмерный занос, сохраняя аркадность
-	lat_speed = clampf(lat_speed, -15.0, 15.0)
+	lat_speed = clampf(lat_speed, -22.0, 22.0)
 
 	var new_vel := updated_fwd * fwd_speed + updated_right * lat_speed
 	new_vel.y = -4.0 if not is_on_floor() else 0.0
 	velocity = new_vel
+
+	if track_builder != null:
+		var t_prog := track_builder.get_progress_at(global_position)
+		var t_xf := track_builder.get_transform_at_progress(t_prog)
+		track_lat_vel = t_xf.basis.x.dot(new_vel)
+		track_fwd_speed = (-t_xf.basis.z).dot(new_vel)
 
 	var pre_speed := velocity.length()
 	move_and_slide()

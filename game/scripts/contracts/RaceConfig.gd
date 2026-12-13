@@ -5,7 +5,7 @@ extends RefCounted
 var session_type: String = "race" # practice | q1 | q2 | race
 var round_index: int = 0
 var track_id: String = "mondstadt"
-var laps: int = 5
+var laps: int = 12
 var player_team_id: String = "barbatos_williams"
 var difficulty: String = "racer" # rookie | racer | tutututu
 var assists: Dictionary = {
@@ -22,7 +22,7 @@ var upgrades: Dictionary = {
 var starting_grid: Array = []
 var player_strategy: Dictionary = {
 	"start_compound": "medium",
-	"planned_pit_lap": 3,
+	"planned_pit_lap": 6,
 	"next_compound": "hard",
 }
 var weather_plan: Dictionary = {
@@ -55,7 +55,7 @@ static func from_dict(d: Dictionary) -> RaceConfig:
 	cfg.session_type = str(d.get("session_type", "race"))
 	cfg.round_index = int(d.get("round_index", 0))
 	cfg.track_id = str(d.get("track_id", "mondstadt"))
-	cfg.laps = int(d.get("laps", 5))
+	cfg.laps = int(d.get("laps", 12))
 	cfg.player_team_id = str(d.get("player_team_id", "barbatos_williams"))
 	cfg.difficulty = str(d.get("difficulty", "racer"))
 	var raw_assists: Variant = d.get("assists", {})
