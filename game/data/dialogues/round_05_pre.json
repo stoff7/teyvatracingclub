@@ -1,0 +1,29 @@
+{
+  "id": "round_05_pre",
+  "title": "Этап 5 — Дюны Дешрета (Сумеру: Пустыня)",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_tension"},
+      {"type": "bg", "bg_id": "track_sumeru_desert", "location": "Гран-при Сумеру: Пустыня • Ночь под прожекторами"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "portrait", "slot": "right", "char_id": "tighnari", "name": "Тигнари", "emotion": "tense"},
+      {"type": "say", "speaker": "Тигнари", "speaker_slot": "right", "text": "Проклятые шамачурлы… На радаре сплошное фиолетовое пятно прямо над стартовой прямой! Вероятность ливня — девяносто процентов!"},
+      {"type": "portrait", "slot": "right", "char_id": "cyno", "name": "Сайно", "emotion": "happy"},
+      {"type": "say", "speaker": "Сайно", "speaker_slot": "right", "text": "Тигнари, не нагнетай. Даже если начнётся ливень, у нас в команде сухие факты и мокрый асфальт — идеальный баланс воды и песка. Понял? Песок. Вода."},
+      {"type": "portrait", "slot": "right", "char_id": "tighnari", "name": "Тигнари", "emotion": "tense"},
+      {"type": "say", "speaker": "Тигнари", "speaker_slot": "right", "text": "Сейчас я тебе твой посох вместо переднего крыла прикручу, Сайно…"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Подождите, так нам реально стартовать на сликах или рисковать с Intermediate? Если переобуться рано — они сгорят за два круга по сухому песку!"},
+      {"type": "branch_by_team", "cases": {"deshret_papaya": "home_deshret"}, "default": "engineer_call"}
+    ],
+    "home_deshret": [
+      {"type": "portrait", "slot": "right", "char_id": "cyno", "name": "Сайно", "emotion": "happy"},
+      {"type": "say", "speaker": "Сайно", "speaker_slot": "right", "text": "Родные пески Дешрета, {player_name}! Кандакия уже проверила давление в шинах, а Тигнари кричит на тучи. Наш идеальный вечер!"},
+      {"type": "jump", "node": "engineer_call"}
+    ],
+    "engineer_call": [
+      {"type": "say", "speaker": "{engineer_name} (по радио)", "speaker_slot": "right", "text": "Решение за тобой, {player_name}. Помни: если пойдёт ливень — слики станут льдом. Если шамачурлы блефуют — дождевая резина расплавится!"},
+      {"type": "go_weekend_hub"}
+    ]
+  }
+}

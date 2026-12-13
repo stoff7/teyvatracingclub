@@ -1,0 +1,46 @@
+{
+  "id": "round_05_post",
+  "title": "Итоги Гран-при Сумеру: Пустыня",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_paddock"},
+      {"type": "bg", "bg_id": "steward_office", "location": "Судейская колегия • Разоблачение метеоролога"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "portrait", "slot": "right", "char_id": "furina", "name": "Фурина", "emotion": "tense"},
+      {"type": "say", "speaker": "Фурина", "speaker_slot": "right", "text": "ДЕВЯНОСТО ПРОЦЕНТОВ, ГОВОРИЛИ ОНИ! Я заставила Ризли заехать за зелёными Intermediate на втором круге, а с неба не упала ДАЖЕ КАПЛЯ! Мои бедные наушники!"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Серьёзно, в пустыне за всю гонку было суше, чем в учебниках Аль-Хайтама! Кто вообще рисовал этот прогноз?"},
+      {"type": "portrait", "slot": "center", "char_id": "neuvillette", "name": "Стюард Нёвиллет", "emotion": "neutral"},
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Виновник установлен и доставлен на допрос. Объяснитесь перед гоночной коллегией."},
+      {"type": "portrait", "slot": "right", "char_id": "shamachurl", "name": "Шамачурл-метеоролог", "emotion": "neutral"},
+      {"type": "say", "speaker": "Шамачурл-метеоролог", "speaker_slot": "right", "text": "Гья-а! Не кричать! Шамачурл просто тестировал новый гидро-посох для охлаждения трибун! Тучи — да, красиво крутились! Вода — э-э… забыл заправить бачок!"},
+      {"type": "portrait", "slot": "right", "char_id": "tighnari", "name": "Тигнари", "emotion": "tense"},
+      {"type": "say", "speaker": "Тигнари", "speaker_slot": "right", "text": "Он… забыл заправить бачок?! Я три часа орал в тим-радио из-за пустого посоха?!"},
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "За введение пелотона в заблуждение и ложный прогноз — отстранение от барометра на три сезона и пять секунд штрафа за неуважение к метеорологии."},
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "[МЕМ-СЛОТ #6] Кроме того, пустые гидро-посохи официально приравниваются к несанкционированной дымовой завесе."},
+      {"type": "portrait", "slot": "center", "char_id": "", "name": "", "emotion": "neutral"},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
+      {"type": "branch_by_place", "podium": "res_podium", "points": "res_points", "outside": "res_out"}
+    ],
+    "res_podium": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Не поддаться всеобщей панике и забрать P{last_place} под прожекторами пустыни — блестящая выдержка, {player_name}."},
+      {"type": "jump", "node": "epilogue"}
+    ],
+    "res_points": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "В этом хаосе с шинами финишировать P{last_place} и взять очки для {team_name} — достойный итог."},
+      {"type": "jump", "node": "epilogue"}
+    ],
+    "res_out": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "tense"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Если шамачурлы поймали тебя на ложный пит-стоп — не вини себя, полпелотона купилось на ту же уловку. P{last_place} спишем на пустынный мираж."},
+      {"type": "jump", "node": "epilogue"}
+    ],
+    "epilogue": [
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Главное, чтобы на следующем этапе в Фонтейне прогнозы не врали — я слышала, там и без шамачурлов улицы толщиной с одно крыло."},
+      {"type": "advance_round_and_hub"}
+    ]
+  }
+}

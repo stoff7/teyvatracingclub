@@ -10,19 +10,39 @@
       {"type": "branch_by_place", "podium": "res_podium", "points": "res_points", "outside": "res_out"}
     ],
     "res_podium": [
-      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Блестящий подиум — P{last_place}! Все спонсоры в восторге, а босс {boss_name} уже заказывает шампанское."},
-      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "epilogue", "false_node": "epilogue"}
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Дебютный подиум — P{last_place}! Спонсоры уже выстраиваются в очередь у ворот паддока, а в боксах {team_name} уже открывают шампанское."},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "А я говорила, что с этими крыльями можно летать! Правда, на прямой болид Варки всё равно уходит как пуля…"},
+      {"type": "jump", "node": "flag_check"}
     ],
     "res_points": [
-      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Финиш на позиции P{last_place} — уверенные очки в зачёт чемпионата для {team_name}! Хорошее начало сезона."},
-      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "epilogue", "false_node": "epilogue"}
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Уверенный старт: P{last_place} и первые очки для {team_name}. Для дебюта против таких соперников — достойный расчёт."},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Очки есть, но ты видела максималку Nod-Krai Expedition GP? Они выходят из шиканы на десять километров быстрее остальных!"},
+      {"type": "jump", "node": "flag_check"}
     ],
     "res_out": [
-      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "На этот раз P{last_place}, но это только первый этап. Кстати, долг по шоколадкам сейчас: {chocolate_debt}."},
-      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "epilogue", "false_node": "epilogue"}
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "tense"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "P{last_place} — суровый первый урок. Зато твой счётчик Тайного Санты на отметке {chocolate_debt}, а публика любит драму."},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Слишком много трафика и слишком быстрый Варка. Ничего, к Ли Юэ мы разберём их телеметрию по косточкам!"},
+      {"type": "jump", "node": "flag_check"}
     ],
-    "epilogue": [
-      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Дальше по календарю нас ждёт Ли Юэ и слухи про шамачурлов-метеорологов. Собираем вещи и летим на следующий Гран-при!"},
+    "flag_check": [
+      {"type": "branch_by_flag", "flag": "r1_aggressive", "true_node": "agg_true", "false_node": "agg_false"}
+    ],
+    "agg_true": [
+      {"type": "say", "speaker": "{engineer_name}", "speaker_slot": "right", "text": "Поребрики Мондштадта долго тебя запомнят. Машина цела, но механики просят пощады."},
+      {"type": "jump", "node": "epilogue_branch"}
+    ],
+    "agg_false": [
+      {"type": "say", "speaker": "{engineer_name}", "speaker_slot": "right", "text": "Холодный расчёт сработал: шины живы, крылья целы. Именно так выигрываются сезоны."},
+      {"type": "jump", "node": "epilogue_branch"}
+    ],
+    "epilogue_branch": [
+      {"type": "portrait", "slot": "right", "char_id": "diluc", "name": "Дилюк", "emotion": "tense"},
+      {"type": "say", "speaker": "Дилюк", "speaker_slot": "right", "text": "Слишком многие в боксах сегодня заметили странный свист мотора Варки. В Ли Юэ я сам попрошу стюардов заглянуть под их кожух."},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Не торопись с выводами, Дилюк. Следующая остановка — Гавань Нефрита. Городские стены Ли Юэ не прощают ошибок никому."},
       {"type": "advance_round_and_hub"}
     ]
   }

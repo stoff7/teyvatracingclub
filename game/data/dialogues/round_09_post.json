@@ -1,0 +1,128 @@
+{
+  "id": "round_09_post",
+  "title": "Итоги чемпионата — Финал и Чек на шоколадки",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "podium_fanfare"},
+      {"type": "bg", "bg_id": "podium_ceremony", "location": "Дворец Заполярья • Церемония награждения сезона"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "branch_by_season_rank", "champion": "end_s", "podium": "end_a", "midfield": "end_b", "chaos": "end_c"}
+    ],
+    "end_s": [
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Фантастика! {player_name} — первый в истории чемпион Teyvat Racing Club! Весь Нефритовый Паддок аплодирует стоя!"},
+      {"type": "portrait", "slot": "center", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "center", "text": "Снимаю шляпу, чемпионка! Ты обогнала даже Флинса на нашем «Борее-V10» — и ни на одном круге не дала слабины!"},
+      {"type": "say", "speaker": "Кинич (по радио)", "speaker_slot": "right", "text": "На этот раз «ТУТУТУТУ» звучит в твою честь, Юрио. Респект."},
+      {"type": "jump", "node": "team_epilogues"}
+    ],
+    "end_a": [
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Место #{season_rank} в итоговом протоколе чемпионата! Для дебютантки — это триумф, о котором будут говорить все девять наций."},
+      {"type": "portrait", "slot": "center", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "center", "text": "Ещё пара десятых на круге — и в следующем сезоне кубок точно твой! Поздравляю с подиумом!"},
+      {"type": "jump", "node": "team_epilogues"}
+    ],
+    "end_b": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Итоговое #{season_rank} место в крепкой середине пелотона и десятки блестящих обгонов. Трибуны влюбились в твой стиль пилотажа!"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Не каждый день получается биться колесо в колесо с Архонтами. Хороший был сезон!"},
+      {"type": "jump", "node": "team_epilogues"}
+    ],
+    "end_c": [
+      {"type": "portrait", "slot": "right", "char_id": "furina", "name": "Фурина", "emotion": "happy"},
+      {"type": "say", "speaker": "Фурина", "speaker_slot": "right", "text": "Плевать на итоговую строчку #{season_rank}! Твои радиопереговоры и безумные обгоны подняли рейтинги шоу выше Небесного Порядка!"},
+      {"type": "portrait", "slot": "center", "char_id": "pantalone", "name": "Панталоне", "emotion": "tense"},
+      {"type": "say", "speaker": "Панталоне", "speaker_slot": "center", "text": "Главное, что счёт за ремонт антикрыльев оплачивает коммерческий совет, а не я!"},
+      {"type": "jump", "node": "team_epilogues"}
+    ],
+    "team_epilogues": [
+      {"type": "portrait", "slot": "center", "char_id": "", "name": "", "emotion": "neutral"},
+      {"type": "branch_by_team", "cases": {
+        "barbatos_williams": "epi_mond",
+        "liyue_jade": "epi_liyue",
+        "narukami_electro": "epi_inazuma",
+        "akademiya_green": "epi_akademiya",
+        "deshret_papaya": "epi_deshret",
+        "fontaine_arrows": "epi_fontaine",
+        "red_boar": "epi_redboar",
+        "fatui_haas": "epi_fatui",
+        "nodkrai_gp": "epi_nodkrai"
+      }, "default": "chocolate_receipt"}
+    ],
+    "epi_mond": [
+      {"type": "portrait", "slot": "right", "char_id": "venti", "name": "Венти", "emotion": "happy"},
+      {"type": "say", "speaker": "Венти", "speaker_slot": "right", "text": "Эхе! Значит, пора открывать лучшее вино «Долины Ветров»! Дилюк уже не ворчит, а Кэйа забронировал столик в «Доле Ангелов»!"},
+      {"type": "jump", "node": "chocolate_receipt"}
+    ],
+    "epi_liyue": [
+      {"type": "portrait", "slot": "right", "char_id": "zhongli", "name": "Чжун Ли", "emotion": "happy"},
+      {"type": "say", "speaker": "Чжун Ли", "speaker_slot": "right", "text": "«El Plan» завершён достойно, {player_name}. Даже Бай Чжу наконец перестал говорить «We are checking» и просто улыбнулся."},
+      {"type": "jump", "node": "chocolate_receipt"}
+    ],
+    "epi_inazuma": [
+      {"type": "portrait", "slot": "right", "char_id": "yaemiko", "name": "Яэ Мико", "emotion": "happy"},
+      {"type": "say", "speaker": "Яэ Мико", "speaker_slot": "right", "text": "Какая чудесная получилась пьеса~ Эи говорит, ты достойна места в Зале Вечности, а я уже пишу колонку для издательского дома!"},
+      {"type": "jump", "node": "chocolate_receipt"}
+    ],
+    "epi_akademiya": [
+      {"type": "portrait", "slot": "right", "char_id": "nahida", "name": "Нахида", "emotion": "happy"},
+      {"type": "say", "speaker": "Нахида", "speaker_slot": "right", "text": "Собранных за сезон данных хватит на три диссертации! Аль-Хайтам даже кивнул в знак одобрения — а это высшая похвала!"},
+      {"type": "jump", "node": "chocolate_receipt"}
+    ],
+    "epi_deshret": [
+      {"type": "portrait", "slot": "right", "char_id": "cyno", "name": "Сайно", "emotion": "happy"},
+      {"type": "say", "speaker": "Сайно", "speaker_slot": "right", "text": "Этот сезон был по-настоящему скоростным! Поняла? Потому что мы гонялись… Ладно, Тигнари уже уходит, пойдём праздновать!"},
+      {"type": "jump", "node": "chocolate_receipt"}
+    ],
+    "epi_fontaine": [
+      {"type": "portrait", "slot": "right", "char_id": "furina", "name": "Фурина", "emotion": "happy"},
+      {"type": "say", "speaker": "Фурина", "speaker_slot": "right", "text": "Браво! Бис! В этот раз я бросаю наушники не от злости, а от чистого восторга! Шарлотта, снимай крупный план!"},
+      {"type": "jump", "node": "chocolate_receipt"}
+    ],
+    "epi_redboar": [
+      {"type": "portrait", "slot": "right", "char_id": "mavuika", "name": "Мавуика", "emotion": "happy"},
+      {"type": "say", "speaker": "Мавуика", "speaker_slot": "right", "text": "Пламя Натлана горит в твоём сердце, {player_name}! Шилонен уже строит болид на следующий год — скучно не будет!"},
+      {"type": "jump", "node": "chocolate_receipt"}
+    ],
+    "epi_fatui": [
+      {"type": "portrait", "slot": "right", "char_id": "tartaglia", "name": "Тарталья", "emotion": "happy"},
+      {"type": "say", "speaker": "Тарталья", "speaker_slot": "right", "text": "Славная получилась битва, напарница! А Панталоне даже улыбнулся… ну, почти улыбнулся, когда узнал сумму призовых!"},
+      {"type": "jump", "node": "chocolate_receipt"}
+    ],
+    "epi_nodkrai": [
+      {"type": "portrait", "slot": "right", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Экспедиция в Большой Приз удалась на славу! Возвращаемся в Нод-Край с высоко поднятым шлемом!"},
+      {"type": "jump", "node": "chocolate_receipt"}
+    ],
+    "chocolate_receipt": [
+      {"type": "bg", "bg_id": "steward_office", "location": "Опера Хроникс • Официальный Чек FIA на шоколадки"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "portrait", "slot": "center", "char_id": "neuvillette", "name": "Стюард Нёвиллет", "emotion": "neutral"},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Сезон Teyvat Racing Club объявляется закрытым. Осталась последняя судебная формальность — итоговый чек апелляций перед Тайным Сантой."},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "По нашим официальным книгам учёта твой долг составляет ровно {chocolate_debt} шоколадок."},
+      {"type": "branch_by_chocolate", "zero": "choc_0", "low": "choc_1_3", "high": "choc_4_plus"}
+    ],
+    "choc_0": [
+      {"type": "portrait", "slot": "center", "char_id": "neuvillette", "name": "Стюард Нёвиллет", "emotion": "happy"},
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Ноль переигровок. Идеальная чистота судопроизводства! В таком случае Тайный Санта сам вручает тебе подарочную плитку!"},
+      {"type": "jump", "node": "finale_end"}
+    ],
+    "choc_1_3": [
+      {"type": "portrait", "slot": "center", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "center", "text": "Всего {chocolate_debt} шок. за весь девятиэтапный сезон? Да это скромнее счета за утренний кофе в Мондштадте! Выдаём официальный чек к оплате!"},
+      {"type": "jump", "node": "finale_end"}
+    ],
+    "choc_4_plus": [
+      {"type": "portrait", "slot": "right", "char_id": "furina", "name": "Фурина", "emotion": "happy"},
+      {"type": "say", "speaker": "Фурина", "speaker_slot": "right", "text": "Ха-ха-ха! {chocolate_debt} шоколадок! Наш принтер в Опере Хроникс напечатал чек длиной со всю стартовую прямую!"},
+      {"type": "jump", "node": "finale_end"}
+    ],
+    "finale_end": [
+      {"type": "say", "speaker": "Тайный Санта", "speaker_slot": "center", "text": "[МЕМ-СЛОТ #10] С наступающим Тайным Сантой! Оплатить чек можно лично — и обязательно в хорошем настроении."},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Счастливого Тайного Санты и до встречи на новом круге!"},
+      {"type": "open_season_finale"}
+    ]
+  }
+}

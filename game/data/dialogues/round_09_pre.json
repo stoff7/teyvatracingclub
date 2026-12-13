@@ -1,0 +1,70 @@
+{
+  "id": "round_09_pre",
+  "title": "Этап 9 — Дворец Заполярья (Снежная)",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_tension"},
+      {"type": "bg", "bg_id": "track_snezhnaya", "location": "Гран-при Снежной • Финал чемпионата под полярным небом"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "portrait", "slot": "right", "char_id": "pantalone", "name": "Панталоне", "emotion": "tense"},
+      {"type": "say", "speaker": "Панталоне", "speaker_slot": "right", "text": "Добро пожаловать в Снежную! Пожалуйста, ради Царицы и моего банковского счёта — НЕ РАЗБИВАЙТЕ СЕГОДНЯ ЗАДНИЕ КРЫЛЬЯ! Бюджет на карбон сгорел ещё в Натлане!"},
+      {"type": "portrait", "slot": "right", "char_id": "tartaglia", "name": "Тарталья", "emotion": "happy"},
+      {"type": "say", "speaker": "Тарталья", "speaker_slot": "right", "text": "Панталоне, ну какой же финал без красивой дайвбомбы на позднем торможении?! {player_name}, я обещаю: в первом повороте мы пойдём колесо в колесо!"},
+      {"type": "branch_by_team", "cases": {"fatui_haas": "wanderer_fatui"}, "default": "wanderer_std"}
+    ],
+    "wanderer_fatui": [
+      {"type": "say", "speaker": "Странник (с пит-уолла)", "speaker_slot": "right", "text": "Оба ненормальные. Хорошо, что в этом сезоне я смотрю на это из боксов."},
+      {"type": "portrait", "slot": "right", "char_id": "pantalone", "name": "Панталоне", "emotion": "tense"},
+      {"type": "say", "speaker": "Панталоне", "speaker_slot": "right", "text": "На кону честь Снежной и годовой отчёт, {player_name}! Тарталья рвётся в атаку — постарайся привезти кубок и хотя бы три целых колеса!"},
+      {"type": "jump", "node": "final_gathering"}
+    ],
+    "wanderer_std": [
+      {"type": "say", "speaker": "Странник (по радио)", "speaker_slot": "right", "text": "Оба ненормальные. Я просто объеду ваши обломки по внешнему радиусу."},
+      {"type": "jump", "node": "final_gathering"}
+    ],
+    "final_gathering": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "portrait", "slot": "center", "char_id": "varka", "name": "Магистр Варка", "emotion": "neutral"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Последний старт сезона. Дворец Заполярья — самая длинная и эпичная трасса календаря. Всё, к чему ты шла восемь этапов, решится здесь."},
+      {"type": "branch_by_flag", "flag": "varka_secret_exposed", "true_node": "exposed_check", "false_node": "unexposed_check"}
+    ],
+    "exposed_check": [
+      {"type": "branch_by_team", "cases": {"nodkrai_gp": "exposed_nodkrai"}, "default": "exposed_std"}
+    ],
+    "exposed_nodkrai": [
+      {"type": "portrait", "slot": "center", "char_id": "varka", "name": "Магистр Варка", "emotion": "tense"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "center", "text": "Заглушка на нашем же канале — ну и пусть! Покажем, что экспедиция быстрая и без фокусов!"},
+      {"type": "jump", "node": "check_ers_flag"}
+    ],
+    "exposed_std": [
+      {"type": "portrait", "slot": "center", "char_id": "varka", "name": "Магистр Варка", "emotion": "tense"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "center", "text": "После директивы Нёвиллета наш канал охлаждения закрыт заглушкой… но не жди, что Флинс уступит хоть метр на прямой!"},
+      {"type": "jump", "node": "check_ers_flag"}
+    ],
+    "unexposed_check": [
+      {"type": "branch_by_team", "cases": {"nodkrai_gp": "unexposed_nodkrai"}, "default": "unexposed_std"}
+    ],
+    "unexposed_nodkrai": [
+      {"type": "portrait", "slot": "center", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "center", "text": "Ты прикрыла команду — теперь команда прикроет тебя. Полная мощность, пилот!"},
+      {"type": "jump", "node": "check_ers_flag"}
+    ],
+    "unexposed_std": [
+      {"type": "portrait", "slot": "center", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "center", "text": "Наше пари в силе, {player_name}! Полная мощность без оглядки на стюардов — пусть победит сильнейшая!"},
+      {"type": "jump", "node": "check_ers_flag"}
+    ],
+    "check_ers_flag": [
+      {"type": "branch_by_flag", "flag": "risky_upgrade", "true_node": "ers_note", "false_node": "ready_start"}
+    ],
+    "ers_note": [
+      {"type": "say", "speaker": "{engineer_name} (по радио)", "speaker_slot": "right", "text": "Экспериментальный блок ERS работает на пределе — используй заряд на длинной прямой после ледяного изгиба!"},
+      {"type": "jump", "node": "ready_start"}
+    ],
+    "ready_start": [
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Прогреваем шины, проверяем радио — и зажигаем пять красных огней!"},
+      {"type": "go_weekend_hub"}
+    ]
+  }
+}

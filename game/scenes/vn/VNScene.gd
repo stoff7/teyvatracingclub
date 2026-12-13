@@ -256,6 +256,44 @@ func _run_until_wait() -> void:
 					_enter_node(target, 0)
 					return
 				_step_idx += 1
+			"branch_by_season_rank":
+				var rank := SeasonManager.get_player_season_rank()
+				var target := str(step.get("chaos", ""))
+				if rank == 1:
+					target = str(step.get("champion", target))
+				elif rank <= 3:
+					target = str(step.get("podium", target))
+				elif rank <= 6:
+					target = str(step.get("midfield", target))
+				if target != "":
+					_enter_node(target, 0)
+					return
+				_step_idx += 1
+			"branch_by_chocolate":
+				var debt := GameState.chocolate_debt
+				var target := str(step.get("high", ""))
+				if debt <= 0:
+					target = str(step.get("zero", target))
+				elif debt <= 3:
+					target = str(step.get("low", target))
+				if target != "":
+					_enter_node(target, 0)
+					return
+				_step_idx += 1
+			"jump":
+				var target := str(step.get("node", ""))
+				if target != "":
+					_enter_node(target, 0)
+					return
+				_step_idx += 1
+			"grant_upgrade":
+				var stat := str(step.get("stat", "ers_capacity"))
+				var amount := int(step.get("amount", 1))
+				var once_flag := str(step.get("once_flag", "_granted_%s" % stat))
+				if not bool(GameState.story_flags.get(once_flag, false)) and GameState.car_upgrades.has(stat):
+					GameState.car_upgrades[stat] = mini(5, int(GameState.car_upgrades[stat]) + amount)
+					GameState.story_flags[once_flag] = true
+				_step_idx += 1
 			"say":
 				_show_say(step)
 				return
@@ -273,10 +311,19 @@ func _run_until_wait() -> void:
 				return
 			"advance_round_and_hub":
 				SeasonManager.advance_to_next_round()
-				SceneRouter.go_to_weekend_hub()
+				var next_pre := "round_%02d_pre" % (SeasonManager.current_round + 1)
+				if FileAccess.file_exists("res://data/dialogues/%s.json" % next_pre):
+					_load_dialogue(next_pre, 0)
+					SaveManager.save_profile()
+				else:
+					SceneRouter.go_to_weekend_hub()
 				return
 			"next_dialogue":
 				_load_dialogue(str(step.get("dialogue_id", "round_01_pre")), 0)
+				return
+			"open_season_finale":
+				SaveManager.save_profile()
+				SceneRouter.go_to_main_menu()
 				return
 			"go_main_menu":
 				SaveManager.save_profile()
@@ -428,6 +475,7 @@ func _format_text(raw: String) -> String:
 	out = out.replace("{engineer_name}", str(team.get("engineer", "")))
 	out = out.replace("{chocolate_debt}", str(GameState.chocolate_debt))
 	out = out.replace("{last_place}", last_place)
+	out = out.replace("{season_rank}", str(SeasonManager.get_player_season_rank()))
 	return out
 
 

@@ -5,14 +5,23 @@
     "start": [
       {"type": "music", "track": "vn_paddock"},
       {"type": "bg", "bg_id": "paddock_day", "location": "Нефритовый Паддок • Презентация сезона"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
       {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
-      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Добро пожаловать в Teyvat Racing Club, {player_name}. Все девять конюшен от Мондштадта до Нод-Края собрали болиды по новому регламенту."},
-      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио (Люмин)", "emotion": "neutral"},
-      {"type": "say", "speaker": "Юрио (Люмин)", "speaker_slot": "left", "text": "Только не говори, что в регламенте опять есть пункт про 5-секундные штрафы за каждый чих..."},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Добро пожаловать в Teyvat Racing Club, {player_name}. Девять наций, девять конюшен и ни одного лишнего сантиметра в регламенте."},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Звучит как отличный план… пока кто-нибудь не забудет про тормоза в первом повороте. Кстати, кто вообще судья на этом празднике скорости?"},
       {"type": "portrait", "slot": "center", "char_id": "neuvillette", "name": "Стюард Нёвиллет", "emotion": "neutral"},
-      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Верховенство апекса превыше всего, мисс {player_name}. Хотя при желании вы всегда можете подать апелляцию... за одну шоколадку для Тайного Санты."},
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Я, мисс {player_name}. Главный стюард Оперы Хроникс. Предупреждаю сразу: пять секунд штрафа за неуважение к апексу — мера гуманная и неизбежная."},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Ого. А апелляции вообще принимаются?"},
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Разумеется. За каждую внеплановую переигровку сессии вносится запись в протокол Тайного Санты — ровно одна шоколадка в итоговый чек."},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Очень разумная монетизация упрямства. И да — в документах также есть особый пункт от нашего тайного спонсора…"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "[МЕМ-СЛОТ #1] …пункт 7-Б: пилот обязан не путать кнопку ERS с кнопкой заказа пиццы."},
       {"type": "portrait", "slot": "center", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
-      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "center", "text": "Ха! Не пугай новичка, Нёвиллет! Мы привезли из Нод-Края такой мотор, что у всей решётки уши заложит. Выбирай команду, {player_name} — встретимся на первом этапе в Мондштадте!"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "center", "text": "Ха! Не пугай новичка бумажками, Нёвиллет! Лучше послушай, как урчит наш мотор из Нод-Края — у всей решётки шлемы задрожат!"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Вызов принят, капитан. Посмотрим, чей болид окажется быстрее на трассе!"},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Тогда не задерживай фотографов. Подписывай контракт с одной из девяти команд — увидимся на старте в Мондштадте."},
       {"type": "open_team_select"}
     ]
   }

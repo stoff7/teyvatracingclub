@@ -1,0 +1,60 @@
+{
+  "id": "round_02_post",
+  "title": "Итоги Гран-при Ли Юэ",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_paddock"},
+      {"type": "bg", "bg_id": "steward_office", "location": "Гавань Нефрита • Итоги уик-энда"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
+      {"type": "branch_by_place", "podium": "res_podium", "points": "res_points", "outside": "res_out"}
+    ],
+    "res_podium": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Выжить среди каменных стен Баку и заехать в топ-3 — это заявка на титул, {player_name}. P{last_place} смотрится великолепно."},
+      {"type": "jump", "node": "check_varka_team"}
+    ],
+    "res_points": [
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Городская трасса отняла нервы, но P{last_place} приносит {team_name} важные очки."},
+      {"type": "jump", "node": "check_varka_team"}
+    ],
+    "res_out": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "tense"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Стены старого города сегодня собрали богатый урожай карбона. P{last_place} — болезненно, но впереди ещё семь этапов."},
+      {"type": "jump", "node": "check_varka_team"}
+    ],
+    "check_varka_team": [
+      {"type": "branch_by_team", "cases": {"nodkrai_gp": "nodkrai_flag"}, "default": "std_flag"}
+    ],
+    "nodkrai_flag": [
+      {"type": "branch_by_flag", "flag": "protested_varka", "true_node": "nodkrai_yes", "false_node": "nodkrai_no"}
+    ],
+    "nodkrai_yes": [
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Нёвиллет вскрыл ваш кожух и не нашёл ни одного запрещённого болта. Открытость в паддоке ценят."},
+      {"type": "jump", "node": "epilogue"}
+    ],
+    "nodkrai_no": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "tense"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Отказ от добровольной проверки не запрещён, но теперь весь паддок смотрит на ваш гараж ещё пристальнее."},
+      {"type": "jump", "node": "epilogue"}
+    ],
+    "std_flag": [
+      {"type": "branch_by_flag", "flag": "protested_varka", "true_node": "std_yes", "false_node": "std_no"}
+    ],
+    "std_yes": [
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Кстати, о твоём протесте. Нёвиллет не нашёл ни одного запрещённого болта в машине Варки — его адвокаты выучили регламент лучше наших судей. Но мы ещё не закончили."},
+      {"type": "jump", "node": "epilogue"}
+    ],
+    "std_no": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Удивила, отказавшись от жалобы. Уважение Варки в паддоке иногда стоит дороже пяти секунд штрафа, хотя я всё равно присматриваю за его документами."},
+      {"type": "jump", "node": "epilogue"}
+    ],
+    "epilogue": [
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "[МЕМ-СЛОТ #3] Пролететь в миллиметре от стен старого города и даже не задеть зеркало — бесценно."},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Ладно, выжили в бетонном коридоре — теперь летим в Инадзуму. Слышала, там ночные огни и связки поворотов, от которых кружится голова!"},
+      {"type": "advance_round_and_hub"}
+    ]
+  }
+}

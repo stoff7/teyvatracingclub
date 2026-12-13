@@ -1,0 +1,32 @@
+{
+  "id": "round_08_post",
+  "title": "Итоги Гран-при Нод-Края",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_paddock"},
+      {"type": "bg", "bg_id": "paddock_day", "location": "Северный рубеж • Перед финалом"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
+      {"type": "branch_by_place", "podium": "res_podium", "points": "res_points", "outside": "res_out"}
+    ],
+    "res_podium": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "P{last_place} в ледяных виражах Нод-Края! К финалу в Снежной ты подходишь в статусе главного претендента на славу."},
+      {"type": "jump", "node": "epilogue"}
+    ],
+    "res_points": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Финиш P{last_place} — ценные очки перед решающим Гран-при. В таблице плотность такая, что всё решит последний круг."},
+      {"type": "jump", "node": "epilogue"}
+    ],
+    "res_out": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "tense"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "P{last_place} в тяжёлых северных дугах, но вся прелесть финала в Снежной — двойная цена каждой ошибки и обгона."},
+      {"type": "jump", "node": "epilogue"}
+    ],
+    "epilogue": [
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Восемь этапов позади. Осталась последняя и самая длинная трасса сезона — Дворец Заполярья в Снежной!"},
+      {"type": "advance_round_and_hub"}
+    ]
+  }
+}

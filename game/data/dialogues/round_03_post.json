@@ -1,0 +1,35 @@
+{
+  "id": "round_03_post",
+  "title": "Итоги Гран-при Инадзумы",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_paddock"},
+      {"type": "bg", "bg_id": "podium_ceremony", "location": "Остров Наруками • После финиша"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
+      {"type": "branch_by_place", "podium": "res_podium", "points": "res_points", "outside": "res_out"}
+    ],
+    "res_podium": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Финиш P{last_place} в ночных связках Инадзумы — настоящее искусство. Над твоим онбордом плачет даже Райдэн Эи — от восхищения."},
+      {"type": "jump", "node": "epilogue"}
+    ],
+    "res_points": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "P{last_place} в копилку {team_name}. В скоростных дугах ты держалась на уровне лидеров."},
+      {"type": "jump", "node": "epilogue"}
+    ],
+    "res_out": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "tense"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "P{last_place}. S-связки не любят спешки, но сейчас важнее подготовить болид к двойному этапу в Сумеру."},
+      {"type": "jump", "node": "epilogue"}
+    ],
+    "epilogue": [
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Дальше — Лес Сумеру и короткий быстрый круг. Слышала, учёные Академии приготовили там какой-то хитрый апгрейд батареи ERS?"},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Да. И будь осторожна: с Нахидой и Кавехом легко получить плюс двадцать лошадиных сил… или дымящийся болид за круг до финиша."},
+      {"type": "advance_round_and_hub"}
+    ]
+  }
+}

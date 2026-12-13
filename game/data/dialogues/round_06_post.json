@@ -1,0 +1,46 @@
+{
+  "id": "round_06_post",
+  "title": "Итоги Гран-при Фонтейна",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_tension"},
+      {"type": "bg", "bg_id": "steward_office", "location": "Судебный зал Оперы Хроникс"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "portrait", "slot": "center", "char_id": "neuvillette", "name": "Стюард Нёвиллет", "emotion": "neutral"},
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Мокрый асфальт Фонтейна проверил характер каждого пилота. Вода, как обычно, смыла все отговорки."},
+      {"type": "branch_by_place", "podium": "res_podium", "points": "res_points", "outside": "res_out"}
+    ],
+    "res_podium": [
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Место P{last_place} между отбойниками под проливным дождём. Даже как стюард я вынужден признать ваш контроль над машиной образцовым."},
+      {"type": "jump", "node": "orders_check"}
+    ],
+    "res_points": [
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Финиш P{last_place} в ливень — достойное самообладание. Многие ваши коллеги сегодня оставили антикрылья в барьерах."},
+      {"type": "jump", "node": "orders_check"}
+    ],
+    "res_out": [
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "P{last_place}. Влажный бульвар суров к тем, кто опаздывает с переобуванием на Intermediate."},
+      {"type": "jump", "node": "orders_check"}
+    ],
+    "orders_check": [
+      {"type": "branch_by_flag", "flag": "obeyed_team_orders", "true_node": "orders_yes", "false_node": "orders_no"}
+    ],
+    "orders_yes": [
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Зато в боксах {team_name} все жмут руки — командная тактика сработала, и {teammate_name} поблагодарил по радио."},
+      {"type": "jump", "node": "epilogue"}
+    ],
+    "orders_no": [
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "В боксах сейчас тишина и косые взгляды, но зато я никому не уступала без борьбы!"},
+      {"type": "jump", "node": "epilogue"}
+    ],
+    "epilogue": [
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "[МЕМ-СЛОТ #7] Замечу в протоколе: ни одни наушники мадам Фурины сегодня не избежали судебного сочувствия."},
+      {"type": "portrait", "slot": "center", "char_id": "", "name": "", "emotion": "neutral"},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "tense"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Две трети сезона позади. Впереди Натлан — домашняя арена Red Boar Racing, а затем мы наконец выясним, что на самом деле прячет Варка в Нод-Крае."},
+      {"type": "advance_round_and_hub"}
+    ]
+  }
+}

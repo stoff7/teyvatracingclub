@@ -571,12 +571,53 @@ func _test_race_gameplay_fixes() -> void:
 
 
 func _test_dialogues_json() -> void:
-	for d_id: String in ["prologue", "round_01_pre", "round_01_post"]:
+	var dialogue_ids: Array[String] = ["prologue"]
+	for r: int in range(1, 10):
+		dialogue_ids.append("round_%02d_pre" % r)
+		dialogue_ids.append("round_%02d_post" % r)
+
+	var branch_keys: Array[String] = [
+		"node", "true_node", "false_node",
+		"podium", "points", "outside",
+		"champion", "midfield", "chaos",
+		"zero", "low", "high", "default",
+	]
+
+	for d_id: String in dialogue_ids:
 		var d: Variant = _read_json("res://data/dialogues/%s.json" % d_id)
 		_assert(d is Dictionary and (d as Dictionary).has("nodes"), "Dialogue %s.json has 'nodes'" % d_id)
-		if d is Dictionary:
-			var nodes: Dictionary = (d as Dictionary)["nodes"]
-			_assert(nodes.has("start") and (nodes["start"] as Array).size() > 0, "Dialogue %s.json has non-empty 'start' node" % d_id)
+		if not (d is Dictionary):
+			continue
+		var nodes: Dictionary = (d as Dictionary)["nodes"]
+		_assert(nodes.has("start") and (nodes["start"] as Array).size() > 0, "Dialogue %s.json has non-empty 'start' node" % d_id)
+
+		var missing_targets: Array[String] = []
+		for node_name: Variant in nodes.keys():
+			var steps: Variant = nodes[node_name]
+			if not (steps is Array):
+				continue
+			for step_v: Variant in (steps as Array):
+				if not (step_v is Dictionary):
+					continue
+				var step: Dictionary = step_v
+				for k: String in branch_keys:
+					var target := str(step.get(k, ""))
+					if target != "" and not nodes.has(target):
+						missing_targets.append("%s->%s(%s)" % [str(node_name), target, k])
+				var cases_v: Variant = step.get("cases", null)
+				if cases_v is Dictionary:
+					for c_key: Variant in (cases_v as Dictionary).keys():
+						var c_target := str((cases_v as Dictionary)[c_key])
+						if c_target != "" and not nodes.has(c_target):
+							missing_targets.append("%s->%s(case:%s)" % [str(node_name), c_target, str(c_key)])
+				var opts_v: Variant = step.get("options", null)
+				if opts_v is Array:
+					for opt_v: Variant in (opts_v as Array):
+						if opt_v is Dictionary:
+							var o_target := str((opt_v as Dictionary).get("next_node", ""))
+							if o_target != "" and not nodes.has(o_target):
+								missing_targets.append("%s->%s(choice)" % [str(node_name), o_target])
+		_assert(missing_targets.is_empty(), "Dialogue %s.json has valid node links (missing: %s)" % [d_id, str(missing_targets)])
 
 
 func _test_season_weekend_flow() -> void:
@@ -635,6 +676,35 @@ func _test_season_weekend_flow() -> void:
 			tutu_ai_sum += float((r as Dictionary).get("lap_sec", 0.0))
 	_assert(tutu_ai_sum < rookie_ai_sum - 5.0, "Simulated Q1 bots are faster on tutututu (sum=%.2fs) than rookie (sum=%.2fs)" % [tutu_ai_sum, rookie_ai_sum])
 	gs.set("difficulty", "racer")
+
+	# Проверка season_rank и новых ВН-шагов (grant_upgrade, {teammate_name}, {season_rank})
+	gs.set("selected_team_id", "barbatos_williams")
+	sm.set("round_results", [{"round": 0}])
+	var dp: Dictionary = sm.get("driver_points")
+	dp["barbatos_williams_player"] = 25
+	dp["red_boar_lead"] = 18
+	_assert(int(sm.call("get_player_season_rank")) == 1, "Season rank is P1 when player leads driver_points")
+	dp["red_boar_lead"] = 43
+	_assert(int(sm.call("get_player_season_rank")) == 2, "Season rank drops to P2 when rival leads driver_points")
+
+	var vn_packed: PackedScene = load("res://scenes/vn/VNScene.tscn")
+	if vn_packed != null:
+		var vn := vn_packed.instantiate()
+		root.add_child(vn)
+		var upg: Dictionary = gs.get("car_upgrades")
+		var ers_before := int(upg.get("ers_capacity", 0))
+		vn.set("_steps", [
+			{"type": "grant_upgrade", "stat": "ers_capacity", "amount": 1, "once_flag": "_test_ers_once"},
+			{"type": "grant_upgrade", "stat": "ers_capacity", "amount": 1, "once_flag": "_test_ers_once"},
+			{"type": "say", "speaker": "Test", "text": "ok"},
+		])
+		vn.set("_step_idx", 0)
+		vn.call("_run_until_wait")
+		_assert(int(upg.get("ers_capacity", 0)) == mini(5, ers_before + 1), "VN grant_upgrade increments ers_capacity once without double-grant")
+		var formatted := str(vn.call("_format_text", "{teammate_name} #{season_rank}"))
+		_assert(formatted == "Дилюк #2", "VN formats lead_driver as {teammate_name} and {season_rank} (got '%s')" % formatted)
+		root.remove_child(vn)
+		vn.free()
 
 	for bg_name: String in [
 		"menu_key_art.png",

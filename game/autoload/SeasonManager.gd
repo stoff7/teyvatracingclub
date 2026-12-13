@@ -338,6 +338,30 @@ func record_race_finish(res: RaceResult) -> void:
 	SaveManager.save_profile()
 
 
+func get_player_season_rank() -> int:
+	if round_results.is_empty() and GameState.last_race_result != null:
+		return clampi(GameState.last_race_result.player_position, 1, 10)
+	var player_did := "%s_player" % GameState.selected_team_id
+	var active_dids: Array[String] = [
+		player_did,
+		"%s_teammate" % GameState.selected_team_id,
+	]
+	for t: Variant in GameState.get_all_teams():
+		if not (t is Dictionary):
+			continue
+		var tid := str((t as Dictionary).get("id", ""))
+		if tid != "" and tid != GameState.selected_team_id:
+			active_dids.append("%s_lead" % tid)
+	var player_pts := int(driver_points.get(player_did, 0))
+	var higher_count := 0
+	for did: String in active_dids:
+		if did == player_did:
+			continue
+		if int(driver_points.get(did, 0)) > player_pts:
+			higher_count += 1
+	return clampi(1 + higher_count, 1, 10)
+
+
 func advance_to_next_round() -> void:
 	current_round = mini(current_round + 1, calendar.size() - 1)
 	weekend_phase = "vn_pre"

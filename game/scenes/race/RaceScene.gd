@@ -1523,8 +1523,9 @@ func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
 	menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	menu_btn.pressed.connect(func() -> void:
 		if GameState.in_career_mode:
-			if _config.round_index == 0:
-				SceneRouter.go_to_vn("round_01_post", 0)
+			var post_id := "round_%02d_post" % (_config.round_index + 1)
+			if FileAccess.file_exists("res://data/dialogues/%s.json" % post_id):
+				SceneRouter.go_to_vn(post_id, 0)
 			else:
 				SeasonManager.advance_to_next_round()
 				SceneRouter.go_to_weekend_hub()

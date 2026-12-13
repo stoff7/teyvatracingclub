@@ -6,50 +6,87 @@
       {"type": "music", "track": "vn_paddock"},
       {"type": "bg", "bg_id": "track_mondstadt", "location": "Гран-при Мондштадта • Трасса Соколиных ветров"},
       {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
-      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Контракт с {team_name} подписан! Впереди длинные прямые Мондштадта и две зоны DRS."},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Первый уик-энд сезона! Две длинные прямые, скоростные шиканы и ветер Мондштадта. Время показать, на что способна {team_name}."},
       {"type": "branch_by_team", "cases": {
-        "liyue_jade": "team_liyue",
-        "red_boar": "team_redboar",
         "barbatos_williams": "team_mond",
+        "liyue_jade": "team_liyue",
+        "narukami_electro": "team_inazuma",
+        "akademiya_green": "team_akademiya",
+        "deshret_papaya": "team_deshret",
         "fontaine_arrows": "team_fontaine",
+        "red_boar": "team_redboar",
+        "fatui_haas": "team_fatui",
         "nodkrai_gp": "team_nodkrai"
-      }, "default": "team_default"}
-    ],
-    "team_liyue": [
-      {"type": "portrait", "slot": "right", "char_id": "zhongli", "name": "Чжун Ли", "emotion": "neutral"},
-      {"type": "say", "speaker": "Чжун Ли", "speaker_slot": "right", "text": "За шесть тысяч лет я видел много гонок. Главное — следовать 'El Plan'. Но если {engineer_name} скажет по радио 'We are checking...', просто жми газ."},
-      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "briefing_choice", "false_node": "briefing_choice"}
-    ],
-    "team_redboar": [
-      {"type": "portrait", "slot": "right", "char_id": "mavuika", "name": "Мавуика", "emotion": "happy"},
-      {"type": "say", "speaker": "Мавуика", "speaker_slot": "right", "text": "В Red Boar Racing мы признаём только первое место! И пусть во время обгона на прямой у соперников в голове звучит ТУТУТУТУ!"},
-      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "briefing_choice", "false_node": "briefing_choice"}
+      }, "default": "briefing_choice"}
     ],
     "team_mond": [
       {"type": "portrait", "slot": "right", "char_id": "venti", "name": "Венти", "emotion": "happy"},
-      {"type": "say", "speaker": "Венти", "speaker_slot": "right", "text": "Эхе! Домашний Гран-при! Ветер Барбатоса дует в спину, а {teammate_name} уже настроил антикрылья на максималку."},
-      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "briefing_choice", "false_node": "briefing_choice"}
+      {"type": "say", "speaker": "Венти", "speaker_slot": "right", "text": "Эхе! Домашний Гран-при! Кэйа уступил тебе кресло и пересел к радио, а Дилюк смотрит на нас так, будто мы украли у него лучший виноград."},
+      {"type": "portrait", "slot": "right", "char_id": "kaeya", "name": "Кэйа", "emotion": "happy"},
+      {"type": "say", "speaker": "Кэйа", "speaker_slot": "right", "text": "Не слушай босса, {player_name} — он просто пытается спрятать бокал под пит-уоллом. Жми газ на прямой, а в поворотах я подскажу по радио."},
+      {"type": "say", "speaker": "Кэйа", "speaker_slot": "right", "text": "[МЕМ-СЛОТ #2] Главное — проходи первый поворот так, как будто за тобой не гонится весь Мондштадт."},
+      {"type": "jump", "node": "briefing_choice"}
+    ],
+    "team_liyue": [
+      {"type": "portrait", "slot": "right", "char_id": "zhongli", "name": "Чжун Ли", "emotion": "neutral"},
+      {"type": "say", "speaker": "Чжун Ли", "speaker_slot": "right", "text": "За шесть тысяч лет я усвоил одно: любой сезон требует твёрдого «El Plan». Главное — не терять самообладания, когда Бай Чжу по радио скажет «We are checking…»."},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "То есть просто ехать быстрее, пока вы ищете телеметрию?"},
+      {"type": "portrait", "slot": "right", "char_id": "zhongli", "name": "Чжун Ли", "emotion": "happy"},
+      {"type": "say", "speaker": "Чжун Ли", "speaker_slot": "right", "text": "Именно. Сяо уступил тебе кресло, так что теперь мы с тобой — напарники. Я задам темп, а ты учись."},
+      {"type": "jump", "node": "briefing_choice"}
+    ],
+    "team_inazuma": [
+      {"type": "portrait", "slot": "right", "char_id": "raiden", "name": "Райдэн Эи", "emotion": "neutral"},
+      {"type": "say", "speaker": "Райдэн Эи", "speaker_slot": "right", "text": "Идеальный круг неизменен во времени. Постарайся не разрушать баланс шасси лишними контактами с барьером."},
+      {"type": "portrait", "slot": "right", "char_id": "yaemiko", "name": "Яэ Мико", "emotion": "happy"},
+      {"type": "say", "speaker": "Яэ Мико", "speaker_slot": "right", "text": "Ой, не пугай девочку, Эи! {player_name}, просто запомни: если ты снесёшь крыло на первом круге, я буду комментировать это по радио с особым удовольствием~"},
+      {"type": "jump", "node": "briefing_choice"}
+    ],
+    "team_akademiya": [
+      {"type": "portrait", "slot": "right", "char_id": "nahida", "name": "Нахида", "emotion": "happy"},
+      {"type": "say", "speaker": "Нахида", "speaker_slot": "right", "text": "Я просчитала двадцать четыре сценария износа резины на этой трассе. Твой стиль пилотирования — самое интересное неизвестное в уравнении!"},
+      {"type": "portrait", "slot": "right", "char_id": "kaveh", "name": "Кавех", "emotion": "tense"},
+      {"type": "say", "speaker": "Кавех", "speaker_slot": "right", "text": "Я, между прочим, всю ночь рисовал графики прижима! Только Аль-Хайтам опять отключил радио со словами «оставьте меня в покое»…"},
+      {"type": "jump", "node": "briefing_choice"}
+    ],
+    "team_deshret": [
+      {"type": "portrait", "slot": "right", "char_id": "cyno", "name": "Сайно", "emotion": "happy"},
+      {"type": "say", "speaker": "Сайно", "speaker_slot": "right", "text": "Добро пожаловать в команду, {player_name}. Знаешь, почему наши оранжевые болиды такие быстрые? Потому что на них всегда жарко обгонять. Понимаешь? Жарко… как в пустыне."},
+      {"type": "portrait", "slot": "right", "char_id": "tighnari", "name": "Тигнари", "emotion": "tense"},
+      {"type": "say", "speaker": "Тигнари", "speaker_slot": "right", "text": "Сайно, пожалуйста, не начинай до квалификации… {player_name}, просто прогрей шины на первом секторе и не слушай его каламбуры на торможении."},
+      {"type": "jump", "node": "briefing_choice"}
     ],
     "team_fontaine": [
       {"type": "portrait", "slot": "right", "char_id": "furina", "name": "Фурина", "emotion": "tense"},
-      {"type": "say", "speaker": "Фурина", "speaker_slot": "right", "text": "Помни, {player_name}: я уже приготовила запасные наушники на случай спорных решений Нёвиллета. Покажи им настоящее шоу!"},
-      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "briefing_choice", "false_node": "briefing_choice"}
+      {"type": "say", "speaker": "Фурина", "speaker_slot": "right", "text": "Момент истины, {player_name}! Я заказала сразу три коробки запасных наушников для пит-уолла — если Нёвиллет выпишет нам хоть один спорный штраф, я устрою драму!"},
+      {"type": "say", "speaker": "Шарлотта (по радио)", "speaker_slot": "right", "text": "Камера «Паровой птицы» уже нацелена на твой кокпит, Юрио! Улыбнись перед стартовыми огнями!"},
+      {"type": "jump", "node": "briefing_choice"}
+    ],
+    "team_redboar": [
+      {"type": "portrait", "slot": "right", "char_id": "mavuika", "name": "Мавуика", "emotion": "happy"},
+      {"type": "say", "speaker": "Мавуика", "speaker_slot": "right", "text": "В Red Boar Racing мы не умеем ездить на втором месте! Оророн отдал тебе своё кресло, так что жду чистого огня на каждом разгоне."},
+      {"type": "portrait", "slot": "right", "char_id": "kinich", "name": "Кинич", "emotion": "neutral"},
+      {"type": "say", "speaker": "Кинич", "speaker_slot": "right", "text": "Держись за мной, напарница. Услышишь «ТУТУТУТУ» в эфире — значит, я снова впереди. Попробуй сделать так, чтобы его сыграли для тебя."},
+      {"type": "jump", "node": "briefing_choice"}
+    ],
+    "team_fatui": [
+      {"type": "portrait", "slot": "right", "char_id": "pantalone", "name": "Панталоне", "emotion": "tense"},
+      {"type": "say", "speaker": "Панталоне", "speaker_slot": "right", "text": "Послушай меня внимательно, {player_name}. Тарталья уже разбил два передних антикрыла на тестах. Если ты сделаешь то же самое — я вычту карбон из призовых!"},
+      {"type": "portrait", "slot": "right", "char_id": "tartaglia", "name": "Тарталья", "emotion": "happy"},
+      {"type": "say", "speaker": "Тарталья", "speaker_slot": "right", "text": "Да ладно тебе, Панталоне, без контактов скучно! Смелее лезь в первый поворот, напарница — посмотрим, у кого нервы крепче!"},
+      {"type": "jump", "node": "briefing_choice"}
     ],
     "team_nodkrai": [
       {"type": "portrait", "slot": "right", "char_id": "varka", "name": "Варка", "emotion": "happy"},
-      {"type": "say", "speaker": "Варка", "speaker_slot": "right", "text": "Не подведи экспедицию! Секретный мотор Нод-Края любит высокие обороты и поздние торможения."},
-      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "briefing_choice", "false_node": "briefing_choice"}
-    ],
-    "team_default": [
-      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "{boss_name}", "emotion": "happy"},
-      {"type": "say", "speaker": "{boss_name}", "speaker_slot": "right", "text": "Твой инженер {engineer_name} и напарник {teammate_name} уже в боксах. Начинаем уик-энд с тренировки и квалификации!"},
-      {"type": "branch_by_flag", "flag": "_always_false", "true_node": "briefing_choice", "false_node": "briefing_choice"}
+      {"type": "say", "speaker": "Варка", "speaker_slot": "right", "text": "С возвращением в боксы, {player_name}! На тебя сейчас косятся все шпионы паддока — все гадают, откуда в нашем моторе столько тяги."},
+      {"type": "say", "speaker": "Инеффа (по радио)", "speaker_slot": "right", "text": "Температура силовой установки в норме. Детали конструкции не знает даже Флинс — так на пресс-конференциях честнее лица. Спросят — отвечай: северный воздух."},
+      {"type": "jump", "node": "briefing_choice"}
     ],
     "briefing_choice": [
-      {"type": "say", "speaker": "{engineer_name}", "speaker_slot": "right", "text": "Какой настрой на уик-энд, {player_name}?"},
+      {"type": "say", "speaker": "{engineer_name}", "speaker_slot": "right", "text": "Последний вопрос перед выездом на практику: какую тактику выбираем на первый уик-энд?"},
       {"type": "choice", "options": [
-        {"text": "Агрессивно! Атакуем поребрики и боремся за поул", "next_node": "go_hub", "set_flags": {"r1_aggressive": true}},
-        {"text": "Холодный расчёт: бережём шины и крылья до финиша", "next_node": "go_hub", "set_flags": {"r1_aggressive": false}}
+        {"text": "Агрессивно! Атакуем поребрики и идём за поулом", "next_node": "go_hub", "set_flags": {"r1_aggressive": true}},
+        {"text": "Холодный расчёт: бережём резину и крылья до финиша", "next_node": "go_hub", "set_flags": {"r1_aggressive": false}}
       ]}
     ],
     "go_hub": [

@@ -1,0 +1,33 @@
+{
+  "id": "round_03_pre",
+  "title": "Этап 3 — Остров Наруками (Инадзума)",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_paddock"},
+      {"type": "bg", "bg_id": "track_inazuma", "location": "Гран-при Инадзумы • Ночная Сузука под сакурами"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "portrait", "slot": "right", "char_id": "raiden", "name": "Райдэн Эи", "emotion": "neutral"},
+      {"type": "say", "speaker": "Райдэн Эи", "speaker_slot": "right", "text": "Эта трасса требует ритма. Один неверный угол руля на входе в S-связки — и вся последующая последовательность рассыпается, как уходящая молния."},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Никакого давления, просто идеальная синхронизация на скорости двести восемьдесят. Кстати, у вас здесь удивительно тихо на пит-уолле…"},
+      {"type": "portrait", "slot": "right", "char_id": "yaemiko", "name": "Яэ Мико", "emotion": "happy"},
+      {"type": "say", "speaker": "Яэ Мико", "speaker_slot": "right", "text": "Это потому, что я ещё не включила общий радиоканал, дорогуша~ Обещаю, если кто-то вылетит в гравий под сакурами, вся Инадзума услышит мой смех в прямом эфире!"},
+      {"type": "say", "speaker": "Яэ Мико", "speaker_slot": "right", "text": "[МЕМ-СЛОТ #4] Кстати, если заблудишься в эсках — просто представь, что спешишь домой на финальный круг!"},
+      {"type": "branch_by_team", "cases": {"narukami_electro": "home_inazuma"}, "default": "rumors"}
+    ],
+    "home_inazuma": [
+      {"type": "portrait", "slot": "right", "char_id": "ayato", "name": "Камисато Аято", "emotion": "happy"},
+      {"type": "say", "speaker": "Камисато Аято", "speaker_slot": "right", "text": "Домашние трибуны ждут от нас чистого пилотажа, {player_name}. Кадзуха с пит-уолла уже прочитал ветер в первом секторе — дело за нами."},
+      {"type": "jump", "node": "rumors"}
+    ],
+    "rumors": [
+      {"type": "portrait", "slot": "right", "char_id": "tighnari", "name": "Тигнари", "emotion": "tense"},
+      {"type": "say", "speaker": "Тигнари", "speaker_slot": "right", "text": "Прошу прощения, что отвлекаю перед практикой… Только что получили сводку из Сумеру: над пустыней зафиксирована странная аномалия давления, и вокруг автодрома бродят шамачурлы с громоотводами."},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Шамачурлы… с громоотводами? Это точно чемпионат Формулы-1?"},
+      {"type": "say", "speaker": "Сайно (по радио)", "speaker_slot": "right", "text": "Кажется, в этом сезоне прогноз погоды будет шокирующим. Потому что мы в Инадзуме. Поняла?"},
+      {"type": "say", "speaker": "Тигнари", "speaker_slot": "right", "text": "Сайно, выключи микрофон. {player_name}, просто сфокусируйся на Сузуке — здесь дождь тоже может ударить без предупреждения."},
+      {"type": "go_weekend_hub"}
+    ]
+  }
+}

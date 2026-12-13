@@ -1,0 +1,50 @@
+{
+  "id": "round_04_pre",
+  "title": "Этап 4 — Зелёная дуга (Сумеру: Лес)",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_paddock"},
+      {"type": "bg", "bg_id": "track_sumeru_forest", "location": "Гран-при Сумеру: Лес • Зелёная дуга"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "portrait", "slot": "right", "char_id": "alhaitham", "name": "Аль-Хайтам", "emotion": "neutral"},
+      {"type": "say", "speaker": "Аль-Хайтам", "speaker_slot": "right", "text": "Я заранее прошу инженеров выключить подсказки во время гонки. Оставьте меня в покое, я знаю, что делаю."},
+      {"type": "portrait", "slot": "right", "char_id": "kaveh", "name": "Кавех", "emotion": "tense"},
+      {"type": "say", "speaker": "Кавех", "speaker_slot": "right", "text": "Ты уже третий раз блокируешь правое переднее в третьем повороте! Это не стратегия, Аль-Хайтам, это просто упрямство!"},
+      {"type": "portrait", "slot": "right", "char_id": "alhaitham", "name": "Аль-Хайтам", "emotion": "neutral"},
+      {"type": "say", "speaker": "Аль-Хайтам", "speaker_slot": "right", "text": "Это называется оптимизация тормозного пути. И вообще, у меня наушники в шлеме не для твоих лекций."},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Обожаю атмосферу в Лесу Сумеру. Кажется, здесь дискуссия по телеметрии громче самих моторов."},
+      {"type": "branch_by_team", "cases": {"akademiya_green": "home_akademiya"}, "default": "ers_scene"}
+    ],
+    "home_akademiya": [
+      {"type": "portrait", "slot": "right", "char_id": "nahida", "name": "Нахида", "emotion": "happy"},
+      {"type": "say", "speaker": "Нахида", "speaker_slot": "right", "text": "Наши трибуны среди крон заполнены студентами всех шести даршанов, {player_name}! Я верю, что твоя бережная работа с шинами подарит нам чудесную гонку."},
+      {"type": "jump", "node": "ers_scene"}
+    ],
+    "ers_scene": [
+      {"type": "bg", "bg_id": "garage_pitwall", "location": "Боксы Академии • Испытательный стенд ERS"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "portrait", "slot": "right", "char_id": "nahida", "name": "Нахида", "emotion": "happy"},
+      {"type": "say", "speaker": "Нахида", "speaker_slot": "right", "text": "{player_name}, мы с Кавехом протестировали новую схему рекуперации энергии. Она даёт заметный прирост тяги на выходах из шпилек…"},
+      {"type": "portrait", "slot": "right", "char_id": "kaveh", "name": "Кавех", "emotion": "tense"},
+      {"type": "say", "speaker": "Кавех", "speaker_slot": "right", "text": "…но только если не перегреть инвертор! Так что выбирай с умом, {player_name}: сырая мощность или стопроцентная надёжность."},
+      {"type": "choice", "options": [
+        {"text": "Ставим экспериментальный чип! Нужен темп любой ценой (+1 ERS)", "next_node": "chip_yes", "set_flags": {"risky_upgrade": true}},
+        {"text": "Оставляем стабильную базу — очки важнее риска", "next_node": "chip_no", "set_flags": {"risky_upgrade": false}}
+      ]}
+    ],
+    "chip_yes": [
+      {"type": "grant_upgrade", "stat": "ers_capacity", "amount": 1, "once_flag": "_granted_r4_ers"},
+      {"type": "portrait", "slot": "right", "char_id": "nahida", "name": "Нахида", "emotion": "happy"},
+      {"type": "say", "speaker": "Нахида", "speaker_slot": "right", "text": "Смелая гипотеза! Загружаю экспериментальную прошивку в твой блок ERS (+1 к уровню батареи)."},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Вот теперь можно догонять даже Red Boar на подъёмах!"},
+      {"type": "go_weekend_hub"}
+    ],
+    "chip_no": [
+      {"type": "portrait", "slot": "right", "char_id": "kaveh", "name": "Кавех", "emotion": "happy"},
+      {"type": "say", "speaker": "Кавех", "speaker_slot": "right", "text": "Наконец-то хоть один пилот в этом паддоке ценит расчёт! Машина пройдёт дистанцию без единого сбоя."},
+      {"type": "go_weekend_hub"}
+    ]
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "id": "round_06_pre",
+  "title": "Этап 6 — Бульвар Кур-де-Фонтейн (Фонтейн)",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_paddock"},
+      {"type": "bg", "bg_id": "track_fontaine", "location": "Гран-при Фонтейна • Бульвар вдоль каналов"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "portrait", "slot": "right", "char_id": "furina", "name": "Фурина", "emotion": "happy"},
+      {"type": "say", "speaker": "Фурина", "speaker_slot": "right", "text": "Добро пожаловать в жемчужину сезона — узкий городской бульвар Фонтейна! Здесь каждый поребрик ближе, чем аплодисменты на премьере!"},
+      {"type": "portrait", "slot": "right", "char_id": "wriothesley", "name": "Ризли", "emotion": "happy"},
+      {"type": "say", "speaker": "Ризли", "speaker_slot": "right", "text": "Ага, только вместо чая после финиша придётся проверять, все ли четыре колеса остались на подвеске. И да — в этот раз тучи над каналом настоящие. Никаких шамачурлов."},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Узкое Монако… да ещё и под ливнем? Нёвиллету сегодня не хватит бланков для штрафов."},
+      {"type": "branch_by_team", "cases": {"fontaine_arrows": "home_fontaine"}, "default": "orders_scene"}
+    ],
+    "home_fontaine": [
+      {"type": "portrait", "slot": "right", "char_id": "furina", "name": "Фурина", "emotion": "happy"},
+      {"type": "say", "speaker": "Фурина", "speaker_slot": "right", "text": "Наш домашний Гран-при, {player_name}! Шарлотта уже поставила камеры на каждом повороте, а Лини приготовил для трибун фокус на пит-уолле!"},
+      {"type": "jump", "node": "orders_scene"}
+    ],
+    "orders_scene": [
+      {"type": "music", "track": "vn_tension"},
+      {"type": "bg", "bg_id": "garage_pitwall", "location": "Пит-уолл {team_name} • Перед дождевой гонкой"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "{boss_name}", "emotion": "neutral"},
+      {"type": "say", "speaker": "{engineer_name}", "speaker_slot": "right", "text": "Внимание, {player_name}. В Монако под дождём окна пит-стопа крошечные — мы не сможем обслужить два болида одновременно на одном круге без потери позиций."},
+      {"type": "branch_by_team", "cases": {"deshret_papaya": "orders_cyno"}, "default": "orders_std"}
+    ],
+    "orders_cyno": [
+      {"type": "portrait", "slot": "right", "char_id": "cyno", "name": "Сайно", "emotion": "neutral"},
+      {"type": "say", "speaker": "Сайно", "speaker_slot": "right", "text": "Если окажемся рядом перед ливнем — пропусти меня на первый пит-стоп и подержи соперников круг. Без каламбуров: это приказ."},
+      {"type": "jump", "node": "orders_choice"}
+    ],
+    "orders_std": [
+      {"type": "say", "speaker": "{boss_name}", "speaker_slot": "right", "text": "Если вы с {teammate_name} окажетесь рядом перед ливнем — пропусти {teammate_name} вперёд на первый пит-стоп и попридержи соперников на один круг. Сделаешь это ради команды?"},
+      {"type": "jump", "node": "orders_choice"}
+    ],
+    "orders_choice": [
+      {"type": "choice", "options": [
+        {"text": "Хорошо. Работаем на команду — я прикрою стратегию {teammate_name}", "next_node": "orders_yes", "set_flags": {"obeyed_team_orders": true}},
+        {"text": "Нет! На этой трассе каждый сам за себя — я еду за подиумом", "next_node": "orders_no", "set_flags": {"obeyed_team_orders": false}}
+      ]}
+    ],
+    "orders_yes": [
+      {"type": "say", "speaker": "{boss_name}", "speaker_slot": "right", "text": "Мудрое решение настоящего командного пилота. В {team_name} это обязательно оценят."},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Главное — чтобы не пришлось стоять за вами на пит-лейне вечность…"},
+      {"type": "go_weekend_hub"}
+    ],
+    "orders_no": [
+      {"type": "say", "speaker": "{boss_name}", "speaker_slot": "right", "text": "Хм… жестоко, но честно. Только не привози в боксы разбитую машину после такого заявления!"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "В дождь на городском бульваре выигрывает тот, кто не боится обгонять!"},
+      {"type": "go_weekend_hub"}
+    ]
+  }
+}

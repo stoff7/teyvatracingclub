@@ -1,0 +1,36 @@
+{
+  "id": "round_07_pre",
+  "title": "Этап 7 — Кольцо Священного Пламени (Натлан)",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_paddock"},
+      {"type": "bg", "bg_id": "track_natlan", "location": "Гран-при Натлана • Горячий асфальт среди каньонов"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "portrait", "slot": "right", "char_id": "mavuika", "name": "Мавуика", "emotion": "happy"},
+      {"type": "say", "speaker": "Мавуика", "speaker_slot": "right", "text": "Добро пожаловать домой к лидерам чемпионата, {player_name}! На нашей высоте воздух разрежен, а асфальт плавит мягкую резину быстрее, чем ты успеешь открыть DRS!"},
+      {"type": "portrait", "slot": "right", "char_id": "kinich", "name": "Кинич", "emotion": "neutral"},
+      {"type": "say", "speaker": "Кинич", "speaker_slot": "right", "text": "Здесь не помогут ни дождевые уловки Фонтейна, ни расчёты Академии. В Натлане побеждает тот, кто позже всех бьёт по тормозам."},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Дай угадаю: когда ты вырываешься вперёд, трибуны хором поют «ТУТУТУТУ»?"},
+      {"type": "portrait", "slot": "right", "char_id": "kinich", "name": "Кинич", "emotion": "tense"},
+      {"type": "say", "speaker": "Кинич", "speaker_slot": "right", "text": "Это официальный гимн пит-уолла. Играет каждый раз, когда я впереди. То есть почти всегда."},
+      {"type": "say", "speaker": "Кинич", "speaker_slot": "right", "text": "[МЕМ-СЛОТ #8] Если услышишь этот мотив в зеркалах — прижимайся к апексу и молись за заднее крыло."},
+      {"type": "branch_by_team", "cases": {"red_boar": "home_redboar"}, "default": "xilonen_clue"}
+    ],
+    "home_redboar": [
+      {"type": "portrait", "slot": "right", "char_id": "mavuika", "name": "Мавуика", "emotion": "happy"},
+      {"type": "say", "speaker": "Мавуика", "speaker_slot": "right", "text": "Сегодня наши трибуны ревут ради {team_name}! Кинич задаёт темп, Шилонен выжала из движка максимум — зажги так, чтобы каньоны содрогнулись!"},
+      {"type": "jump", "node": "xilonen_clue"}
+    ],
+    "xilonen_clue": [
+      {"type": "music", "track": "vn_tension"},
+      {"type": "bg", "bg_id": "garage_pitwall", "location": "Боксы Натлана • Открытая телеметрия"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
+      {"type": "say", "speaker": "Шилонен (по радио)", "speaker_slot": "right", "text": "Слышь, {player_name}, я тут ковыряла открытую телеметрию Нод-Края… Мотор у них чистый. Зато канал охлаждения выведен под днище прямо в диффузор — и по пункту 4.2-бис это формально «охлаждение», а не аэродинамика!"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Подожди. Пункт 4.2-бис?! Так это же…"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "…пункт из весенней редакции регламента. Да, я знаю, что там написано. Не делай такое лицо — всё обсудим в Нод-Крае, втроём с Варкой."},
+      {"type": "go_weekend_hub"}
+    ]
+  }
+}

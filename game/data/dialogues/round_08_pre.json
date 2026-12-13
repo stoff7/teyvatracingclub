@@ -1,0 +1,106 @@
+{
+  "id": "round_08_pre",
+  "title": "Этап 8 — Северный рубеж (Нод-Край)",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_tension"},
+      {"type": "bg", "bg_id": "track_nodkrai", "location": "Гран-при Нод-Края • Холодные дуги Северного рубежа"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "portrait", "slot": "right", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Добро пожаловать на Северный рубеж, {player_name}! Высокоскоростные дуги, порывистый ветер и ни одного медленного поворота — здесь передние крылья стонут от нагрузки!"},
+      {"type": "say", "speaker": "Флинс (по радио)", "speaker_slot": "right", "text": "Давление в шинах падает на холодном ветру. Ошибиться в связке скоростных дуг здесь проще, чем моргнуть."},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "[МЕМ-СЛОТ #9] Ну а после практики согреемся северным «горючим» — если Нёвиллет не перепутает его со спецприсадкой!"},
+      {"type": "branch_by_team", "cases": {"nodkrai_gp": "home_nodkrai"}, "default": "garage_intro"}
+    ],
+    "home_nodkrai": [
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Наш домашний этап, {player_name}! Инеффа отполировала каждую заклёпку, а Флинс готов прикрывать тылы. Покажем всему Тейвату, на что способна экспедиция!"},
+      {"type": "jump", "node": "garage_intro"}
+    ],
+    "garage_intro": [
+      {"type": "bg", "bg_id": "garage_pitwall", "location": "Закрытый гараж Нод-Края • Правда о «Борее-V10»"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "portrait", "slot": "center", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
+      {"type": "portrait", "slot": "right", "char_id": "varka", "name": "Магистр Варка", "emotion": "neutral"},
+      {"type": "branch_by_team", "cases": {"nodkrai_gp": "garage_yurio_nodkrai"}, "default": "garage_yurio_std"}
+    ],
+    "garage_yurio_nodkrai": [
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Инеффа, почему я узнаю от Шилонен, что наш канал охлаждения дует прямо в диффузор?!"},
+      {"type": "jump", "node": "garage_explain"}
+    ],
+    "garage_yurio_std": [
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Ладно, хватит загадок. Я видела отчёт по пункту 4.2-бис. Канал охлаждения мотора выходит через прорезь в днище прямо в диффузор?"},
+      {"type": "jump", "node": "garage_explain"}
+    ],
+    "garage_explain": [
+      {"type": "portrait", "slot": "right", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Ха! Инеффа полгода читала устав Нин Гуан с лупой! Никакой магии Бездны: в тексте написано «отверстия охлаждения силовой установки не считаются аэродинамическими элементами». Вот мы и «охлаждаем»… диффузор на трёхстах километрах в час!"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "center", "text": "Признаюсь честно: я заметила эту лазейку ещё перед Инадзумой. Но интрига «новичок против гигантов» подняла рейтинги чемпионата втрое… Пока репортёр Шарлотта не начала задавать слишком точные вопросы."},
+      {"type": "branch_by_team", "cases": {"liyue_jade": "garage_liyue_apology"}, "default": "check_protest_team"}
+    ],
+    "garage_liyue_apology": [
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "center", "text": "И как твой босс — прости за лишние нервы. Это была единственная сделка, в которой я не спросила твоего мнения."},
+      {"type": "jump", "node": "check_protest_team"}
+    ],
+    "check_protest_team": [
+      {"type": "branch_by_team", "cases": {"nodkrai_gp": "flag_nodkrai"}, "default": "flag_std"}
+    ],
+    "flag_nodkrai": [
+      {"type": "branch_by_flag", "flag": "protested_varka", "true_node": "flag_nodkrai_yes", "false_node": "flag_nodkrai_no"}
+    ],
+    "flag_nodkrai_yes": [
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "В Ли Юэ ты сама открыла кожух — и Нёвиллет смотрел не туда. Сейчас решай, показывать ли ему «туда»."},
+      {"type": "jump", "node": "briefing_choice_check"}
+    ],
+    "flag_nodkrai_no": [
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "В Ли Юэ ты прикрыла команду. Прикроешь и сейчас?"},
+      {"type": "jump", "node": "briefing_choice_check"}
+    ],
+    "flag_std": [
+      {"type": "branch_by_flag", "flag": "protested_varka", "true_node": "flag_std_yes", "false_node": "flag_std_no"}
+    ],
+    "flag_std_yes": [
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "В Ли Юэ ты уже пыталась давить на нас через Нёвиллета, {player_name}. Теперь у тебя на руках реальная статья регламента!"},
+      {"type": "jump", "node": "briefing_choice_check"}
+    ],
+    "flag_std_no": [
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "В Ли Юэ ты поступила по-рыцарски и отказалась от жалоб. Сейчас решай сама, что важнее."},
+      {"type": "jump", "node": "briefing_choice_check"}
+    ],
+    "briefing_choice_check": [
+      {"type": "portrait", "slot": "center", "char_id": "neuvillette", "name": "Стюард Нёвиллет", "emotion": "neutral"},
+      {"type": "say", "speaker": "Шарлотта (по радио)", "speaker_slot": "center", "text": "Юрио! Секретный техбрифинг вот-вот начнётся — передашь документы стюарду Нёвиллету и «Паровой птице», или оставишь всё как есть?"},
+      {"type": "branch_by_team", "cases": {"nodkrai_gp": "choice_nodkrai"}, "default": "choice_std"}
+    ],
+    "choice_nodkrai": [
+      {"type": "choice", "options": [
+        {"text": "Сдать схему самим: в финале побеждаем честно", "next_node": "expose_nodkrai_yes", "set_flags": {"varka_secret_exposed": true}},
+        {"text": "Молчать: это легально, и это наша работа", "next_node": "expose_nodkrai_no", "set_flags": {"varka_secret_exposed": false}}
+      ]}
+    ],
+    "expose_nodkrai_yes": [
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Документация принята. Пункт 4.2-бис отменяется директивой с немедленным вступлением на финале в Снежной."},
+      {"type": "portrait", "slot": "right", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Сдать свою же схему ради честного финала? Инеффа будет дуться неделю, а я горжусь тобой, пилот!"},
+      {"type": "go_weekend_hub"}
+    ],
+    "expose_nodkrai_no": [
+      {"type": "portrait", "slot": "right", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Вот это чемпионский характер! Никаких запретов и балластов — встретимся на полной мощности в Дворце Заполярья!"},
+      {"type": "portrait", "slot": "center", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "center", "text": "Смело, {player_name}. Очень смело. Продюсеры Drive to Survive уже плачут от счастья."},
+      {"type": "go_weekend_hub"}
+    ],
+    "choice_std": [
+      {"type": "choice", "options": [
+        {"text": "Раскрыть лазейку сейчас: честный регламент требует закрыть дыру к финалу!", "next_node": "expose_std_yes", "set_flags": {"varka_secret_exposed": true}},
+        {"text": "Молчать: заключаю с Варкой честное пари — решим всё на асфальте в Снежной!", "next_node": "expose_nodkrai_no", "set_flags": {"varka_secret_exposed": false}}
+      ]}
+    ],
+    "expose_std_yes": [
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Документация принята. Пункт 4.2-бис отменяется директивой с немедленным вступлением на финале в Снежной."},
+      {"type": "portrait", "slot": "right", "char_id": "varka", "name": "Магистр Варка", "emotion": "tense"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Что ж, Флинсу придётся потерять пару десятых на круге… но в Снежной он всё равно будет биться с тобой до последнего метра!"},
+      {"type": "go_weekend_hub"}
+    ]
+  }
+}

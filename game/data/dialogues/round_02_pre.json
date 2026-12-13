@@ -1,0 +1,94 @@
+{
+  "id": "round_02_pre",
+  "title": "Этап 2 — Гавань Нефрита (Ли Юэ)",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_paddock"},
+      {"type": "bg", "bg_id": "track_liyue", "location": "Гран-при Ли Юэ • Гавань Нефрита на закате"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "portrait", "slot": "right", "char_id": "zhongli", "name": "Чжун Ли", "emotion": "neutral"},
+      {"type": "say", "speaker": "Чжун Ли", "speaker_slot": "right", "text": "Добро пожаловать в Гавань Нефрита. Длинная набережная прощает слабость тормозов меньше, чем я прощаю нарушение контракта, а узкий старый город не прощает ничего."},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Звучит как идеальное место, чтобы сбить оба передних крыла за один круг… Как там ваш «El Plan» на домашней трассе, Чжун Ли?"},
+      {"type": "portrait", "slot": "right", "char_id": "zhongli", "name": "Чжун Ли", "emotion": "happy"},
+      {"type": "say", "speaker": "Чжун Ли", "speaker_slot": "right", "text": "Мы снизили прижим и добавили терпения. Осталось только, чтобы стратеги на пит-уолле не перепутали жёсткие шины с мягкими."},
+      {"type": "say", "speaker": "Бай Чжу (по радио)", "speaker_slot": "right", "text": "Эм… минутку, мы проверяем давление… We are checking…"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Классика!"},
+      {"type": "branch_by_flag", "flag": "r1_aggressive", "true_node": "agg_true", "false_node": "agg_false"}
+    ],
+    "agg_true": [
+      {"type": "say", "speaker": "{engineer_name} (по радио)", "speaker_slot": "right", "text": "Помнишь поребрики Мондштадта? Здесь вместо них стены. Агрессию оставь для прямых."},
+      {"type": "jump", "node": "home_check"}
+    ],
+    "agg_false": [
+      {"type": "say", "speaker": "{engineer_name} (по радио)", "speaker_slot": "right", "text": "Твой холодный расчёт подходит для городских стен идеально. Просто не засыпай на длинной прямой."},
+      {"type": "jump", "node": "home_check"}
+    ],
+    "home_check": [
+      {"type": "branch_by_team", "cases": {"liyue_jade": "home_liyue"}, "default": "protest_intro"}
+    ],
+    "home_liyue": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Это наша главная арена, {player_name}. Золотые скалы смотрят на Нефритовую трассу, а весь Совет Ли Юэ сидит в VIP-ложе. Покажи им идеальный круг."},
+      {"type": "jump", "node": "protest_intro"}
+    ],
+    "protest_intro": [
+      {"type": "music", "track": "vn_tension"},
+      {"type": "bg", "bg_id": "paddock_day", "location": "Паддок Гавани Нефрита • Разбирательство"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "portrait", "slot": "center", "char_id": "neuvillette", "name": "Стюард Нёвиллет", "emotion": "neutral"},
+      {"type": "portrait", "slot": "right", "char_id": "furina", "name": "Фурина", "emotion": "tense"},
+      {"type": "say", "speaker": "Фурина", "speaker_slot": "right", "text": "Это возмутительно! Мои наушники не выдержали очередного отчёта по скорости Нод-Края! Даже Дилюк со мной согласен — а это случается раз в столетие!"},
+      {"type": "branch_by_team", "cases": {"nodkrai_gp": "protest_nodkrai"}, "default": "protest_others"}
+    ],
+    "protest_nodkrai": [
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Мастер Дилюк и мадам Фурина подали протест против вашей команды. Мисс {player_name}, согласны ли вы на добровольное вскрытие силовой установки?"},
+      {"type": "portrait", "slot": "right", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Решай сама, {player_name}! Мне скрывать нечего… почти."},
+      {"type": "choice", "options": [
+        {"text": "Открыть кожух: нам нечего прятать", "next_node": "nodkrai_yes", "set_flags": {"protested_varka": true}},
+        {"text": "Отказать: пусть сначала обгонят нас на трассе", "next_node": "nodkrai_no", "set_flags": {"protested_varka": false}}
+      ]}
+    ],
+    "nodkrai_yes": [
+      {"type": "say", "speaker": "Инеффа (по радио)", "speaker_slot": "right", "text": "Пусть смотрят. За регламент я спокойна."},
+      {"type": "jump", "node": "go_hub"}
+    ],
+    "nodkrai_no": [
+      {"type": "portrait", "slot": "right", "char_id": "furina", "name": "Фурина", "emotion": "tense"},
+      {"type": "say", "speaker": "Фурина", "speaker_slot": "right", "text": "Тогда я разобью ещё одни наушники!"},
+      {"type": "jump", "node": "go_hub"}
+    ],
+    "protest_others": [
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Для вскрытия силовой установки Nod-Krai Expedition GP нужны подписи двух пилотов. Мастер Дилюк свою поставил. Мисс {player_name}, ваша подпись будет решающей."},
+      {"type": "branch_by_team", "cases": {"barbatos_williams": "protest_mond_note"}, "default": "protest_varka_ask"}
+    ],
+    "protest_mond_note": [
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Подпись напарника уже стоит… Дилюк, ты мог хотя бы спросить!"},
+      {"type": "jump", "node": "protest_varka_ask"}
+    ],
+    "protest_varka_ask": [
+      {"type": "portrait", "slot": "right", "char_id": "varka", "name": "Магистр Варка", "emotion": "tense"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Серьёзно, {player_name}? Решили тащить нас в судейскую вместо того, чтобы обогнать Флинса на торможении?"},
+      {"type": "choice", "options": [
+        {"text": "Подписать протест: правила должны быть одинаковыми для всех", "next_node": "std_yes", "set_flags": {"protested_varka": true}},
+        {"text": "Отказаться: побеждаем на трассе, а не в кабинетах", "next_node": "std_no", "set_flags": {"protested_varka": false}}
+      ]}
+    ],
+    "std_yes": [
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Протест принят к рассмотрению. Техническая инспекция начнётся после этапа."},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Запомню этот ход, {player_name}. Посмотрим, как быстро поедут твои юристы на набережной!"},
+      {"type": "jump", "node": "go_hub"}
+    ],
+    "std_no": [
+      {"type": "portrait", "slot": "right", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Вот это разговор настоящего гонщика! Скажу Флинсу оставить тебе в первом повороте полтора корпуса места!"},
+      {"type": "portrait", "slot": "right", "char_id": "furina", "name": "Фурина", "emotion": "tense"},
+      {"type": "say", "speaker": "Фурина", "speaker_slot": "right", "text": "Прекрасно! Значит, я сама разобью ещё одни наушники, пока буду смотреть на их максималку!"},
+      {"type": "jump", "node": "go_hub"}
+    ],
+    "go_hub": [
+      {"type": "go_weekend_hub"}
+    ]
+  }
+}

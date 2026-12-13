@@ -1,0 +1,49 @@
+{
+  "id": "round_04_post",
+  "title": "Итоги Гран-при Сумеру: Лес",
+  "nodes": {
+    "start": [
+      {"type": "music", "track": "vn_paddock"},
+      {"type": "bg", "bg_id": "paddock_day", "location": "Паддок Леса Сумеру • После финиша"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
+      {"type": "portrait", "slot": "right", "char_id": "nahida", "name": "Нахида", "emotion": "happy"},
+      {"type": "branch_by_place", "podium": "res_podium", "points": "res_points", "outside": "res_out"}
+    ],
+    "res_podium": [
+      {"type": "say", "speaker": "Нахида", "speaker_slot": "right", "text": "Место P{last_place} на коротком и безжалостном круге! Твои точки торможения были точнее любых расчётов Академии."},
+      {"type": "jump", "node": "check_risky"}
+    ],
+    "res_points": [
+      {"type": "say", "speaker": "Нахида", "speaker_slot": "right", "text": "P{last_place} — очень крепкий результат. Очки собраны, а данные этого заезда уже помогают настроить машину к следующему этапу."},
+      {"type": "jump", "node": "check_risky"}
+    ],
+    "res_out": [
+      {"type": "portrait", "slot": "right", "char_id": "nahida", "name": "Нахида", "emotion": "neutral"},
+      {"type": "say", "speaker": "Нахида", "speaker_slot": "right", "text": "P{last_place} — непростой итог, но каждая ошибка в формуле приближает к правильному ответу."},
+      {"type": "jump", "node": "check_risky"}
+    ],
+    "check_risky": [
+      {"type": "branch_by_flag", "flag": "risky_upgrade", "true_node": "risky_yes", "false_node": "risky_no"}
+    ],
+    "risky_yes": [
+      {"type": "portrait", "slot": "right", "char_id": "kaveh", "name": "Кавех", "emotion": "tense"},
+      {"type": "say", "speaker": "Кавех", "speaker_slot": "right", "text": "Батарея ERS сегодня светилась так, что я чуть инфаркт на пит-уолле не получил! Но тяга на прямой — просто космос!"},
+      {"type": "jump", "node": "alert_desert"}
+    ],
+    "risky_no": [
+      {"type": "portrait", "slot": "right", "char_id": "alhaitham", "name": "Аль-Хайтам", "emotion": "neutral"},
+      {"type": "say", "speaker": "Аль-Хайтам", "speaker_slot": "right", "text": "Чистая, предсказуемая машина. Как минимум, сегодня никто не сгорел на главной прямой."},
+      {"type": "jump", "node": "alert_desert"}
+    ],
+    "alert_desert": [
+      {"type": "say", "speaker": "Кавех", "speaker_slot": "right", "text": "[МЕМ-СЛОТ #5] А если вдруг кто-то промазал мимо апекса — это не ошибка пилота, а творческое переосмысление траектории!"},
+      {"type": "music", "track": "vn_tension"},
+      {"type": "portrait", "slot": "right", "char_id": "tighnari", "name": "Тигнари", "emotion": "tense"},
+      {"type": "say", "speaker": "Тигнари", "speaker_slot": "right", "text": "Внимание всем командам! Радар над Дюнами Дешрета сошёл с ума — прогноз показывает девяностопроцентную бурю на ночную гонку!"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Ливень в пустыне?! Сайно, вы там опять шутите с метеостанцией?"},
+      {"type": "say", "speaker": "Тигнари", "speaker_slot": "right", "text": "Если бы! У автодрома видели целую группу шамачурлов с посохами. Готовьте дождевую резину Intermediate!"},
+      {"type": "advance_round_and_hub"}
+    ]
+  }
+}
