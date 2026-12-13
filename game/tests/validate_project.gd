@@ -429,7 +429,7 @@ func _test_race_gameplay_fixes() -> void:
 		sim_lap_sec += 0.05
 		if int(bot_fast.get("current_lap")) >= 2:
 			break
-	_assert(sim_lap_sec >= 15.5 and sim_lap_sec <= 21.0, "AI 'tutututu' Mondstadt flying lap is competitive (%.2fs in [15.5, 21.0])" % sim_lap_sec)
+	_assert(sim_lap_sec >= 19.5 and sim_lap_sec <= 25.5, "AI 'tutututu' Mondstadt flying lap is competitive (%.2fs in [19.5, 25.5])" % sim_lap_sec)
 	bot_fast.free()
 
 	# 7. Реальное применение штрафа +15с на финише против недоехавшего близкого бота

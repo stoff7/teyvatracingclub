@@ -120,11 +120,11 @@ func configure(
 
 	match p_difficulty:
 		"rookie":
-			difficulty_mult = 1.04
+			difficulty_mult = 0.88
 		"tutututu":
-			difficulty_mult = 1.30
+			difficulty_mult = 1.11
 		_:
-			difficulty_mult = 1.18
+			difficulty_mult = 1.00
 
 	# Лидер Red Boar Racing чуть быстрее на любой сложности для вайба «ТУТУТУТУ»
 	if team_id == "red_boar":
@@ -224,7 +224,7 @@ func compute_corner_factor(prog: float) -> float:
 	var c1 := track_builder.get_curvature_at(prog + 0.022)
 	var c2 := track_builder.get_curvature_at(prog + 0.038)
 	var eff := maxf(c0, maxf(c1 * 0.85, c2 * 0.50))
-	return clampf(1.0 - maxf(0.0, eff - 0.025) * 0.90, 0.50, 1.0)
+	return clampf(1.0 - maxf(0.0, eff - 0.025) * 1.02, 0.47, 1.0)
 
 
 func sync_transform_from_progress() -> void:
@@ -471,7 +471,7 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 		current_speed = move_toward(current_speed, 0.0, 55.0 * delta)
 	elif target_speed > current_speed:
 		var speed_factor := clampf(1.0 - (current_speed / maxf(1.0, target_speed)) * 0.45, 0.25, 1.0)
-		var ai_accel := 46.0 * difficulty_mult * (1.20 if ers_active else 1.0) * speed_factor
+		var ai_accel := 40.0 * difficulty_mult * (1.20 if ers_active else 1.0) * speed_factor
 		current_speed = move_toward(current_speed, target_speed, ai_accel * delta)
 	else:
 		current_speed = move_toward(current_speed, target_speed, 52.0 * delta)
