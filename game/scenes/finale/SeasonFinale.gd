@@ -1,0 +1,373 @@
+extends Node3D
+## Финальный экран чемпионата: 3D-подиум топ-3 болидов, таблицы зачёта и «Чек FIA на шоколадки».
+
+var _content_row: HBoxContainer
+var _toggle_ui_btn: Button
+var _copy_btn: Button
+var _cutscene: RaceCutsceneDirector
+var _ui_hidden: bool = false
+
+
+func _ready() -> void:
+	_build_3d_stage()
+	_build_ui()
+	AudioManager.play_music("res://assets/audio/music/podium_fanfare.ogg")
+
+
+func _build_3d_stage() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color("#0F172A")
+	sky_mat.sky_horizon_color = Color("#312E81")
+	sky_mat.ground_horizon_color = Color("#090D16")
+	sky_mat.ground_bottom_color = Color("#05070D")
+	sky.sky_material = sky_mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.65
+	env.glow_enabled = true
+	env.glow_bloom = 0.18
+	env.glow_intensity = 0.55
+
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-42.0, 28.0, 0.0)
+	sun.light_color = Color("#FEF3C7")
+	sun.light_energy = 1.25
+	sun.shadow_enabled = true
+	add_child(sun)
+
+	_cutscene = RaceCutsceneDirector.new()
+	_cutscene.name = "FinalePodiumDirector"
+	add_child(_cutscene)
+
+	var drivers := SeasonManager.get_driver_standings()
+	var top3: Array[Dictionary] = []
+	for i: int in range(mini(3, drivers.size())):
+		top3.append(drivers[i])
+	_cutscene.play_podium_top3(top3, Vector3.ZERO, "", "", null, true)
+
+
+func _build_ui() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "FinaleHUD"
+	layer.layer = 20
+	add_child(layer)
+
+	var root := MarginContainer.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_theme_constant_override("margin_left", 36)
+	root.add_theme_constant_override("margin_right", 36)
+	root.add_theme_constant_override("margin_top", 24)
+	root.add_theme_constant_override("margin_bottom", 26)
+	layer.add_child(root)
+
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 16)
+	root.add_child(outer)
+
+	# Верхний заголовок чемпионата
+	var hdr_panel := PanelContainer.new()
+	hdr_panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(true, 16))
+	outer.add_child(hdr_panel)
+
+	var hdr_box := VBoxContainer.new()
+	hdr_box.add_theme_constant_override("separation", 4)
+	hdr_panel.add_child(hdr_box)
+
+	var title := Label.new()
+	title.text = "✦  ФИНАЛ СЕЗОНА TEYVAT RACING CLUB  ✦"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 30)
+	title.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	hdr_box.add_child(title)
+
+	var rank := SeasonManager.get_player_season_rank()
+	var team := GameState.get_team(GameState.selected_team_id)
+	var rank_title := _get_rank_badge(rank)
+	var sub := Label.new()
+	sub.text = "%s  •  Команда: %s  •  %s (P%d)" % [GameState.player_name, str(team.get("name", "")), rank_title, rank]
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_size_override("font_size", 18)
+	sub.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	hdr_box.add_child(sub)
+
+	# Пространство сверху для обзора 3D-подиума
+	var sky_spacer := Control.new()
+	sky_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sky_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	outer.add_child(sky_spacer)
+
+	# 3-колоночный блок итогов и чека
+	_content_row = HBoxContainer.new()
+	_content_row.add_theme_constant_override("separation", 18)
+	_content_row.custom_minimum_size = Vector2(0, 440)
+	outer.add_child(_content_row)
+
+	_content_row.add_child(_build_drivers_card())
+	_content_row.add_child(_build_constructors_card())
+	_content_row.add_child(_build_chocolate_receipt_card(str(team.get("name", ""))))
+
+	# Нижняя панель кнопок
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 14)
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	outer.add_child(btn_row)
+
+	_toggle_ui_btn = Button.new()
+	_toggle_ui_btn.text = "Скрыть интерфейс (3D подиум)"
+	_toggle_ui_btn.custom_minimum_size = Vector2(290, 48)
+	GenshinTheme.style_button(_toggle_ui_btn, false, 16)
+	_toggle_ui_btn.pressed.connect(_on_toggle_ui)
+	btn_row.add_child(_toggle_ui_btn)
+
+	var new_btn := Button.new()
+	new_btn.text = "Новый сезон"
+	new_btn.custom_minimum_size = Vector2(220, 48)
+	GenshinTheme.style_button(new_btn, true, 17)
+	new_btn.pressed.connect(_on_new_season)
+	btn_row.add_child(new_btn)
+
+	var menu_btn := Button.new()
+	menu_btn.text = "В главное меню"
+	menu_btn.custom_minimum_size = Vector2(220, 48)
+	GenshinTheme.style_button(menu_btn, false, 17)
+	menu_btn.pressed.connect(func() -> void:
+		SaveManager.save_profile()
+		SceneRouter.go_to_main_menu()
+	)
+	btn_row.add_child(menu_btn)
+
+
+func _build_drivers_card() -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", _make_translucent_panel(GenshinTheme.GOLD_DIM))
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	panel.add_child(box)
+
+	var hdr := Label.new()
+	hdr.text = "ЛИЧНЫЙ ЗАЧЁТ (ПИЛОТЫ)"
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.add_theme_font_size_override("font_size", 18)
+	hdr.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	box.add_child(hdr)
+	box.add_child(GenshinTheme.make_divider())
+
+	var rows := SeasonManager.get_driver_standings()
+	for i: int in range(mini(10, rows.size())):
+		var e: Dictionary = rows[i]
+		var is_p := bool(e.get("is_player", false))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		box.add_child(row)
+
+		var pos_l := Label.new()
+		pos_l.text = "P%-2d" % (i + 1)
+		pos_l.custom_minimum_size = Vector2(36, 0)
+		pos_l.add_theme_font_size_override("font_size", 15)
+		pos_l.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_p else GenshinTheme.TEXT_MUTED)
+		row.add_child(pos_l)
+
+		var bar := ColorRect.new()
+		bar.custom_minimum_size = Vector2(5, 18)
+		bar.color = e.get("color", Color.WHITE) as Color
+		row.add_child(bar)
+
+		var nm := Label.new()
+		nm.text = "%s (%s)" % [str(e.get("name", "")), str(e.get("team_name", ""))]
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nm.clip_text = true
+		nm.add_theme_font_size_override("font_size", 15)
+		nm.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_p else GenshinTheme.TEXT_LIGHT)
+		row.add_child(nm)
+
+		var pts_l := Label.new()
+		pts_l.text = "%d" % int(e.get("points", 0))
+		pts_l.add_theme_font_size_override("font_size", 15)
+		pts_l.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_p else GenshinTheme.TEXT_LIGHT)
+		row.add_child(pts_l)
+
+	return panel
+
+
+func _build_constructors_card() -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", _make_translucent_panel(GenshinTheme.GOLD_DIM))
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 7)
+	panel.add_child(box)
+
+	var hdr := Label.new()
+	hdr.text = "КУБОК КОНСТРУКТОРОВ"
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.add_theme_font_size_override("font_size", 18)
+	hdr.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	box.add_child(hdr)
+	box.add_child(GenshinTheme.make_divider())
+
+	var rows := SeasonManager.get_constructor_standings()
+	for i: int in range(rows.size()):
+		var e: Dictionary = rows[i]
+		var is_p := bool(e.get("is_player", false))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		box.add_child(row)
+
+		var pos_l := Label.new()
+		pos_l.text = "%d." % (i + 1)
+		pos_l.custom_minimum_size = Vector2(28, 0)
+		pos_l.add_theme_font_size_override("font_size", 15)
+		pos_l.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_p else GenshinTheme.TEXT_MUTED)
+		row.add_child(pos_l)
+
+		var bar := ColorRect.new()
+		bar.custom_minimum_size = Vector2(5, 18)
+		bar.color = e.get("color", Color.WHITE) as Color
+		row.add_child(bar)
+
+		var nm := Label.new()
+		nm.text = str(e.get("name", ""))
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nm.clip_text = true
+		nm.add_theme_font_size_override("font_size", 15)
+		nm.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_p else GenshinTheme.TEXT_LIGHT)
+		row.add_child(nm)
+
+		var pts_l := Label.new()
+		pts_l.text = "%d оч." % int(e.get("points", 0))
+		pts_l.add_theme_font_size_override("font_size", 15)
+		pts_l.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_p else GenshinTheme.TEXT_LIGHT)
+		row.add_child(pts_l)
+
+	return panel
+
+
+func _build_chocolate_receipt_card(team_name: String) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.95, 0.91, 0.82, 0.94)
+	sb.border_color = Color("#92400E")
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(14)
+	sb.content_margin_left = 18
+	sb.content_margin_right = 18
+	sb.content_margin_top = 14
+	sb.content_margin_bottom = 14
+	panel.add_theme_stylebox_override("panel", sb)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	panel.add_child(box)
+
+	var hdr := Label.new()
+	hdr.text = "ОФИЦИАЛЬНЫЙ ЧЕК FIA НА ШОКОЛАДКИ"
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.add_theme_font_size_override("font_size", 17)
+	hdr.add_theme_color_override("font_color", Color("#78350F"))
+	box.add_child(hdr)
+
+	var receipt_text := build_chocolate_receipt_text(
+		GameState.player_name,
+		team_name,
+		GameState.chocolate_debt,
+		GameState.chocolate_log
+	)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(scroll)
+
+	var txt := Label.new()
+	txt.text = receipt_text
+	txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	txt.add_theme_font_size_override("font_size", 14)
+	txt.add_theme_color_override("font_color", Color("#1F2937"))
+	scroll.add_child(txt)
+
+	_copy_btn = Button.new()
+	_copy_btn.text = "Скопировать чек"
+	_copy_btn.custom_minimum_size = Vector2(0, 40)
+	GenshinTheme.style_button(_copy_btn, true, 15)
+	_copy_btn.pressed.connect(func() -> void:
+		if DisplayServer.get_name() != "headless":
+			DisplayServer.clipboard_set(receipt_text)
+		_copy_btn.text = "Чек скопирован!"
+	)
+	box.add_child(_copy_btn)
+
+	return panel
+
+
+static func build_chocolate_receipt_text(player_name: String, team_name: String, debt: int, log: Array) -> String:
+	var lines: Array[String] = [
+		"ОПЕРА ХРОНИКС • СУДЕЙСКАЯ КОЛЛЕГИЯ FIA",
+		"Пилот: %s (%s)" % [player_name, team_name],
+		"--------------------------------",
+	]
+	if debt <= 0:
+		lines.append("• Нарушений и апелляций: 0")
+		lines.append("--------------------------------")
+		lines.append("ИТОГО К ОПЛАТЕ: 0 шок.")
+		lines.append("Вердикт Нёвиллета: Идеальная чистота сезона! Подарочная плитка полагается самому пилоту от Тайного Санты.")
+	else:
+		var count := 0
+		for item: Variant in log:
+			count += 1
+			lines.append("%d. %s — 1 шок." % [count, str(item)])
+		while count < debt:
+			count += 1
+			lines.append("%d. Апелляция стюарду FIA — 1 шок." % count)
+		lines.append("--------------------------------")
+		lines.append("ИТОГО К ОПЛАТЕ: %d шок." % debt)
+		if debt <= 3:
+			lines.append("Вердикт Нёвиллета: Скромный счёт. Подлежит погашению перед Тайным Сантой в праздничный вечер.")
+		else:
+			lines.append("Вердикт Нёвиллета: Торжественный свиток длиной с пит-лейн! Фурина уже заказала шампанское к вручению.")
+	return "\n".join(lines)
+
+
+func _make_translucent_panel(border_col: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.11, 0.19, 0.84)
+	sb.border_color = border_col
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(14)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	sb.content_margin_top = 14
+	sb.content_margin_bottom = 14
+	return sb
+
+
+func _get_rank_badge(rank: int) -> String:
+	if rank == 1:
+		return "Чемпион Тейвата"
+	if rank <= 3:
+		return "Сенсация подиума"
+	if rank <= 6:
+		return "Звезда паддока"
+	return "Королева хаоса"
+
+
+func _on_toggle_ui() -> void:
+	_ui_hidden = not _ui_hidden
+	_content_row.visible = not _ui_hidden
+	_toggle_ui_btn.text = "Показать итоги и чек" if _ui_hidden else "Скрыть интерфейс (3D подиум)"
+
+
+func _on_new_season() -> void:
+	GameState.reset_career_progress(true)
+	SeasonManager.start_new_season()
+	SceneRouter.go_to_vn("prologue", 0)

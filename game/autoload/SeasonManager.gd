@@ -362,6 +362,92 @@ func get_player_season_rank() -> int:
 	return clampi(1 + higher_count, 1, 10)
 
 
+func get_driver_standings() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var player_team := GameState.get_team(GameState.selected_team_id)
+	var p_colors: Dictionary = player_team.get("colors", {})
+	var p_did := "%s_player" % GameState.selected_team_id
+	rows.append({
+		"driver_id": p_did,
+		"name": GameState.player_name,
+		"team_id": GameState.selected_team_id,
+		"team_name": str(player_team.get("name", "")),
+		"colors": p_colors,
+		"color": Color.from_string(str(p_colors.get("primary", "#FACC15")), Color.YELLOW),
+		"points": int(driver_points.get(p_did, 0)),
+		"is_player": true,
+	})
+
+	var tm_did := "%s_teammate" % GameState.selected_team_id
+	rows.append({
+		"driver_id": tm_did,
+		"name": str(player_team.get("lead_driver", "Напарник")),
+		"team_id": GameState.selected_team_id,
+		"team_name": str(player_team.get("name", "")),
+		"colors": p_colors,
+		"color": Color.from_string(str(p_colors.get("primary", "#FACC15")), Color.YELLOW),
+		"points": int(driver_points.get(tm_did, 0)),
+		"is_player": false,
+	})
+
+	for t: Variant in GameState.get_all_teams():
+		if not (t is Dictionary):
+			continue
+		var td: Dictionary = t
+		var tid := str(td.get("id", ""))
+		if tid == "" or tid == GameState.selected_team_id:
+			continue
+		var did := "%s_lead" % tid
+		var cols: Dictionary = td.get("colors", {})
+		rows.append({
+			"driver_id": did,
+			"name": str(td.get("lead_driver", "Пилот")),
+			"team_id": tid,
+			"team_name": str(td.get("name", "")),
+			"colors": cols,
+			"color": Color.from_string(str(cols.get("primary", "#94A3B8")), Color.GRAY),
+			"points": int(driver_points.get(did, 0)),
+			"is_player": false,
+		})
+
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var pa := int(a["points"])
+		var pb := int(b["points"])
+		if pa != pb:
+			return pa > pb
+		return bool(a["is_player"]) and not bool(b["is_player"])
+	)
+	return rows
+
+
+func get_constructor_standings() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	for t: Variant in GameState.get_all_teams():
+		if not (t is Dictionary):
+			continue
+		var td: Dictionary = t
+		var tid := str(td.get("id", ""))
+		var cols: Dictionary = td.get("colors", {})
+		rows.append({
+			"team_id": tid,
+			"name": str(td.get("name", "")),
+			"nation": str(td.get("nation", "")),
+			"colors": cols,
+			"color": Color.from_string(str(cols.get("primary", "#94A3B8")), Color.GRAY),
+			"points": int(constructor_points.get(tid, 0)),
+			"is_player": tid == GameState.selected_team_id,
+		})
+
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var pa := int(a["points"])
+		var pb := int(b["points"])
+		if pa != pb:
+			return pa > pb
+		return bool(a["is_player"]) and not bool(b["is_player"])
+	)
+	return rows
+
+
 func advance_to_next_round() -> void:
 	current_round = mini(current_round + 1, calendar.size() - 1)
 	weekend_phase = "vn_pre"

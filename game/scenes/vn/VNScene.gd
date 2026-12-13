@@ -323,7 +323,7 @@ func _run_until_wait() -> void:
 				return
 			"open_season_finale":
 				SaveManager.save_profile()
-				SceneRouter.go_to_main_menu()
+				SceneRouter.go_to_season_finale()
 				return
 			"go_main_menu":
 				SaveManager.save_profile()

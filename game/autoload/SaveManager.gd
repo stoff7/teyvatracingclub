@@ -66,6 +66,7 @@ func save_profile(path: String = SAVE_PATH) -> bool:
 		"difficulty": GameState.difficulty,
 		"assists": GameState.assists,
 		"chocolate_debt": GameState.chocolate_debt,
+		"chocolate_log": GameState.chocolate_log,
 		"story_flags": GameState.story_flags,
 		"car_upgrades": GameState.car_upgrades,
 		"in_career_mode": GameState.in_career_mode,
@@ -103,6 +104,10 @@ func load_profile(path: String = SAVE_PATH) -> bool:
 	if data.get("assists") is Dictionary:
 		GameState.assists = (data["assists"] as Dictionary).duplicate(true)
 	GameState.chocolate_debt = int(data.get("chocolate_debt", 0))
+	if data.get("chocolate_log") is Array:
+		GameState.chocolate_log = (data["chocolate_log"] as Array).duplicate(true)
+	else:
+		GameState.chocolate_log = []
 	if data.get("story_flags") is Dictionary:
 		GameState.story_flags = (data["story_flags"] as Dictionary).duplicate(true)
 	if data.get("car_upgrades") is Dictionary:

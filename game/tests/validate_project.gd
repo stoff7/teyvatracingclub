@@ -21,6 +21,7 @@ func _run_all() -> void:
 	_test_weather_controller()
 	_test_race_gameplay_fixes()
 	_test_season_weekend_flow()
+	_test_cutscenes_and_finale()
 	_test_save_manager_roundtrip()
 	_test_settings_roundtrip()
 	_test_scenes_load()
@@ -749,6 +750,7 @@ func _test_save_manager_roundtrip() -> void:
 
 	gs.set("selected_team_id", "liyue_jade")
 	gs.set("chocolate_debt", 3)
+	gs.set("chocolate_log", ["Переигровка в Мондштадте", "Срезка в Баку", "Штраф в Сузуке"])
 	gs.set("story_flags", {"el_plan": true})
 	var upg: Dictionary = gs.get("car_upgrades")
 	upg["speed"] = 2
@@ -762,6 +764,7 @@ func _test_save_manager_roundtrip() -> void:
 	# Сбрасываем значения в памяти и проверяем восстановление
 	gs.set("selected_team_id", "barbatos_williams")
 	gs.set("chocolate_debt", 0)
+	gs.set("chocolate_log", [])
 	gs.set("story_flags", {})
 	upg["speed"] = 0
 	sm.set("current_round", 0)
@@ -772,6 +775,8 @@ func _test_save_manager_roundtrip() -> void:
 	_assert(loaded, "SaveManager loads save file cleanly")
 	_assert(str(gs.get("selected_team_id")) == "liyue_jade", "SaveManager restores selected_team_id")
 	_assert(int(gs.get("chocolate_debt")) == 3, "SaveManager restores chocolate_debt")
+	var log_after: Array = gs.get("chocolate_log")
+	_assert(log_after.size() == 3 and str(log_after[1]) == "Срезка в Баку", "SaveManager restores chocolate_log")
 	var flags_after: Dictionary = gs.get("story_flags")
 	_assert(bool(flags_after.get("el_plan", false)), "SaveManager restores story_flags")
 	var upg_after: Dictionary = gs.get("car_upgrades")
@@ -794,6 +799,7 @@ func _test_scenes_load() -> void:
 		"res://scenes/vn/VNScene.tscn",
 		"res://scenes/weekend/WeekendHub.tscn",
 		"res://scenes/race/RaceScene.tscn",
+		"res://scenes/finale/SeasonFinale.tscn",
 	]:
 		var packed: Variant = load(scene_path)
 		var ok := packed is PackedScene and (packed as PackedScene).can_instantiate()
@@ -815,3 +821,79 @@ func _test_scenes_load() -> void:
 	ft.free()
 	sm.free()
 	slm.free()
+
+
+func _test_cutscenes_and_finale() -> void:
+	var dir_script := load("res://scripts/cutscenes/RaceCutsceneDirector.gd") as GDScript
+	var fin_script := load("res://scenes/finale/SeasonFinale.gd") as GDScript
+	_assert(dir_script != null and fin_script != null, "RaceCutsceneDirector.gd & SeasonFinale.gd load cleanly")
+	if dir_script == null or fin_script == null:
+		return
+
+	var director: Node3D = dir_script.new()
+	var dummy_car := Node3D.new()
+	var ret_cam := Camera3D.new()
+	root.add_child(director)
+	root.add_child(dummy_car)
+	root.add_child(ret_cam)
+
+	var finished_ids: Array[String] = []
+	director.cutscene_finished.connect(func(cid: String) -> void:
+		finished_ids.append(cid)
+	)
+
+	director.call("play_start_grid", dummy_car, Transform3D.IDENTITY, "МОНДШТАДТ", "Стартовая решётка", ret_cam)
+	var ap: AnimationPlayer = director.get("anim_player") as AnimationPlayer
+	_assert(str(director.get("active_cutscene")) == "start_grid" and ap != null and ap.has_animation("start_grid"), "Start grid cutscene builds AnimationPlayer track cleanly")
+	if ap != null and ap.has_animation("start_grid"):
+		_assert(ap.get_animation("start_grid").length >= 4.0, "Start grid animation duration ~5s (%.1fs)" % ap.get_animation("start_grid").length)
+
+	director.call("skip_cutscene")
+	_assert(str(director.get("active_cutscene")) == "" and finished_ids.has("start_grid"), "Skipping start_grid emits cutscene_finished and clears state")
+
+	director.call("play_pit_stop", dummy_car, 3.0, ret_cam)
+	_assert(str(director.get("active_cutscene")) == "pit_stop" and ap != null and ap.has_animation("pit_stop"), "Pit-stop cutscene builds orbit animation cleanly")
+	director.call("stop_cutscene", false)
+
+	var top3_sample: Array[Dictionary] = [
+		{"team_id": "red_boar", "name": "Кинич"},
+		{"team_id": "liyue_jade", "name": "Чжун Ли"},
+		{"team_id": "barbatos_williams", "name": "Юрио"},
+	]
+	director.call(
+		"play_podium_top3",
+		top3_sample,
+		Vector3(0.0, 200.0, 0.0),
+		"ПОДИУМ",
+		"Топ-3",
+		ret_cam,
+		false
+	)
+	var stage: Node = director.get("_podium_stage") as Node
+	var has_3_cars := stage != null and stage.get_node_or_null("PodiumCar_P1") != null and stage.get_node_or_null("PodiumCar_P2") != null and stage.get_node_or_null("PodiumCar_P3") != null
+	_assert(has_3_cars, "Podium Top-3 cutscene spawns all 3 liveried F1 cars")
+	director.call("stop_cutscene", false)
+	director.call("clear_podium_stage")
+
+	root.remove_child(ret_cam)
+	root.remove_child(dummy_car)
+	root.remove_child(director)
+	ret_cam.free()
+	dummy_car.free()
+	director.free()
+
+	var sm: Node = root.get_node("SeasonManager")
+	if sm != null:
+		var drv_table: Array = sm.call("get_driver_standings")
+		var con_table: Array = sm.call("get_constructor_standings")
+		_assert(drv_table.size() == 10, "SeasonManager driver standings contain 10 drivers (got %d)" % drv_table.size())
+		_assert(con_table.size() == 9, "SeasonManager constructor standings contain 9 teams (got %d)" % con_table.size())
+		if drv_table.size() >= 2:
+			_assert(int((drv_table[0] as Dictionary)["points"]) >= int((drv_table[1] as Dictionary)["points"]), "Driver standings sorted descending")
+
+	var rec_0 := str(fin_script.call("build_chocolate_receipt_text", "Юрио", "Barbatos Williams GP", 0, []))
+	var rec_2 := str(fin_script.call("build_chocolate_receipt_text", "Юрио", "Barbatos Williams GP", 2, ["Q1 в Баку", "Гонка в Монако"]))
+	var rec_5 := str(fin_script.call("build_chocolate_receipt_text", "Юрио", "Barbatos Williams GP", 5, ["Этап 1", "Этап 2"]))
+	_assert("0 шок." in rec_0 and "подарочная плитка" in rec_0.to_lower(), "Chocolate receipt formats 0 debt properly")
+	_assert("2 шок." in rec_2 and "Q1 в Баку" in rec_2 and "Гонка в Монако" in rec_2, "Chocolate receipt lists itemized restart reasons")
+	_assert("5 шок." in rec_5 and "5." in rec_5, "Chocolate receipt pads missing log lines up to exact debt")

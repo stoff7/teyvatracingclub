@@ -12,6 +12,7 @@ var assists: Dictionary = {
 	"abs": true,
 }
 var chocolate_debt: int = 0
+var chocolate_log: Array = []
 var story_flags: Dictionary = {}
 var car_upgrades: Dictionary = {
 	"speed": 0,
@@ -133,8 +134,11 @@ func get_random_radio_meme() -> String:
 
 func add_chocolate_debt(reason: String = "") -> int:
 	chocolate_debt += 1
-	if reason != "":
-		story_flags["last_chocolate_reason"] = reason
+	var entry := reason.strip_edges()
+	if entry == "":
+		entry = "Внеплановая апелляция #%d" % chocolate_debt
+	chocolate_log.append(entry)
+	story_flags["last_chocolate_reason"] = entry
 	SaveManager.save_profile()
 	chocolate_debt_changed.emit(chocolate_debt)
 	return chocolate_debt
@@ -150,6 +154,7 @@ func apply_display_settings() -> void:
 func reset_career_progress(keep_chocolate_debt: bool = true) -> void:
 	if not keep_chocolate_debt:
 		chocolate_debt = 0
+		chocolate_log.clear()
 	story_flags.clear()
 	car_upgrades = {
 		"speed": 0,

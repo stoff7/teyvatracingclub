@@ -12,6 +12,10 @@ var _base_fog_density: float = 0.0
 var _env: Environment
 var _rain_particles: CPUParticles3D
 var _ai_drivers: Array[AIDriver] = []
+var _cutscene: RaceCutsceneDirector
+var _in_start_cutscene: bool = false
+var _pending_finish_table: Array[Dictionary] = []
+var _pending_player_pos: int = 1
 
 # Стартовая процедура (5 красных огней)
 var _countdown_stage: int = 0 # 0..4 зажигаются огни, 5 пауза перед стартом, 6 гонка идёт
@@ -134,11 +138,22 @@ func _ready() -> void:
 			_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(), "Старт с хода! Покажи чистое время круга.", 4.0)
 	else:
 		_weather.on_lap_changed(1)
-		_show_radio(
-			"ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(),
-			"Стартуем P%d, %s! Следи за 5 огнями. [P] — пит-стоп, [E] — DRS со 2-го круга." % [_player_grid_slot + 1, GameState.player_name],
-			4.5
-		)
+		if _cutscene != null:
+			_in_start_cutscene = true
+			_lights_panel.visible = false
+			_cutscene.play_start_grid(
+				_car,
+				_track.get_start_transform(0),
+				"ГРАН-ПРИ: %s" % str(_track.track_config.get("nation", "ТЕЙВАТ")).to_upper(),
+				"Стартовая решётка • %s стартует P%d" % [GameState.player_name, _player_grid_slot + 1],
+				_car.camera
+			)
+		else:
+			_show_radio(
+				"ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(),
+				"Стартуем P%d, %s! Следи за 5 огнями. [P] — пит-стоп, [E] — DRS со 2-го круга." % [_player_grid_slot + 1, GameState.player_name],
+				4.5
+			)
 
 
 func _build_3d_world() -> void:
@@ -239,6 +254,11 @@ func _build_3d_world() -> void:
 	_rain_particles.mesh = drop_mesh
 	_rain_particles.position = Vector3(0, 10.0, -4.0)
 	_car.add_child(_rain_particles)
+
+	_cutscene = RaceCutsceneDirector.new()
+	_cutscene.name = "RaceCutsceneDirector"
+	add_child(_cutscene)
+	_cutscene.cutscene_finished.connect(_on_cutscene_finished)
 
 
 func _spawn_ai_grid() -> void:
@@ -776,6 +796,9 @@ func _process(delta: float) -> void:
 		return
 
 	if not _race_started:
+		if _in_start_cutscene:
+			_update_hud_values(delta)
+			return
 		_process_start_lights(delta)
 		_update_hud_values(delta)
 		return
@@ -909,6 +932,8 @@ func _update_player_pit_stop(delta: float) -> void:
 				_car.damage_system.repair_wings()
 				_pit_repair_wings = false
 			_pit_stops_count += 1
+			if _cutscene != null:
+				_cutscene.stop_cutscene(false)
 			_show_radio("ПИТ-УОЛЛ", "Готово, выезжай через PIT EXIT! Новые %s на трассе." % _pit_target_compound.to_upper(), 3.4)
 		return
 
@@ -931,6 +956,8 @@ func _update_player_pit_stop(delta: float) -> void:
 			_pit_stop_timer = _pit_stop_total
 			_pit_progress_panel.visible = true
 			AudioManager.play_sfx("res://assets/audio/sfx/pit_wheelgun.wav")
+			if _cutscene != null:
+				_cutscene.play_pit_stop(_car, _pit_stop_total, _car.camera)
 
 
 func _update_lap_tracking() -> void:
@@ -1340,7 +1367,42 @@ func _finish_race() -> void:
 		SeasonManager.record_race_finish(res)
 	else:
 		SaveManager.save_profile()
-	_show_finish_overlay(final_table, player_pos)
+	_pending_finish_table = final_table
+	_pending_player_pos = player_pos
+	if _cutscene != null and final_table.size() >= 1:
+		var top3: Array[Dictionary] = []
+		for i: int in range(mini(3, final_table.size())):
+			top3.append(final_table[i])
+		var p1_name := str(top3[0].get("name", "P1")) if top3.size() >= 1 else "---"
+		var p2_name := str(top3[1].get("name", "P2")) if top3.size() >= 2 else "---"
+		var p3_name := str(top3[2].get("name", "P3")) if top3.size() >= 3 else "---"
+		_cutscene.play_podium_top3(
+			top3,
+			Vector3(0.0, 220.0, 0.0),
+			"ПОДИУМ ГРАН-ПРИ: %s" % str(_track.track_config.get("nation", "ТЕЙВАТ")).to_upper(),
+			"P1 %s  •  P2 %s  •  P3 %s" % [p1_name, p2_name, p3_name],
+			_car.camera,
+			false
+		)
+	else:
+		_show_finish_overlay(final_table, player_pos)
+
+
+func _on_cutscene_finished(cutscene_id: String) -> void:
+	if cutscene_id == "start_grid":
+		_in_start_cutscene = false
+		_lights_panel.visible = true
+		_countdown_timer = 0.65
+		_show_radio(
+			"ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(),
+			"Стартуем P%d, %s! Следи за 5 огнями. [P] — пит-стоп, [E] — DRS со 2-го круга." % [_player_grid_slot + 1, GameState.player_name],
+			4.5
+		)
+	elif cutscene_id == "podium_top3":
+		if _cutscene != null:
+			_cutscene.clear_podium_stage()
+		if _finish_overlay == null:
+			_show_finish_overlay(_pending_finish_table, _pending_player_pos)
 
 
 func _finish_solo_session(lap_sec: float) -> void:

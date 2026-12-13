@@ -6,6 +6,7 @@ const SCENE_TEAM_SELECT: String = "res://scenes/menu/TeamSelect.tscn"
 const SCENE_VN: String = "res://scenes/vn/VNScene.tscn"
 const SCENE_WEEKEND: String = "res://scenes/weekend/WeekendHub.tscn"
 const SCENE_RACE: String = "res://scenes/race/RaceScene.tscn"
+const SCENE_FINALE: String = "res://scenes/finale/SeasonFinale.tscn"
 
 var _fade_layer: CanvasLayer
 var _fade_rect: ColorRect
@@ -48,6 +49,10 @@ func start_race(config: RaceConfig) -> void:
 
 func reload_current_race() -> void:
 	_change_scene(SCENE_RACE)
+
+
+func go_to_season_finale() -> void:
+	_change_scene(SCENE_FINALE)
 
 
 func _change_scene(scene_path: String) -> void:
