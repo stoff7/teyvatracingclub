@@ -430,6 +430,28 @@ func _test_race_gameplay_fixes() -> void:
 		if int(bot_fast.get("current_lap")) >= 2:
 			break
 	_assert(sim_lap_sec >= 19.5 and sim_lap_sec <= 25.5, "AI 'tutututu' Mondstadt flying lap is competitive (%.2fs in [19.5, 25.5])" % sim_lap_sec)
+
+	# 6b. Финишировавший бот едет круг остывания и отключает коллизию, не создавая стену на черте
+	bot_fast.set("finished", false)
+	bot_fast.set("_target_laps", 1)
+	bot_fast.set("current_lap", 1)
+	bot_fast.set("progress", 0.995)
+	bot_fast.set("current_speed", 65.0)
+	bot_fast.call("_set_collider_enabled", true)
+	bot_fast.call("sync_transform_from_progress")
+	for _c: int in range(6):
+		bot_fast.call("step_ai", 0.05, 0.0, false, Vector3(9999, 0, 9999), [bot_fast])
+	var fin_ok := bool(bot_fast.get("finished"))
+	var fin_time := float(bot_fast.get("finish_time"))
+	var fin_tprog := float(bot_fast.get("total_progress"))
+	var start_prog := float(bot_fast.get("progress"))
+	var col_node := bot_fast.get_node_or_null("AICollider") as CollisionObject3D
+	var col_disabled := col_node == null or col_node.collision_layer == 0
+	for _c: int in range(40):
+		bot_fast.call("step_ai", 0.05, 0.0, false, Vector3(9999, 0, 9999), [bot_fast])
+	var moved_m := fposmod(float(bot_fast.get("progress")) - start_prog, 1.0) * tb.get_track_length()
+	var metrics_frozen := is_equal_approx(float(bot_fast.get("finish_time")), fin_time) and is_equal_approx(float(bot_fast.get("total_progress")), fin_tprog)
+	_assert(fin_ok and col_disabled and moved_m >= 40.0 and metrics_frozen, "Finished AI disables collider & drives cooldown lap past finish line (moved %.1fm)" % moved_m)
 	bot_fast.free()
 
 	# 7. Реальное применение штрафа +15с на финише против недоехавшего близкого бота

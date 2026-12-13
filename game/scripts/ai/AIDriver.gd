@@ -103,6 +103,7 @@ func configure(
 	team_id = str(p_team.get("id", ""))
 	is_teammate = p_is_teammate
 	_target_laps = p_target_laps
+	_set_collider_enabled(true)
 
 	var colors: Dictionary = p_team.get("colors", {})
 	team_color = Color.from_string(str(colors.get("primary", "#64748B")), Color.GRAY)
@@ -266,6 +267,7 @@ func simulate_qualifying_hotlap(
 	current_lap_time = 0.0
 	best_lap_sec = 0.0
 	finished = false
+	_set_collider_enabled(true)
 	current_speed = 46.0
 	lane_offset = 0.0
 	target_lane_offset = 0.0
@@ -291,7 +293,10 @@ func simulate_qualifying_hotlap(
 
 
 func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: Vector3, all_bots: Array = [], player_state: Dictionary = {}) -> void:
-	if _controls_locked or track_builder == null or finished:
+	if _controls_locked or track_builder == null:
+		return
+	if finished:
+		_step_cooldown_lap(delta)
 		return
 
 	total_race_time += delta
@@ -492,10 +497,13 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 		if current_lap > _target_laps:
 			finished = true
 			finish_time = total_race_time + float(penalties_sec)
+			_set_collider_enabled(false)
 			finished_race.emit(self)
 
 	total_progress = (progress - 1.0) if current_lap == 0 else (float(current_lap - 1) + progress)
 	sync_transform_from_progress()
+	if finished:
+		return
 
 	# Заезд на обслуживание в свободный бокс своей команды (в рабочей полосе Working Lane)
 	if pit_requested and not waiting_in_pit_queue and not box_occupied and lane_offset >= 15.6:
@@ -511,6 +519,26 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 	tire_system.update_wear(delta, current_speed, (1.0 - corner_factor) * 1.4, is_braking, track_wetness, 7.5)
 	if car_visual != null:
 		car_visual.update_visuals(delta, current_speed, clampf((target_lane_offset - lane_offset) * 0.2, -0.6, 0.6), is_braking, drs_bonus > 1.01)
+
+
+func _set_collider_enabled(enabled: bool) -> void:
+	var body := get_node_or_null("AICollider") as CollisionObject3D
+	if body != null:
+		body.collision_layer = 1 if enabled else 0
+		body.collision_mask = 1 if enabled else 0
+
+
+func _step_cooldown_lap(delta: float) -> void:
+	var track_len := track_builder.get_track_length()
+	var max_lane := maxf(2.0, track_builder.get_half_road_width() - 2.0)
+	var cool_target := 36.0 * compute_corner_factor(progress)
+	current_speed = move_toward(current_speed, cool_target, 26.0 * delta)
+	var side_sign := -1.0 if (abs(driver_id.hash()) % 2 == 0) else 1.0
+	lane_offset = lerpf(lane_offset, side_sign * max_lane * 0.72, clampf(delta * 2.5, 0.0, 1.0))
+	progress = fposmod(progress + (current_speed * delta) / maxf(1.0, track_len), 1.0)
+	sync_transform_from_progress()
+	if car_visual != null:
+		car_visual.update_visuals(delta, current_speed, 0.0, current_speed > cool_target + 4.0, false)
 
 
 func _is_team_box_occupied(all_bots: Array, player_state: Dictionary) -> bool:
