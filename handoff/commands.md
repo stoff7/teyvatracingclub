@@ -11,15 +11,34 @@
   ```
 
 ## Проверки и тесты (Headless)
-- Первичный импорт / обновление кэша `class_name` после добавления новых классов:
+*(В песочнице/автоматических скриптах удобно указывать `HOME=/tmp/godot_home`, чтобы Godot не упирался в домашние конфиги).*
+
+- Первичный импорт / обновление кэша `class_name` и `.import` после добавления ассетов или классов:
   ```bash
-  godot --headless --path game --import --quit
+  HOME=/tmp/godot_home godot --headless --path game --import --quit
   ```
 - Проверка загрузки проекта и Autoload без ошибок GDScript:
   ```bash
-  godot --headless --path game --quit
+  HOME=/tmp/godot_home godot --headless --path game --quit
   ```
-- Запуск автотестов данных, контрактов, `DamageSystem`, `TrackBuilder` и сцен:
+- Запуск полного набора автотестов (JSON, 9 трасс, физика, ИИ, стюард, аудио мотора, ВН, сохранения, сцены):
   ```bash
-  godot --headless --path game --script res://tests/validate_project.gd
+  HOME=/tmp/godot_home godot --headless --path game --script res://tests/validate_project.gd
+  ```
+
+## Сборка под Windows x64 (`build/`)
+*(Требуются шаблоны Godot `4.8.stable` в `Export Templates/4.8.stable` внутри `$HOME/Library/Application Support/Godot/export_templates/4.8.stable` — для `HOME=/tmp/godot_home` уже распакованы Windows-шаблоны).*
+
+- Экспорт standalone `.exe` (со вшитым `.pck`) и упаковка ZIP-архива:
+  ```bash
+  mkdir -p build/windows
+  HOME=/tmp/godot_home godot --headless --path game --import --quit
+  HOME=/tmp/godot_home godot --headless --path game --export-release "Windows Desktop" ../build/windows/TeyvatRacingClub.exe
+  (cd build/windows && zip -9 ../TeyvatRacingClub-Windows-x64.zip TeyvatRacingClub.exe)
+  ```
+
+## Прочие локальные инструменты
+- Yandex Cloud CLI (если понадобится перелогин для проекта `music maker`):
+  ```bash
+  /Users/staslisicin/yandex-cloud/bin/yc resource-manager folder list
   ```

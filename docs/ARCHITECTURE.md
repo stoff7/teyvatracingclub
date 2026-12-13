@@ -33,6 +33,9 @@
 ### ADR-06: Graceful Fallback для всех внешних ассетов
 - Вспомогательный загрузчик `AssetResolver` при запросе портрета, фона, логотипа, 3D-модели или звука сначала ищет файл в `res://assets/...`. Если файл ещё не добавлен — возвращает сгенерированный программно плейсхолдер (цветную плашку с подписью, примитивный болид в цветах команды, тишину).
 
+### ADR-07: Изолированный 6-игроковый онлайн-мультиплеер (`WebSocketPeer` + внешний релей) *(запланировано)*
+- Онлайн-режим «Быстрый Гран-при (до 6 игроков + ИИ-боты до 10 машин)» выделяется в отдельный модуль (`NetworkManager`, `MultiplayerLobby`, `RemoteCarProxy`) поверх встроенного `WebSocketPeer` (`wss://`) и тонкого Python-релея (Render.com Free), не затрагивая одиночную ВН-кампанию, `SeasonManager` и `chocolate_debt` (подробный план в `handoff/multiplayer-plan.md`).
+
 ---
 
 ## 2. Структура директорий проекта
@@ -66,19 +69,19 @@ teyvatracingclub/
     │   ├── tracks/              # 9 JSON-конфигов трасс (точки Path3D, палитра, DRS)
     │   └── dialogues/           # JSON-сценарии ВН по главам и командным веткам
     ├── scenes/
-    │   ├── menu/                # Главное меню, выбор команды, таблица чемпионата
-    │   ├── vn/                  # Сцена визуальной новеллы
-    │   ├── weekend/             # Свободная практика (выбор/скип), экран стратегии, подиум
-    │   ├── race/                # 3D-мир гонки, префаб болида игрока/ИИ, пит-лейн
-    │   ├── ui/                  # HUD гонки, CarTelemetryWidget, тим-радио, пауза, туториал
-    │   └── cutscenes/           # 5-секундные 3D-пролёты на AnimationPlayer
+    │   ├── menu/                # Главное меню, выбор команды
+    │   ├── vn/                  # Сцена визуальной новеллы (VNRunner)
+    │   ├── weekend/             # Экран уик-энда (практика, Q1/Q2, стратегия, таблица)
+    │   ├── race/                # 3D-мир гонки, пит-лейн, HUD
+    │   └── finale/              # Финал чемпионата и «Чек FIA на шоколадки»
     ├── scripts/
     │   ├── contracts/           # RaceConfig.gd, RaceResult.gd
-    │   ├── physics/             # F1CarController.gd, DamageSystem.gd, TireSystem.gd
-    │   ├── ai/                  # AIDriver.gd, AIStrategyPlanner.gd
-    │   ├── track/               # TrackBuilder.gd (@tool), WeatherController.gd, PitLane.gd
-    │   ├── vn/                  # VNRunner.gd
-    │   └── telemetry/           # CarTelemetryWidget.gd, RaceHUD.gd
+    │   ├── cutscenes/           # RaceCutsceneDirector.gd (5-сек AnimationPlayer катсцены)
+    │   ├── physics/             # F1CarController.gd, F1CarVisual.gd, F1EngineAudio.gd, DamageSystem.gd, TireSystem.gd, StewardSystem.gd
+    │   ├── ai/                  # AIDriver.gd
+    │   ├── track/               # TrackBuilder.gd (@tool), TrackMaterialLibrary.gd, TrackEnvironmentBuilder.gd, WeatherController.gd
+    │   ├── telemetry/           # CarTelemetryWidget.gd, F1TimingTower.gd, MinimapWidget.gd
+    │   └── ui/                  # GenshinTheme.gd, SaveLoadModal.gd, SettingsModal.gd, TutorialModal.gd
     ├── assets/                  # Подключаемые 2D, 3D, Audio, Video файлы (см. ASSETS_SPEC.md)
     └── tests/                   # Headless-скрипты валидации JSON, контрактов и физики
 ```
@@ -217,9 +220,10 @@ teyvatracingclub/
   - при столкновении с барьером/машиной угол удара относительно носа болида определяет поражённый узел (Перед Л / Перед П / Зад / Шасси / СУ) с коротким кулдауном 0.5 сек, чтобы не нанести двойной урон за одно касание.
 
 ### 5.3. ИИ соперников (`AIDriver.gd`)
-- 9 ИИ-болидов двигаются по предрасчитанной кривой трассы с индивидуальным боковым смещением (`lane_offset`) для обгонов и защиты.
-- Темп каждой машины задаётся базовым рейтингом команды из `teams.json` × множитель сложности (`rookie: 0.84`, `racer: 0.96`, `tutututu: 1.04`) + мягкое сглаживание разрывов, чтобы гонка оставалась плотной.
-- ИИ-планировщик (`AIStrategyPlanner.gd`) сам заезжает на пит-лейн, когда износ шин ниже 22% или начинается сильный дождь.
+- 9 ИИ-болидов двигаются по предрасчитанной кривой трассы с индивидуальным боковым смещением (`lane_offset`) для уворотов, обгонов, обороны и пит-стопов в 2-полосном пит-лейне.
+- Темп каждой машины задаётся базовым рейтингом команды из `teams.json` × множитель сложности (`rookie: 0.88`, `racer: 1.00`, `tutututu: 1.11`, с бонусом `+0.03` для Red Boar) + мягкое сглаживание разрывов, чтобы гонка оставалась плотной.
+- После пересечения финишной черты бот отключает коллизию `AICollider` и плавно уходит на круг остывания вдоль края трассы (`_step_cooldown_lap`), не блокируя финишную черту.
+- Питы ИИ планируются по стратегии старта (`soft`/`medium`/`hard`), деградации шин, критическим повреждениям крыльев и дождю.
 
 ### 5.4. Погода и сценарий шамачурлов
 - `WeatherController.gd` управляет параметром `track_wetness` (`0.0` сухо → `1.0` ливень), интенсивностью частиц дождя, туманом и освещением.

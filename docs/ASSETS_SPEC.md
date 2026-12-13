@@ -27,15 +27,16 @@
 | `varka` | **Варка** | Босс/пилот Нод-Края | **P0** | `neutral.png`, `happy.png`, `tense.png` |
 | `zhongli` | **Чжун Ли** | Пилот Ли Юэ (архетип Алонсо) | **P0** | `neutral.png`, `happy.png`, `tense.png` |
 | `furina` | **Фурина** | Босс Фонтейна (архетип Тото) | **P0** | `neutral.png`, `happy.png`, `tense.png` |
-| `neuvillette` | **Нёвиллет** | Главный Стюард FIA | **P0** | `neutral.png`, `tense.png` |
+| `neuvillette` | **Нёвиллет** | Главный Стюард FIA | **P0** | `neutral.png`, `happy.png`, `tense.png` |
 | `venti` | **Венти** | Босс Мондштадта | **P1** | `neutral.png`, `happy.png` |
 | `diluc` | **Дилюк** | Пилот Мондштадта | **P1** | `neutral.png`, `tense.png` |
 | `kaeya` | **Кэйа** | Напарник/инженер Мондштадта | **P1** | `neutral.png`, `happy.png` |
 | `raiden` | **Райдэн Эи** | Босс Инадзумы | **P1** | `neutral.png`, `tense.png` |
 | `ayato` | **Камисато Аято** | Пилот Инадзумы | **P1** | `neutral.png`, `happy.png` |
+| `yaemiko` | **Яэ Мико** | Инженер Инадзумы | **P1** | `neutral.png`, `happy.png` |
 | `nahida` | **Нахида** | Босс Сумеру (Лес) | **P1** | `neutral.png`, `happy.png` |
 | `alhaitham` | **Аль-Хайтам** | Пилот Сумеру (Лес) | **P1** | `neutral.png`, `tense.png` |
-| `kaveh` | **Кавех** | Напарник/инженер Сумеру | **P1** | `neutral.png`, `tense.png` |
+| `kaveh` | **Кавех** | Напарник/инженер Сумеру | **P1** | `neutral.png`, `happy.png`, `tense.png` |
 | `cyno` | **Сайно** | Босс/пилот Сумеру (Пустыня) | **P1** | `neutral.png`, `happy.png` |
 | `tighnari` | **Тигнари** | Инженер (прогноз шамачурлов) | **P1** | `neutral.png`, `tense.png` |
 | `wriothesley` | **Ризли** | Пилот Фонтейна | **P1** | `neutral.png`, `happy.png` |
@@ -119,17 +120,18 @@
 | `tutututu_meme.ogg` | Короткий отрывок / пародия на джингл «Макс Ферстаппен» (5–10 сек) | **P0** |
 
 ### 3.2. Звуковые эффекты (`game/assets/audio/sfx/`)
-| Файл | Назначение | Приоритет |
-|---|---|---|
-| `engine_loop.wav` | Ровная зацикленная дорожка ревущего мотора F1 (код будет менять `pitch_scale` от оборотов!) | **P0** |
-| `tire_screech.wav` | Зацикленный визг шин в заносе | **P0** |
-| `crash_light.wav`, `crash_heavy.wav` | Удары о барьер или другой болид | **P0** |
-| `start_beep.wav`, `start_go.wav` | Писк загорания красных огней + сигнал «Lights out!» | **P0** |
-| `radio_beep_in.wav`, `radio_beep_out.wav` | Характерный писк тим-радио F1 | **P0** |
-| `pit_wheelgun.wav` | Звук пневмогайковёрта на пит-стопе | **P1** |
-| `rain_loop.wav` | Зацикленный шум дождя | **P1** |
-| `chocolate_deal.wav` | Комичный звон / кассовый чек для кнопки «Переиграть за шоколадку» | **P0** |
-| `ui_click.wav` | Лёгкий клик интерфейса | **P1** |
+| Файл | Назначение | Приоритет | Статус |
+|---|---|---|---|
+| `engine_idle.wav`, `engine_mid.wav`, `engine_high.wav`, `engine_loop.wav` | Многослойные бесшовные лупы мотора F1 (`domasx2` CC0 + `scipy`, управляется `F1EngineAudio.gd`) | **P0** | `[x]` Готовы |
+| `engine_shift_up.wav`, `engine_shift_down.wav` | Удар переключения вверх и перегазовка при понижении передачи | **P0** | `[x]` Готовы |
+| `crash_light.wav`, `crash_heavy.wav` | Удары о барьер или другой болид | **P0** | `[x]` Готовы |
+| `start_beep.wav`, `start_go.wav` | Писк загорания красных огней + сигнал «Lights out!» | **P0** | `[x]` Готовы |
+| `radio_beep_in.wav` | Характерный писк тим-радио F1 | **P0** | `[x]` Готов |
+| `pit_wheelgun.wav` | Звук пневмогайковёрта на пит-стопе | **P1** | `[x]` Готов |
+| `chocolate_deal.wav` | Комичный звон / кассовый чек для кнопки «Переиграть за шоколадку» | **P0** | `[x]` Готов |
+| `tire_screech.wav` | Зацикленный визг шин в заносе | **P1** | `[ ]` Опционально |
+| `rain_loop.wav` | Зацикленный шум дождя | **P1** | `[ ]` Опционально |
+| `ui_click.wav` | Лёгкий клик интерфейса | **P1** | `[ ]` Опционально |
 
 ---
 
