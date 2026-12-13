@@ -180,6 +180,48 @@ func _test_track_json_and_builder() -> void:
 					break
 			_assert(props_clear, "%s all BiomeScenery props clear of track" % tid)
 
+		var gnd_mesh := tb.get_node_or_null("GeneratedTrack/Ground/GroundMesh") as MeshInstance3D
+		var gnd_mat := gnd_mesh.material_override as StandardMaterial3D if gnd_mesh != null else null
+		_assert(gnd_mat != null and gnd_mat.albedo_texture != null and gnd_mat.normal_texture != null, "%s ground has PBR albedo & normal textures" % tid)
+
+		var runoff_mesh := tb.get_node_or_null("GeneratedTrack/RunoffMesh") as MeshInstance3D
+		var runoff_mat := runoff_mesh.material_override as StandardMaterial3D if runoff_mesh != null else null
+		_assert(runoff_mat != null and runoff_mat.albedo_texture != null, "%s RunoffMesh has PBR texture" % tid)
+
+		var offtrack := tb.get_node_or_null("GeneratedTrack/OffTrackDecor")
+		var has_mountains := offtrack != null and offtrack.get_node_or_null("HorizonMountains") != null
+		var has_clouds := offtrack != null and offtrack.get_node_or_null("CloudLayer") != null
+		var tree_count := 0
+		var decor_clear := true
+		var bad_decor := ""
+		if offtrack != null:
+			for child: Node in offtrack.get_children():
+				if child is MultiMeshInstance3D:
+					var mmi := child as MultiMeshInstance3D
+					if mmi.multimesh != null:
+						if child.name.begins_with("TreeTrunks_"):
+							tree_count += mmi.multimesh.instance_count
+						if child.name.begins_with("TreeTrunks_") or child.name == "BiomeRocks" or child.name == "MidgroundHills":
+							var pts_v: Variant = mmi.get_meta("instance_origins", PackedVector3Array())
+							var origins: PackedVector3Array = pts_v if (pts_v is PackedVector3Array) else PackedVector3Array()
+							if origins.size() != mmi.multimesh.instance_count:
+								decor_clear = false
+								bad_decor = "%s origins size mismatch (%d != %d)" % [child.name, origins.size(), mmi.multimesh.instance_count]
+							else:
+								for idx: int in range(mmi.multimesh.instance_count):
+									var live_p3 := mmi.multimesh.get_instance_transform(idx).origin
+									var p3 := live_p3 if live_p3 != Vector3.ZERO else origins[idx]
+									var closest := tb.path_node.curve.get_closest_point(p3)
+									var d := Vector2(p3.x - closest.x, p3.z - closest.z).length()
+									if d < wo + 2.0:
+										decor_clear = false
+										bad_decor = "%s[%d] d=%.2f (need >= %.2f) p=%s" % [child.name, idx, d, wo + 2.0, str(p3)]
+										break
+				if not decor_clear:
+					break
+		_assert(has_mountains and has_clouds and tree_count >= 40, "%s OffTrackDecor has HorizonMountains, CloudLayer & >=40 trees (got %d)" % [tid, tree_count])
+		_assert(decor_clear, "%s all OffTrackDecor trees/rocks/hills clear of road (%s)" % [tid, bad_decor])
+
 		if sm != null:
 			var ref_lap := float(sm.call("get_reference_lap_sec", tid))
 			var def_laps := int(sm.call("get_track_default_laps", tid))

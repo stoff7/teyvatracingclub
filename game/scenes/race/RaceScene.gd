@@ -186,22 +186,28 @@ func _build_3d_world() -> void:
 	var sky_gnd := Color.from_string(str(cfg_t.get("sky_ground_color", cfg_t.get("ground_color", "#3F6212"))), Color(0.25, 0.38, 0.07))
 	sky_mat.ground_horizon_color = sky_gnd
 	sky_mat.ground_bottom_color = sky_gnd.darkened(0.35)
+	sky_mat.sun_angle_max = 8.0
+	sky_mat.sun_curve = 0.12
 	sky.sky_material = sky_mat
 	_env.sky = sky
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	_env.ambient_light_energy = float(cfg_t.get("ambient_energy", 0.72))
+	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	_env.tonemap_exposure = 1.06
+	_env.adjustment_enabled = true
+	_env.adjustment_saturation = 1.08
+	_env.adjustment_contrast = 1.03
 	_env.glow_enabled = true
 	_env.glow_bloom = 0.15
 	_env.glow_intensity = 0.45
 	_env.glow_hdr_threshold = 1.15
 
 	var fog_on := bool(cfg_t.get("fog_enabled", false))
-	_base_fog_density = float(cfg_t.get("fog_density", 0.0005))
-	if fog_on:
-		_env.fog_enabled = true
-		_env.fog_light_color = Color.from_string(str(cfg_t.get("fog_color", cfg_t.get("sky_horizon", "#BAE6FD"))), Color(0.7, 0.8, 0.9))
-		_env.fog_density = _base_fog_density
-		_env.fog_aerial_perspective = 0.35
+	_base_fog_density = float(cfg_t.get("fog_density", 0.00024)) if fog_on else 0.00022
+	_env.fog_enabled = true
+	_env.fog_light_color = Color.from_string(str(cfg_t.get("fog_color", cfg_t.get("sky_horizon", "#BAE6FD"))), Color(0.7, 0.8, 0.9))
+	_env.fog_density = _base_fog_density
+	_env.fog_aerial_perspective = 0.45 if not fog_on else 0.38
 
 	var world_env := WorldEnvironment.new()
 	world_env.environment = _env
@@ -277,6 +283,24 @@ func _setup_biome_particles(biome: String) -> void:
 	var p_vel_min := 1.8
 	var p_vel_max := 3.6
 	match biome:
+		"mondstadt":
+			p_col = Color(0.98, 0.99, 0.94, 0.80)
+			p_size = Vector3(0.08, 0.08, 0.08)
+			p_dir = Vector3(0.7, -0.35, 0.2)
+			p_grav = Vector3(0.3, -0.25, 0.1)
+			p_vel_min = 1.6
+			p_vel_max = 3.2
+		"liyue":
+			p_col = Color(0.96, 0.68, 0.18, 0.85)
+			p_size = Vector3(0.14, 0.04, 0.12)
+		"fontaine":
+			p_col = Color(0.80, 0.94, 1.0, 0.65)
+			emit_energy = 0.8
+			p_size = Vector3(0.07, 0.07, 0.07)
+			p_dir = Vector3(0.0, 0.3, 0.0)
+			p_grav = Vector3(0.0, -0.2, 0.0)
+			p_vel_min = 0.9
+			p_vel_max = 1.8
 		"inazuma":
 			p_col = Color(0.98, 0.68, 0.84, 0.85)
 		"sumeru_forest":

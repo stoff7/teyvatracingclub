@@ -145,14 +145,15 @@ func _build_ground() -> void:
 		center_z = (min_z + max_z) * 0.5
 
 	var mesh_inst := MeshInstance3D.new()
+	mesh_inst.name = "GroundMesh"
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(3600.0, 3600.0)
 	mesh_inst.mesh = plane
 	mesh_inst.position = Vector3(center_x, -0.05, center_z)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color.from_string(str(track_config.get("ground_color", "#3F6212")), Color(0.25, 0.38, 0.07))
-	mat.roughness = float(track_config.get("ground_roughness", 0.95))
-	mesh_inst.material_override = mat
+	var biome := str(track_config.get("biome", track_id))
+	var gnd_col := Color.from_string(str(track_config.get("ground_color", "#3F6212")), Color(0.25, 0.38, 0.07))
+	var gnd_rough := float(track_config.get("ground_roughness", 0.95))
+	mesh_inst.material_override = TrackMaterialLibrary.get_ground_material(biome, gnd_col, gnd_rough)
 	ground_body.add_child(mesh_inst)
 	_generated_root.add_child(ground_body)
 
@@ -195,6 +196,9 @@ func _build_road_curbs_and_barriers() -> void:
 
 	var st_pit_divider := SurfaceTool.new()
 	st_pit_divider.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var st_runoff := SurfaceTool.new()
+	st_runoff.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	var collider_body := StaticBody3D.new()
 	collider_body.name = "BarrierColliders"
@@ -322,6 +326,36 @@ func _build_road_curbs_and_barriers() -> void:
 				Vector3.UP
 			)
 
+		# Зоны вылета / гравийные ловушки между поребриком и отбойником
+		var runoff_in := outer_w - 0.06
+		var runoff_out := _wall_offset + 0.35
+		if runoff_out > runoff_in:
+			_add_quad_uv(
+				st_runoff,
+				pa - ra * runoff_out + Vector3(0, 0.010, 0),
+				pa - ra * runoff_in + Vector3(0, 0.010, 0),
+				pb - rb * runoff_in + Vector3(0, 0.010, 0),
+				pb - rb * runoff_out + Vector3(0, 0.010, 0),
+				Vector3.UP,
+				Vector2(0.0, v0),
+				Vector2(1.0, v0),
+				Vector2(1.0, v1),
+				Vector2(0.0, v1)
+			)
+			if not in_pit_span:
+				_add_quad_uv(
+					st_runoff,
+					pa + ra * runoff_in + Vector3(0, 0.010, 0),
+					pa + ra * runoff_out + Vector3(0, 0.010, 0),
+					pb + rb * runoff_out + Vector3(0, 0.010, 0),
+					pb + rb * runoff_in + Vector3(0, 0.010, 0),
+					Vector3.UP,
+					Vector2(0.0, v0),
+					Vector2(1.0, v0),
+					Vector2(1.0, v1),
+					Vector2(0.0, v1)
+				)
+
 		# Полотно пит-лейна и пит-уолл справа на [0.905, 0.110]
 		if in_pit_span:
 			var pit_in_a := _pit_inner_x(ta, half_road)
@@ -342,7 +376,7 @@ func _build_road_curbs_and_barriers() -> void:
 			)
 			# Пит-уолл между основной трассой и пит-лейном
 			if in_pit_wall_span:
-				_add_barrier_segment(st_wall, collider_body, pa, pb, ra, rb, 9.6, 0.75, 1.1, 1.0)
+				_add_barrier_segment(st_wall, collider_body, pa, pb, ra, rb, 9.6, 0.75, 1.1, 1.0, v0, v1)
 				# Разделительная линия между Fast Lane (слева) и Working Lane боксов (справа)
 				_add_quad(
 					st_pit_divider,
@@ -360,7 +394,7 @@ func _build_road_curbs_and_barriers() -> void:
 			if side > 0.0 and in_pit_span:
 				off_a = _pit_outer_x(ta)
 				off_b = _pit_outer_x(fposmod(ta + 1.0 / float(count), 1.0))
-			_add_barrier_segment_tapered(st_wall, collider_body, pa, pb, ra, rb, off_a, off_b, wall_w, wall_h, side)
+			_add_barrier_segment_tapered(st_wall, collider_body, pa, pb, ra, rb, off_a, off_b, wall_w, wall_h, side, v0, v1)
 
 			# Верхняя сетка безопасности над отбойником + опоры каждые 9 м
 			var f_a := pa + ra * ((off_a + wall_w * 0.5) * side)
@@ -377,15 +411,38 @@ func _build_road_curbs_and_barriers() -> void:
 				var p_basis := Basis.looking_at(fa, Vector3.UP)
 				fence_posts.append(Transform3D(p_basis, f_a + Vector3(0, wall_h + 0.7, 0)))
 
+	var biome := str(track_config.get("biome", track_id))
+	var accent_col := Color.from_string(str(track_config.get("curb_primary", "#DC2626")), Color.RED)
+	var wall_col := Color.from_string(str(track_config.get("wall_color", "#CBD5E1")), Color.LIGHT_GRAY)
+	var asphalt_n := TrackMaterialLibrary.get_asphalt_normal_texture()
+
 	_base_asphalt_color = Color.from_string(str(track_config.get("asphalt_color", "#262930")), Color(0.15, 0.16, 0.19))
 	_road_mat = _finalize_mesh(st_road, "RoadMesh", _base_asphalt_color, 0.85, _get_asphalt_texture())
+	_road_mat.normal_enabled = true
+	_road_mat.normal_texture = asphalt_n
+	_road_mat.normal_scale = 0.32
 	_pit_lane_mat = _finalize_mesh(st_pit_road, "PitLaneRoadMesh", _base_asphalt_color.darkened(0.08), 0.82, _get_asphalt_texture())
+	_pit_lane_mat.normal_enabled = true
+	_pit_lane_mat.normal_texture = asphalt_n
+	_pit_lane_mat.normal_scale = 0.30
+
+	var runoff_inst := MeshInstance3D.new()
+	runoff_inst.name = "RunoffMesh"
+	runoff_inst.mesh = st_runoff.commit()
+	runoff_inst.material_override = TrackMaterialLibrary.get_runoff_material(biome)
+	_generated_root.add_child(runoff_inst)
+
 	_finalize_mesh(st_lines, "TrackLinesMesh", Color(0.94, 0.96, 0.98), 0.55)
 	_finalize_mesh(st_pit_divider, "PitDividerMesh", Color(0.95, 0.85, 0.35), 0.55)
-	_finalize_mesh(st_curb_a, "CurbPrimaryMesh", Color.from_string(str(track_config.get("curb_primary", "#DC2626")), Color.RED), 0.7)
+	_finalize_mesh(st_curb_a, "CurbPrimaryMesh", accent_col, 0.7)
 	_finalize_mesh(st_curb_b, "CurbSecondaryMesh", Color.from_string(str(track_config.get("curb_secondary", "#F8FAFC")), Color.WHITE), 0.7)
 	_finalize_mesh(st_drs, "DRSLinesMesh", Color(0.13, 0.85, 0.45), 0.5)
-	_finalize_mesh(st_wall, "BarrierMesh", Color.from_string(str(track_config.get("wall_color", "#CBD5E1")), Color.LIGHT_GRAY), 0.5)
+
+	var barrier_inst := MeshInstance3D.new()
+	barrier_inst.name = "BarrierMesh"
+	barrier_inst.mesh = st_wall.commit()
+	barrier_inst.material_override = TrackMaterialLibrary.get_barrier_material(wall_col, accent_col)
+	_generated_root.add_child(barrier_inst)
 
 	var fence_mat := _finalize_mesh(st_fence, "CatchFenceMesh", Color(0.12, 0.14, 0.18, 0.28), 0.5)
 	fence_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -564,11 +621,11 @@ func _in_wrapped_range(t: float, start_t: float, end_t: float) -> bool:
 	return w >= start_t or w <= end_t
 
 
-func _add_barrier_segment(st_wall: SurfaceTool, collider_body: StaticBody3D, pa: Vector3, pb: Vector3, ra: Vector3, rb: Vector3, offset: float, wall_w: float, wall_h: float, side: float) -> void:
-	_add_barrier_segment_tapered(st_wall, collider_body, pa, pb, ra, rb, offset, offset, wall_w, wall_h, side)
+func _add_barrier_segment(st_wall: SurfaceTool, collider_body: StaticBody3D, pa: Vector3, pb: Vector3, ra: Vector3, rb: Vector3, offset: float, wall_w: float, wall_h: float, side: float, v0: float = 0.0, v1: float = 1.0) -> void:
+	_add_barrier_segment_tapered(st_wall, collider_body, pa, pb, ra, rb, offset, offset, wall_w, wall_h, side, v0, v1)
 
 
-func _add_barrier_segment_tapered(st_wall: SurfaceTool, collider_body: StaticBody3D, pa: Vector3, pb: Vector3, ra: Vector3, rb: Vector3, off_a: float, off_b: float, wall_w: float, wall_h: float, side: float) -> void:
+func _add_barrier_segment_tapered(st_wall: SurfaceTool, collider_body: StaticBody3D, pa: Vector3, pb: Vector3, ra: Vector3, rb: Vector3, off_a: float, off_b: float, wall_w: float, wall_h: float, side: float, v0: float = 0.0, v1: float = 1.0) -> void:
 	var inner_a := pa + ra * (off_a * side)
 	var inner_b := pb + rb * (off_b * side)
 	var outer_a := pa + ra * ((off_a + wall_w) * side)
@@ -577,11 +634,11 @@ func _add_barrier_segment_tapered(st_wall: SurfaceTool, collider_body: StaticBod
 	var inward_norm := -ra * side
 
 	if side < 0.0:
-		_add_quad(st_wall, inner_a, inner_b, inner_b + top_off, inner_a + top_off, inward_norm)
-		_add_quad(st_wall, outer_a + top_off, inner_a + top_off, inner_b + top_off, outer_b + top_off, Vector3.UP)
+		_add_quad_uv(st_wall, inner_a, inner_b, inner_b + top_off, inner_a + top_off, inward_norm, Vector2(v0, 0.0), Vector2(v1, 0.0), Vector2(v1, 1.0), Vector2(v0, 1.0))
+		_add_quad_uv(st_wall, outer_a + top_off, inner_a + top_off, inner_b + top_off, outer_b + top_off, Vector3.UP, Vector2(v0, 0.92), Vector2(v0, 0.98), Vector2(v1, 0.98), Vector2(v1, 0.92))
 	else:
-		_add_quad(st_wall, inner_b, inner_a, inner_a + top_off, inner_b + top_off, inward_norm)
-		_add_quad(st_wall, inner_a + top_off, outer_a + top_off, outer_b + top_off, inner_b + top_off, Vector3.UP)
+		_add_quad_uv(st_wall, inner_b, inner_a, inner_a + top_off, inner_b + top_off, inward_norm, Vector2(v1, 0.0), Vector2(v0, 0.0), Vector2(v0, 1.0), Vector2(v1, 1.0))
+		_add_quad_uv(st_wall, inner_a + top_off, outer_a + top_off, outer_b + top_off, inner_b + top_off, Vector3.UP, Vector2(v0, 0.92), Vector2(v0, 0.98), Vector2(v1, 0.98), Vector2(v1, 0.92))
 
 	var seg_dir := (inner_b - inner_a)
 	var seg_len := seg_dir.length()
@@ -830,6 +887,14 @@ func _build_start_gantry() -> void:
 	_generated_root.add_child(gantry)
 
 
+func is_clear_of_track(world_pos: Vector3, min_clearance: float) -> bool:
+	return _is_clear_of_track(world_pos, min_clearance)
+
+
+func try_make_prop_transform(t: float, side: float, lateral_dist: float, min_clearance: float) -> Dictionary:
+	return _try_make_prop_transform(t, side, lateral_dist, min_clearance)
+
+
 func _is_clear_of_track(world_pos: Vector3, min_clearance: float) -> bool:
 	if path_node == null or path_node.curve == null or _baked_length <= 0.0:
 		return false
@@ -997,123 +1062,134 @@ func _build_scenery_props() -> void:
 	if bool(track_config.get("has_floodlights", false)):
 		_build_floodlights(scenery_root)
 
+	var offtrack_root := Node3D.new()
+	offtrack_root.name = "OffTrackDecor"
+	_generated_root.add_child(offtrack_root)
+	TrackEnvironmentBuilder.build_world_decor(self, scenery_root, offtrack_root)
+
 
 func _build_biome_mondstadt(root: Node3D) -> void:
-	var trunk_mat := _make_mat(Color(0.42, 0.28, 0.16), 0.9)
-	var crown_mat := _make_mat(Color(0.16, 0.48, 0.18), 0.85)
-	var stone_mat := _make_mat(Color(0.86, 0.84, 0.78), 0.85)
-	var roof_mat := _make_mat(Color(0.75, 0.20, 0.18), 0.7)
+	var trunk_mat := TrackMaterialLibrary.get_bark_material(Color(0.42, 0.28, 0.16))
+	var crown_mat := TrackMaterialLibrary.get_foliage_material(false, Color(0.18, 0.52, 0.20))
+	var stone_mat := TrackMaterialLibrary.get_building_wall_material(Color(0.86, 0.84, 0.78), false)
+	var roof_mat := TrackMaterialLibrary.get_roof_material(Color(0.75, 0.20, 0.18))
 	var sail_mat := _make_mat(Color(0.95, 0.92, 0.84), 0.75)
 
-	for i: int in range(18):
-		var t := fposmod(0.08 + float(i) * 0.05, 1.0)
+	for i: int in range(12):
+		var t := fposmod(0.08 + float(i) * 0.075, 1.0)
 		var side := -1.0 if (i % 2 == 0) else 1.0
-		var lat := _wall_offset + 14.0 + float((i * 7) % 14)
-		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
-		if not bool(res["ok"]):
-			continue
-		var prop := Node3D.new()
-		prop.transform = res["xf"] as Transform3D
-		if i % 5 == 0:
-			_add_cyl_part(prop, 2.2, 3.2, 13.0, Vector3(0.0, 6.5, 0.0), stone_mat)
-			_add_cyl_part(prop, 0.2, 2.8, 4.0, Vector3(0.0, 15.0, 0.0), roof_mat)
-			_add_box_part(prop, Vector3(11.0, 0.7, 0.4), Vector3(0.0, 11.2, 2.6), sail_mat)
-			_add_box_part(prop, Vector3(0.7, 11.0, 0.4), Vector3(0.0, 11.2, 2.6), sail_mat)
-		else:
-			_add_cyl_part(prop, 0.45, 0.65, 4.2, Vector3(0.0, 2.1, 0.0), trunk_mat)
-			_add_sphere_part(prop, 2.9, Vector3(0.0, 5.4, 0.0), crown_mat)
-		root.add_child(prop)
-
-
-func _build_biome_liyue(root: Node3D) -> void:
-	var pillar_mat := _make_mat(Color(0.72, 0.14, 0.12), 0.65)
-	var gold_roof_mat := _make_mat(Color(0.88, 0.66, 0.18), 0.45)
-	var rock_mat := _make_mat(Color(0.56, 0.43, 0.28), 0.92)
-	var lantern_mat := _make_mat(Color(0.98, 0.35, 0.15), 0.4, 1.8)
-
-	for i: int in range(20):
-		var t := fposmod(0.07 + float(i) * 0.047, 1.0)
-		var side := -1.0 if (i % 2 == 0) else 1.0
-		var lat := _wall_offset + 14.0 + float((i * 5) % 14)
-		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
-		if not bool(res["ok"]):
-			continue
-		var prop := Node3D.new()
-		prop.transform = res["xf"] as Transform3D
-		if i % 4 == 0:
-			_add_box_part(prop, Vector3(6.8, 5.0, 6.8), Vector3(0.0, 2.5, 0.0), pillar_mat)
-			_add_cyl_part(prop, 1.2, 5.6, 2.6, Vector3(0.0, 6.3, 0.0), gold_roof_mat, 4)
-			_add_box_part(prop, Vector3(4.2, 3.4, 4.2), Vector3(0.0, 8.8, 0.0), pillar_mat)
-			_add_cyl_part(prop, 0.4, 3.8, 2.4, Vector3(0.0, 11.7, 0.0), gold_roof_mat, 4)
-		elif i % 2 == 0:
-			_add_cyl_part(prop, 2.6, 4.8, 16.0 + float(i % 3) * 4.0, Vector3(0.0, 8.0, 0.0), rock_mat, 6)
-		else:
-			_add_cyl_part(prop, 0.22, 0.28, 5.0, Vector3(0.0, 2.5, 0.0), pillar_mat)
-			_add_sphere_part(prop, 0.75, Vector3(0.0, 5.4, 0.0), lantern_mat)
-		root.add_child(prop)
-
-
-func _build_biome_inazuma(root: Node3D) -> void:
-	var trunk_mat := _make_mat(Color(0.24, 0.16, 0.20), 0.9)
-	var sakura_mat := _make_mat(Color(0.96, 0.62, 0.78), 0.8)
-	var torii_mat := _make_mat(Color(0.84, 0.14, 0.16), 0.6)
-	var electro_mat := _make_mat(Color(0.76, 0.38, 0.98), 0.35, 2.4)
-
-	for i: int in range(22):
-		var t := fposmod(0.06 + float(i) * 0.044, 1.0)
-		var side := -1.0 if (i % 2 == 0) else 1.0
-		var lat := _wall_offset + 12.5 + float((i * 6) % 12)
-		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.0)
-		if not bool(res["ok"]):
-			continue
-		var prop := Node3D.new()
-		prop.transform = res["xf"] as Transform3D
-		if i % 5 == 0:
-			_add_cyl_part(prop, 0.42, 0.48, 7.2, Vector3(-2.6, 3.6, 0.0), torii_mat)
-			_add_cyl_part(prop, 0.42, 0.48, 7.2, Vector3(2.6, 3.6, 0.0), torii_mat)
-			_add_box_part(prop, Vector3(7.8, 0.65, 0.8), Vector3(0.0, 7.2, 0.0), torii_mat)
-			_add_box_part(prop, Vector3(6.4, 0.45, 0.6), Vector3(0.0, 5.7, 0.0), torii_mat)
-		elif i % 3 == 0:
-			_add_cyl_part(prop, 0.25, 0.32, 4.5, Vector3(0.0, 2.25, 0.0), trunk_mat)
-			_add_box_part(prop, Vector3(0.9, 1.1, 0.9), Vector3(0.0, 4.9, 0.0), electro_mat)
-		else:
-			_add_cyl_part(prop, 0.42, 0.62, 4.4, Vector3(0.0, 2.2, 0.0), trunk_mat)
-			_add_sphere_part(prop, 3.0, Vector3(0.0, 5.5, 0.0), sakura_mat)
-		root.add_child(prop)
-
-
-func _build_biome_sumeru_forest(root: Node3D) -> void:
-	var trunk_mat := _make_mat(Color(0.32, 0.24, 0.16), 0.9)
-	var canopy_mat := _make_mat(Color(0.11, 0.44, 0.24), 0.85)
-	var shroom_stem := _make_mat(Color(0.84, 0.92, 0.82), 0.75)
-	var shroom_cap := _make_mat(Color(0.22, 0.88, 0.65), 0.45, 1.4)
-
-	for i: int in range(20):
-		var t := fposmod(0.07 + float(i) * 0.047, 1.0)
-		var side := -1.0 if (i % 2 == 0) else 1.0
-		var lat := _wall_offset + 13.5 + float((i * 5) % 13)
+		var lat := _wall_offset + 15.0 + float((i * 7) % 14)
 		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
 		if not bool(res["ok"]):
 			continue
 		var prop := Node3D.new()
 		prop.transform = res["xf"] as Transform3D
 		if i % 3 == 0:
-			_add_cyl_part(prop, 0.45, 0.65, 3.6, Vector3(0.0, 1.8, 0.0), shroom_stem)
-			_add_cyl_part(prop, 0.6, 2.8, 1.5, Vector3(0.0, 4.0, 0.0), shroom_cap)
+			_add_cyl_part(prop, 2.2, 3.3, 13.5, Vector3(0.0, 6.75, 0.0), stone_mat, 10)
+			_add_cyl_part(prop, 0.2, 2.9, 4.2, Vector3(0.0, 15.5, 0.0), roof_mat, 10)
+			_add_box_part(prop, Vector3(11.4, 0.65, 0.35), Vector3(0.0, 11.4, 2.7), sail_mat)
+			_add_box_part(prop, Vector3(0.65, 11.4, 0.35), Vector3(0.0, 11.4, 2.7), sail_mat)
 		else:
-			_add_cyl_part(prop, 0.85, 1.25, 9.0, Vector3(0.0, 4.5, 0.0), trunk_mat)
-			_add_sphere_part(prop, 4.4, Vector3(0.0, 10.5, 0.0), canopy_mat)
+			_add_cyl_part(prop, 0.45, 0.65, 4.4, Vector3(0.0, 2.2, 0.0), trunk_mat)
+			_add_sphere_part(prop, 2.9, Vector3(0.0, 5.5, 0.0), crown_mat)
+			_add_sphere_part(prop, 2.1, Vector3(1.5, 4.9, 0.4), crown_mat)
+		root.add_child(prop)
+
+
+func _build_biome_liyue(root: Node3D) -> void:
+	var pillar_mat := TrackMaterialLibrary.get_building_wall_material(Color(0.72, 0.16, 0.14), true, Color("#FDE68A"))
+	var gold_roof_mat := TrackMaterialLibrary.get_roof_material(Color(0.88, 0.66, 0.18))
+	var rock_mat := TrackMaterialLibrary.get_rock_material(Color(0.56, 0.43, 0.28), true, false)
+	var lantern_mat := _make_mat(Color(0.98, 0.35, 0.15), 0.4, 1.8)
+
+	for i: int in range(14):
+		var t := fposmod(0.07 + float(i) * 0.065, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 15.0 + float((i * 5) % 14)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
+		if not bool(res["ok"]):
+			continue
+		var prop := Node3D.new()
+		prop.transform = res["xf"] as Transform3D
+		if i % 3 == 0:
+			_add_box_part(prop, Vector3(7.0, 5.2, 7.0), Vector3(0.0, 2.6, 0.0), pillar_mat)
+			_add_cyl_part(prop, 1.2, 5.8, 2.7, Vector3(0.0, 6.5, 0.0), gold_roof_mat, 4)
+			_add_box_part(prop, Vector3(4.2, 3.4, 4.2), Vector3(0.0, 9.0, 0.0), pillar_mat)
+			_add_cyl_part(prop, 0.4, 3.8, 2.4, Vector3(0.0, 11.9, 0.0), gold_roof_mat, 4)
+		elif i % 2 == 0:
+			_add_cyl_part(prop, 2.6, 5.0, 17.0 + float(i % 3) * 4.5, Vector3(0.0, 8.5, 0.0), rock_mat, 6)
+		else:
+			_add_cyl_part(prop, 0.22, 0.28, 5.2, Vector3(0.0, 2.6, 0.0), pillar_mat)
+			_add_sphere_part(prop, 0.8, Vector3(0.0, 5.6, 0.0), lantern_mat)
+		root.add_child(prop)
+
+
+func _build_biome_inazuma(root: Node3D) -> void:
+	var trunk_mat := TrackMaterialLibrary.get_bark_material(Color(0.24, 0.16, 0.20))
+	var sakura_mat := TrackMaterialLibrary.get_foliage_material(false, Color(0.96, 0.62, 0.78))
+	var torii_mat := _make_mat(Color(0.84, 0.14, 0.16), 0.55)
+	var shrine_wall := TrackMaterialLibrary.get_building_wall_material(Color(0.28, 0.20, 0.36), true, Color("#E9D5FF"))
+	var roof_mat := TrackMaterialLibrary.get_roof_material(Color(0.48, 0.22, 0.65))
+	var electro_mat := _make_mat(Color(0.76, 0.38, 0.98), 0.35, 2.4)
+
+	for i: int in range(14):
+		var t := fposmod(0.06 + float(i) * 0.065, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 13.5 + float((i * 6) % 12)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.0)
+		if not bool(res["ok"]):
+			continue
+		var prop := Node3D.new()
+		prop.transform = res["xf"] as Transform3D
+		if i % 4 == 0:
+			_add_cyl_part(prop, 0.42, 0.48, 7.4, Vector3(-2.6, 3.7, 0.0), torii_mat)
+			_add_cyl_part(prop, 0.42, 0.48, 7.4, Vector3(2.6, 3.7, 0.0), torii_mat)
+			_add_box_part(prop, Vector3(8.0, 0.68, 0.85), Vector3(0.0, 7.4, 0.0), torii_mat)
+			_add_box_part(prop, Vector3(6.6, 0.45, 0.6), Vector3(0.0, 5.8, 0.0), torii_mat)
+		elif i % 4 == 2:
+			_add_box_part(prop, Vector3(5.8, 5.2, 5.8), Vector3(0.0, 2.6, 0.0), shrine_wall)
+			_add_cyl_part(prop, 0.6, 4.6, 2.6, Vector3(0.0, 6.4, 0.0), roof_mat, 4)
+		elif i % 3 == 0:
+			_add_cyl_part(prop, 0.25, 0.32, 4.5, Vector3(0.0, 2.25, 0.0), trunk_mat)
+			_add_box_part(prop, Vector3(0.95, 1.2, 0.95), Vector3(0.0, 5.0, 0.0), electro_mat)
+		else:
+			_add_cyl_part(prop, 0.42, 0.62, 4.4, Vector3(0.0, 2.2, 0.0), trunk_mat)
+			_add_sphere_part(prop, 3.1, Vector3(0.0, 5.5, 0.0), sakura_mat)
+		root.add_child(prop)
+
+
+func _build_biome_sumeru_forest(root: Node3D) -> void:
+	var trunk_mat := TrackMaterialLibrary.get_bark_material(Color(0.32, 0.24, 0.16))
+	var canopy_mat := TrackMaterialLibrary.get_foliage_material(false, Color(0.12, 0.48, 0.26))
+	var shroom_stem := _make_mat(Color(0.84, 0.92, 0.82), 0.75)
+	var shroom_cap := _make_mat(Color(0.22, 0.88, 0.65), 0.45, 1.4)
+
+	for i: int in range(14):
+		var t := fposmod(0.07 + float(i) * 0.065, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 14.5 + float((i * 5) % 13)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
+		if not bool(res["ok"]):
+			continue
+		var prop := Node3D.new()
+		prop.transform = res["xf"] as Transform3D
+		if i % 2 == 0:
+			_add_cyl_part(prop, 0.55, 0.78, 4.2, Vector3(0.0, 2.1, 0.0), shroom_stem)
+			_add_cyl_part(prop, 0.65, 3.2, 1.7, Vector3(0.0, 4.6, 0.0), shroom_cap)
+		else:
+			_add_cyl_part(prop, 0.95, 1.45, 10.5, Vector3(0.0, 5.25, 0.0), trunk_mat)
+			_add_sphere_part(prop, 4.6, Vector3(0.0, 11.4, 0.0), canopy_mat)
 		root.add_child(prop)
 
 
 func _build_biome_sumeru_desert(root: Node3D) -> void:
-	var sand_stone := _make_mat(Color(0.76, 0.60, 0.36), 0.92)
+	var sand_stone := TrackMaterialLibrary.get_rock_material(Color(0.76, 0.60, 0.36), true, false)
 	var gold_tip := _make_mat(Color(0.98, 0.78, 0.25), 0.35, 2.0)
-	var palm_trunk := _make_mat(Color(0.45, 0.31, 0.18), 0.9)
-	var palm_leaf := _make_mat(Color(0.25, 0.52, 0.20), 0.8)
+	var palm_trunk := TrackMaterialLibrary.get_bark_material(Color(0.45, 0.31, 0.18))
+	var palm_leaf := TrackMaterialLibrary.get_foliage_material(false, Color(0.25, 0.52, 0.20))
 
-	for i: int in range(18):
-		var t := fposmod(0.07 + float(i) * 0.052, 1.0)
+	for i: int in range(14):
+		var t := fposmod(0.07 + float(i) * 0.066, 1.0)
 		var side := -1.0 if (i % 2 == 0) else 1.0
 		var lat := _wall_offset + 16.0 + float((i * 6) % 16)
 		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 7.5)
@@ -1121,115 +1197,115 @@ func _build_biome_sumeru_desert(root: Node3D) -> void:
 			continue
 		var prop := Node3D.new()
 		prop.transform = res["xf"] as Transform3D
-		if i % 4 == 0:
-			_add_cyl_part(prop, 0.4, 7.5, 11.0, Vector3(0.0, 5.5, 0.0), sand_stone, 4)
-			_add_cyl_part(prop, 0.05, 1.3, 2.4, Vector3(0.0, 11.8, 0.0), gold_tip, 4)
+		if i % 3 == 0:
+			_add_cyl_part(prop, 0.4, 8.2, 12.0, Vector3(0.0, 6.0, 0.0), sand_stone, 4)
+			_add_cyl_part(prop, 0.05, 1.4, 2.6, Vector3(0.0, 12.9, 0.0), gold_tip, 4)
 		elif i % 2 == 0:
-			_add_box_part(prop, Vector3(2.0, 11.0, 2.0), Vector3(0.0, 5.5, 0.0), sand_stone)
-			_add_cyl_part(prop, 0.1, 1.4, 2.2, Vector3(0.0, 12.1, 0.0), gold_tip, 4)
+			_add_box_part(prop, Vector3(2.2, 11.5, 2.2), Vector3(0.0, 5.75, 0.0), sand_stone)
+			_add_cyl_part(prop, 0.1, 1.5, 2.4, Vector3(0.0, 12.6, 0.0), gold_tip, 4)
 		else:
 			_add_cyl_part(prop, 0.32, 0.48, 5.8, Vector3(0.0, 2.9, 0.0), palm_trunk)
-			_add_sphere_part(prop, 2.3, Vector3(0.0, 6.2, 0.0), palm_leaf)
+			_add_sphere_part(prop, 2.4, Vector3(0.0, 6.2, 0.0), palm_leaf)
 		root.add_child(prop)
 
 
 func _build_biome_fontaine(root: Node3D) -> void:
-	var wall_mat := _make_mat(Color(0.88, 0.86, 0.80), 0.8)
-	var roof_mat := _make_mat(Color(0.18, 0.34, 0.58), 0.65)
-	var brass_mat := _make_mat(Color(0.84, 0.68, 0.28), 0.4)
+	var wall_mat := TrackMaterialLibrary.get_building_wall_material(Color(0.88, 0.86, 0.80), true, Color("#BAE6FD"))
+	var roof_mat := TrackMaterialLibrary.get_roof_material(Color(0.18, 0.34, 0.58))
+	var brass_mat := _make_mat(Color(0.84, 0.68, 0.28), 0.35)
 	var lamp_mat := _make_mat(Color(0.98, 0.90, 0.62), 0.3, 2.0)
 
-	for i: int in range(20):
-		var t := fposmod(0.07 + float(i) * 0.047, 1.0)
+	for i: int in range(16):
+		var t := fposmod(0.07 + float(i) * 0.058, 1.0)
 		var side := -1.0 if (i % 2 == 0) else 1.0
-		var lat := _wall_offset + 12.0 + float((i * 4) % 10)
+		var lat := _wall_offset + 12.5 + float((i * 4) % 10)
 		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.0)
 		if not bool(res["ok"]):
 			continue
 		var prop := Node3D.new()
 		prop.transform = res["xf"] as Transform3D
 		if i % 2 == 0:
-			var h := 7.5 + float(i % 3) * 2.5
-			_add_box_part(prop, Vector3(6.5, h, 7.5), Vector3(0.0, h * 0.5, 0.0), wall_mat)
-			_add_box_part(prop, Vector3(7.0, 0.4, 8.0), Vector3(0.0, h + 0.2, 0.0), brass_mat)
-			_add_cyl_part(prop, 2.4, 4.8, 2.6, Vector3(0.0, h + 1.6, 0.0), roof_mat, 4)
+			var h := 8.2 + float(i % 3) * 2.8
+			_add_box_part(prop, Vector3(7.0, h, 8.0), Vector3(0.0, h * 0.5, 0.0), wall_mat)
+			_add_box_part(prop, Vector3(7.5, 0.45, 8.5), Vector3(0.0, h + 0.22, 0.0), brass_mat)
+			_add_cyl_part(prop, 2.5, 5.1, 2.9, Vector3(0.0, h + 1.75, 0.0), roof_mat, 4)
 		else:
-			_add_cyl_part(prop, 0.18, 0.26, 4.6, Vector3(0.0, 2.3, 0.0), brass_mat)
-			_add_sphere_part(prop, 0.55, Vector3(0.0, 4.9, 0.0), lamp_mat)
+			_add_cyl_part(prop, 0.18, 0.26, 4.8, Vector3(0.0, 2.4, 0.0), brass_mat)
+			_add_sphere_part(prop, 0.58, Vector3(0.0, 5.1, 0.0), lamp_mat)
 		root.add_child(prop)
 
 
 func _build_biome_natlan(root: Node3D) -> void:
-	var mesa_mat := _make_mat(Color(0.58, 0.22, 0.14), 0.94)
-	var obsidian_mat := _make_mat(Color(0.14, 0.12, 0.18), 0.65)
+	var mesa_mat := TrackMaterialLibrary.get_rock_material(Color(0.58, 0.22, 0.14), true, false)
+	var obsidian_mat := TrackMaterialLibrary.get_rock_material(Color(0.14, 0.12, 0.18), true, false)
 	var flame_mat := _make_mat(Color(0.98, 0.45, 0.10), 0.3, 2.5)
 
-	for i: int in range(18):
-		var t := fposmod(0.07 + float(i) * 0.052, 1.0)
+	for i: int in range(14):
+		var t := fposmod(0.07 + float(i) * 0.066, 1.0)
 		var side := -1.0 if (i % 2 == 0) else 1.0
-		var lat := _wall_offset + 14.0 + float((i * 6) % 14)
+		var lat := _wall_offset + 14.5 + float((i * 6) % 14)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
+		if not bool(res["ok"]):
+			continue
+		var prop := Node3D.new()
+		prop.transform = res["xf"] as Transform3D
+		if i % 2 == 0:
+			_add_box_part(prop, Vector3(2.4, 6.6, 2.4), Vector3(0.0, 3.3, 0.0), obsidian_mat)
+			_add_sphere_part(prop, 1.25, Vector3(0.0, 7.2, 0.0), flame_mat)
+		else:
+			_add_cyl_part(prop, 3.6, 6.0, 12.5 + float(i % 3) * 3.5, Vector3(0.0, 6.2, 0.0), mesa_mat, 6)
+		root.add_child(prop)
+
+
+func _build_biome_nodkrai(root: Node3D) -> void:
+	var rock_mat := TrackMaterialLibrary.get_rock_material(Color(0.24, 0.28, 0.34), true, false)
+	var steel_mat := TrackMaterialLibrary.get_building_wall_material(Color(0.52, 0.58, 0.66), true, Color("#38BDF8"))
+	var beacon_mat := _make_mat(Color(0.22, 0.78, 0.98), 0.3, 2.4)
+	var pine_mat := TrackMaterialLibrary.get_foliage_material(false, Color(0.14, 0.32, 0.30))
+
+	for i: int in range(14):
+		var t := fposmod(0.06 + float(i) * 0.066, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 14.5 + float((i * 5) % 14)
 		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
 		if not bool(res["ok"]):
 			continue
 		var prop := Node3D.new()
 		prop.transform = res["xf"] as Transform3D
 		if i % 3 == 0:
-			_add_box_part(prop, Vector3(2.2, 6.2, 2.2), Vector3(0.0, 3.1, 0.0), obsidian_mat)
-			_add_sphere_part(prop, 1.15, Vector3(0.0, 6.8, 0.0), flame_mat)
-		else:
-			_add_cyl_part(prop, 3.4, 5.6, 11.0 + float(i % 3) * 3.0, Vector3(0.0, 5.5, 0.0), mesa_mat, 6)
-		root.add_child(prop)
-
-
-func _build_biome_nodkrai(root: Node3D) -> void:
-	var rock_mat := _make_mat(Color(0.24, 0.28, 0.34), 0.9)
-	var steel_mat := _make_mat(Color(0.52, 0.58, 0.66), 0.5)
-	var beacon_mat := _make_mat(Color(0.22, 0.78, 0.98), 0.3, 2.4)
-	var pine_mat := _make_mat(Color(0.14, 0.30, 0.28), 0.85)
-
-	for i: int in range(20):
-		var t := fposmod(0.06 + float(i) * 0.047, 1.0)
-		var side := -1.0 if (i % 2 == 0) else 1.0
-		var lat := _wall_offset + 14.0 + float((i * 5) % 14)
-		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
-		if not bool(res["ok"]):
-			continue
-		var prop := Node3D.new()
-		prop.transform = res["xf"] as Transform3D
-		if i % 4 == 0:
-			_add_cyl_part(prop, 0.8, 1.6, 11.0, Vector3(0.0, 5.5, 0.0), steel_mat)
-			_add_sphere_part(prop, 1.1, Vector3(0.0, 11.6, 0.0), beacon_mat)
+			_add_cyl_part(prop, 0.9, 1.8, 12.0, Vector3(0.0, 6.0, 0.0), steel_mat)
+			_add_sphere_part(prop, 1.2, Vector3(0.0, 12.6, 0.0), beacon_mat)
 		elif i % 2 == 0:
-			_add_cyl_part(prop, 0.6, 3.8, 12.0, Vector3(0.0, 6.0, 0.0), rock_mat, 5)
+			_add_cyl_part(prop, 0.6, 4.0, 13.0, Vector3(0.0, 6.5, 0.0), rock_mat, 5)
 		else:
-			_add_cyl_part(prop, 0.25, 2.4, 7.5, Vector3(0.0, 4.5, 0.0), pine_mat, 6)
+			_add_cyl_part(prop, 0.25, 2.5, 7.8, Vector3(0.0, 4.6, 0.0), pine_mat, 6)
 			_add_cyl_part(prop, 0.35, 0.45, 2.0, Vector3(0.0, 1.0, 0.0), rock_mat)
 		root.add_child(prop)
 
 
 func _build_biome_snezhnaya(root: Node3D) -> void:
-	var snow_pine := _make_mat(Color(0.84, 0.92, 0.98), 0.72)
-	var dark_trunk := _make_mat(Color(0.26, 0.20, 0.18), 0.9)
-	var palace_mat := _make_mat(Color(0.86, 0.90, 0.96), 0.65)
+	var snow_pine := TrackMaterialLibrary.get_foliage_material(false, Color(0.84, 0.92, 0.98))
+	var dark_trunk := TrackMaterialLibrary.get_bark_material(Color(0.26, 0.20, 0.18))
+	var palace_mat := TrackMaterialLibrary.get_building_wall_material(Color(0.86, 0.90, 0.96), true, Color("#FEF08A"))
 	var ice_dome := _make_mat(Color(0.38, 0.78, 0.98), 0.3, 1.2)
 	var banner_mat := _make_mat(Color(0.75, 0.12, 0.18), 0.7)
 
-	for i: int in range(22):
-		var t := fposmod(0.06 + float(i) * 0.044, 1.0)
+	for i: int in range(14):
+		var t := fposmod(0.06 + float(i) * 0.066, 1.0)
 		var side := -1.0 if (i % 2 == 0) else 1.0
-		var lat := _wall_offset + 14.0 + float((i * 5) % 14)
+		var lat := _wall_offset + 14.5 + float((i * 5) % 14)
 		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
 		if not bool(res["ok"]):
 			continue
 		var prop := Node3D.new()
 		prop.transform = res["xf"] as Transform3D
-		if i % 5 == 0:
-			_add_box_part(prop, Vector3(5.4, 10.0, 5.4), Vector3(0.0, 5.0, 0.0), palace_mat)
-			_add_sphere_part(prop, 2.8, Vector3(0.0, 11.4, 0.0), ice_dome)
-			_add_box_part(prop, Vector3(0.4, 4.2, 1.8), Vector3(2.9, 6.2, 0.0), banner_mat)
+		if i % 3 == 0:
+			_add_box_part(prop, Vector3(5.6, 10.5, 5.6), Vector3(0.0, 5.25, 0.0), palace_mat)
+			_add_sphere_part(prop, 2.9, Vector3(0.0, 11.9, 0.0), ice_dome)
+			_add_box_part(prop, Vector3(0.4, 4.2, 1.8), Vector3(3.0, 6.4, 0.0), banner_mat)
 		else:
 			_add_cyl_part(prop, 0.3, 0.45, 2.2, Vector3(0.0, 1.1, 0.0), dark_trunk)
-			_add_cyl_part(prop, 0.2, 2.5, 6.8, Vector3(0.0, 5.2, 0.0), snow_pine, 6)
+			_add_cyl_part(prop, 0.2, 2.6, 7.0, Vector3(0.0, 5.3, 0.0), snow_pine, 6)
 		root.add_child(prop)
 
 
