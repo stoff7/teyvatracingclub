@@ -239,10 +239,11 @@ func _run_until_wait() -> void:
 				_step_idx += 1
 			"branch_by_place":
 				var place := GameState.last_race_result.player_position if GameState.last_race_result != null else 5
+				# Решётка из 10 машин: все финишёры получают очки, поэтому "outside" = хвост 7–10.
 				var target := str(step.get("outside", ""))
 				if place <= 3:
 					target = str(step.get("podium", target))
-				elif place <= 10:
+				elif place <= 6:
 					target = str(step.get("points", target))
 				if target != "":
 					_enter_node(target, 0)
@@ -422,7 +423,8 @@ func _format_text(raw: String) -> String:
 	out = out.replace("{player_name}", GameState.player_name)
 	out = out.replace("{team_name}", str(team.get("name", "")))
 	out = out.replace("{boss_name}", str(team.get("boss", "")))
-	out = out.replace("{teammate_name}", str(team.get("teammate", "")))
+	# Напарник Юрио — пилот #1 команды; поле "teammate" = кресло, которое Юрио заняла.
+	out = out.replace("{teammate_name}", str(team.get("lead_driver", "")))
 	out = out.replace("{engineer_name}", str(team.get("engineer", "")))
 	out = out.replace("{chocolate_debt}", str(GameState.chocolate_debt))
 	out = out.replace("{last_place}", last_place)

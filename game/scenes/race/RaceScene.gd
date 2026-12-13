@@ -213,11 +213,11 @@ func _spawn_ai_grid() -> void:
 	var all_teams := GameState.get_all_teams()
 	var entrants: Array[Dictionary] = []
 
-	# Напарник игрока
+	# Напарник игрока — пилот #1 команды (Юрио занимает кресло второго пилота, см. GDD §3)
 	entrants.append({
 		"driver_id": "%s_teammate" % _config.player_team_id,
-		"name": str(_team.get("teammate", "Напарник")),
-		"code": _make_code(str(_team.get("teammate", "TEA"))),
+		"name": str(_team.get("lead_driver", "Напарник")),
+		"code": _make_code(str(_team.get("lead_driver", "TEA"))),
 		"team": _team,
 		"teammate": true,
 	})

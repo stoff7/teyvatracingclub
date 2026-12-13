@@ -215,7 +215,7 @@ func _select_team(team_id: String) -> void:
 	_detail_name.text = str(team.get("name", ""))
 	_detail_ref.text = "Отсылка F1: %s" % str(team.get("f1_reference", ""))
 	_detail_desc.text = str(team.get("description", ""))
-	_detail_roster.text = "Босс команды: %s  |  Лидер-соперник: %s\nНапарник Юрио: %s  |  Тим-радио: %s" % [
+	_detail_roster.text = "Босс команды: %s  |  Напарник Юрио: %s\nКресло уступает: %s  |  Тим-радио: %s" % [
 		str(team.get("boss", "")),
 		str(team.get("lead_driver", "")),
 		str(team.get("teammate", "")),

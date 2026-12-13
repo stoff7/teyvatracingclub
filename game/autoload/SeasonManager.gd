@@ -144,7 +144,7 @@ func evaluate_qualifying(stage: String, player_lap_sec: float) -> Dictionary:
 	var tm_time := ref + (16.0 - tm_spd) * 0.16 + diff_shift + season_pace_gain + randf_range(-0.22, 0.22)
 	table.append({
 		"driver_id": "%s_teammate" % GameState.selected_team_id,
-		"name": str(player_team.get("teammate", "Напарник")),
+		"name": str(player_team.get("lead_driver", "Напарник")),
 		"team_id": GameState.selected_team_id,
 		"team_name": str(player_team.get("name", "")),
 		"is_player": false,

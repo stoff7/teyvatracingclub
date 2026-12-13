@@ -186,10 +186,10 @@ teyvatracingclub/
 Поддерживаемые типы шагов (`type`):
 - `bg`: смена фона (`bg_id`, переход).
 - `portrait`: показать/сменить/убрать персонажа слева (`left`), справа (`right`) или в центре (`center`) с эмоцией (`neutral | happy | tense`).
-- `say`: реплика с подстановками `{player_name}`, `{team_name}`, `{boss_name}`, `{teammate_name}`, `{chocolate_debt}`.
+- `say`: реплика с подстановками `{player_name}`, `{team_name}`, `{boss_name}`, `{teammate_name}` (= `lead_driver` команды: Юрио занимает кресло второго пилота), `{engineer_name}`, `{last_place}`, `{chocolate_debt}`; планируется `{season_rank}` для финала.
 - `choice`: массив вариантов ответа с `set_flags` и переходом на `next_node`.
 - `branch_by_team`: ветвление под выбранную команду (`cases` + `default`).
-- `branch_by_place`: ветвление по итогам последней гонки (`podium` / `points` / `outside_points`).
+- `branch_by_place`: ветвление по итогам последней гонки: `podium` (P1–3) / `points` (P4–6) / `outside` (хвост P7–10; на решётке 10 машин).
 - `branch_by_flag`: проверка сюжетного флага.
 - `start_session`: передача управления в `practice` / `q1` / `q2` / `strategy` / `race`.
 - `play_cutscene`: запуск 5-секундной 3D-катсцены или `.ogv`.
