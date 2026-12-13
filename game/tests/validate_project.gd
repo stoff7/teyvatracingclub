@@ -1017,9 +1017,14 @@ func _test_phase_4d_visuals_and_hitboxes() -> void:
 	root.remove_child(tb)
 	tb.free()
 
-	# 4. Синтезированный пакет F1 SFX
+	# 4. Синтезированный / многослойный пакет F1 SFX
 	for sfx_name: String in [
+		"engine_idle.wav",
+		"engine_mid.wav",
+		"engine_high.wav",
 		"engine_loop.wav",
+		"engine_shift_up.wav",
+		"engine_shift_down.wav",
 		"start_beep.wav",
 		"start_go.wav",
 		"pit_wheelgun.wav",
@@ -1029,3 +1034,27 @@ func _test_phase_4d_visuals_and_hitboxes() -> void:
 		"chocolate_deal.wav",
 	]:
 		_assert(FileAccess.file_exists("res://assets/audio/sfx/%s" % sfx_name), "Synthesized F1 SFX exists: %s" % sfx_name)
+
+	# 5. Многослойная аудиосистема двигателя F1EngineAudio на F1CarController
+	var eng_cls: GDScript = load("res://scripts/physics/F1EngineAudio.gd")
+	var test_car: Node3D = car_script.new()
+	root.add_child(test_car)
+	var eng_audio := test_car.get_node_or_null("F1EngineAudio")
+	var eng_bus_name: String = str(eng_cls.get("ENGINE_BUS")) if eng_cls != null else "Engine"
+	var eng_bus_idx := AudioServer.get_bus_index(eng_bus_name)
+	var has_lpf := false
+	if eng_bus_idx >= 0:
+		for ei: int in range(AudioServer.get_bus_effect_count(eng_bus_idx)):
+			if AudioServer.get_bus_effect(eng_bus_idx, ei) is AudioEffectLowPassFilter:
+				has_lpf = true
+				break
+	_assert(eng_audio != null and bool(eng_audio.get("_configured")) and eng_bus_idx >= 0 and has_lpf, "F1EngineAudio attaches to F1CarController & configures Engine bus LPF")
+	if eng_audio != null:
+		eng_audio.call("update_engine", 0.016, 0.20, 0.0, 0.0, "N", false, 0.0)
+		eng_audio.call("update_engine", 0.016, 0.65, 1.0, 0.0, "3", false, 150.0)
+		eng_audio.call("update_engine", 0.016, 0.92, 1.0, 0.0, "4", true, 185.0)
+		eng_audio.call("update_engine", 0.016, 0.55, 0.0, 0.9, "3", false, 155.0)
+		var lpf_eff := eng_audio.get("_lpf_effect") as AudioEffectLowPassFilter
+		_assert(lpf_eff != null and lpf_eff.cutoff_hz > 600.0 and int(eng_audio.get("_prev_gear_num")) == 3, "F1EngineAudio steps RPM layers, LPF cutoff & gear shifts smoothly")
+	root.remove_child(test_car)
+	test_car.free()

@@ -53,7 +53,7 @@ var track_fwd_speed: float = 0.0
 
 var _steer_smoothed: float = 0.0
 var _controls_locked: bool = false
-var _engine_player: AudioStreamPlayer
+var engine_audio: F1EngineAudio
 
 
 func _ready() -> void:
@@ -80,26 +80,10 @@ func _ready() -> void:
 
 
 func _setup_engine_audio() -> void:
-	var path := "res://assets/audio/sfx/engine_loop.wav"
-	if not ResourceLoader.exists(path):
-		return
-	var stream: Variant = load(path)
-	if stream is AudioStream:
-		var play_stream: AudioStream = stream as AudioStream
-		if play_stream is AudioStreamWAV:
-			var wav_src := play_stream as AudioStreamWAV
-			if wav_src.loop_mode == AudioStreamWAV.LOOP_DISABLED and wav_src.format == AudioStreamWAV.FORMAT_16_BITS and wav_src.mix_rate > 0:
-				var wav := wav_src.duplicate() as AudioStreamWAV
-				if wav != null:
-					wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-					wav.loop_begin = 0
-					wav.loop_end = maxi(1, int(round(wav.get_length() * float(wav.mix_rate))))
-					play_stream = wav
-		_engine_player = AudioStreamPlayer.new()
-		_engine_player.stream = play_stream
-		_engine_player.volume_db = -18.0
-		add_child(_engine_player)
-		_engine_player.play()
+	engine_audio = F1EngineAudio.new()
+	engine_audio.name = "F1EngineAudio"
+	add_child(engine_audio)
+	engine_audio.setup()
 
 
 func _setup_collision() -> void:
@@ -290,6 +274,8 @@ func _physics_process(delta: float) -> void:
 	tire_compound = tire_system.compound
 
 	_update_telemetry(fwd_speed)
+	if engine_audio != null:
+		engine_audio.update_engine(delta, rpm_ratio, throttle_val, brake_val, gear, ers_active, speed_kmh)
 	if car_visual != null:
 		car_visual.update_visuals(delta, fwd_speed, _steer_smoothed, brake_val > 0.1 and fwd_speed > 1.5, drs_active)
 	_update_camera(delta, fwd_speed)
@@ -311,7 +297,9 @@ func _handle_collisions(pre_speed: float) -> void:
 			var hit_node := damage_system.apply_impact(local_norm, approach)
 			if hit_node != "":
 				impact_occurred.emit(hit_node, damage_system.get_state(hit_node), approach)
-				AudioManager.play_sfx("res://assets/audio/sfx/crash_light.wav")
+				var am := get_node_or_null("/root/AudioManager")
+				if am != null:
+					am.call("play_sfx", "res://assets/audio/sfx/crash_light.wav")
 			# Упругий отскок от стены чтобы не прилипать
 			velocity = velocity.slide(norm) * 0.78 + norm * 2.5
 			break
@@ -326,12 +314,18 @@ func _update_telemetry(fwd_speed: float) -> void:
 		gear = "N"
 		rpm_ratio = 0.15 + throttle_val * 0.35
 	else:
-		var gear_idx := clampi(int(speed_kmh / 39.0) + 1, 1, 8)
+		const GEAR_THRESHOLDS: Array[float] = [0.0, 88.0, 134.0, 174.0, 212.0, 248.0, 282.0, 316.0, 365.0]
+		var gear_idx := 8
+		for gi: int in range(8):
+			if speed_kmh < GEAR_THRESHOLDS[gi + 1]:
+				gear_idx = gi + 1
+				break
 		gear = str(gear_idx)
-		var band_min := float(gear_idx - 1) * 39.0
-		rpm_ratio = clampf(0.35 + ((speed_kmh - band_min) / 39.0) * 0.65, 0.3, 1.0)
-	if _engine_player != null:
-		_engine_player.pitch_scale = lerpf(0.7, 2.1, rpm_ratio)
+		var band_min := GEAR_THRESHOLDS[gear_idx - 1]
+		var band_max := GEAR_THRESHOLDS[gear_idx]
+		var floor_rpm := 0.22 if gear_idx == 1 else 0.38
+		var span := maxf(1.0, band_max - band_min)
+		rpm_ratio = clampf(floor_rpm + ((speed_kmh - band_min) / span) * (1.0 - floor_rpm), floor_rpm, 1.0)
 
 
 func _update_camera(delta: float, fwd_speed: float) -> void:
