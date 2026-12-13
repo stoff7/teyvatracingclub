@@ -80,9 +80,9 @@ func _ready() -> void:
 		body.set_meta("ai_driver", self)
 		var col := CollisionShape3D.new()
 		var box := BoxShape3D.new()
-		box.size = Vector3(1.85, 0.9, 4.5)
+		box.size = Vector3(1.54, 0.85, 4.20)
 		col.shape = box
-		col.position = Vector3(0, 0.55, -0.1)
+		col.position = Vector3(0, 0.50, -0.10)
 		body.add_child(col)
 		add_child(body)
 
@@ -140,6 +140,8 @@ func configure(
 			planned_pit_lap = clampi(maxi(2, int(round(float(_target_laps) * 0.50))), 1, max_pit_lap)
 
 	tire_system.reset(p_start_compound)
+	if car_visual != null:
+		car_visual.set_tire_compound(p_start_compound)
 	if damage_system != null:
 		damage_system.reset_all()
 	pit_repair_wings = false
@@ -324,6 +326,8 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 					_:
 						next_comp = "medium"
 			tire_system.change_compound(next_comp)
+			if car_visual != null:
+				car_visual.set_tire_compound(next_comp)
 			if pit_repair_wings and damage_system != null:
 				damage_system.repair_wings()
 			pit_repair_wings = false
@@ -677,7 +681,7 @@ static func resolve_bot_overlaps(bots: Array, tb: TrackBuilder) -> Array[Diction
 		return incidents
 	var track_len := maxf(1.0, tb.get_track_length())
 	var max_lane := maxf(2.5, tb.get_half_road_width() - 1.5)
-	var min_prog_gap := 5.1 / track_len
+	var min_prog_gap := 4.45 / track_len
 
 	for i: int in range(bots.size()):
 		var a := bots[i] as AIDriver
@@ -689,17 +693,17 @@ static func resolve_bot_overlaps(bots: Array, tb: TrackBuilder) -> Array[Diction
 				continue
 			if a.is_on_pit_lane() != b.is_on_pit_lane():
 				continue
-			if a.global_position.distance_to(b.global_position) >= 5.2:
+			if a.global_position.distance_squared_to(b.global_position) >= 24.0:
 				continue
 
 			var dz := fposmod(b.progress - a.progress + 0.5, 1.0) - 0.5
 			var fwd_sep := dz * track_len
 			var lat_sep := b.lane_offset - a.lane_offset
-			if absf(fwd_sep) >= 4.9 or absf(lat_sep) >= 2.35:
+			if absf(fwd_sep) >= 4.35 or absf(lat_sep) >= 1.85:
 				continue
 
 			# Реальное столкновение между ботами (урон + судейский разбор Стюардом)
-			if absf(fwd_sep) < 4.7 and absf(lat_sep) < 2.15 and a.total_race_time >= 3.0 and b.total_race_time >= 3.0:
+			if absf(fwd_sep) < 4.15 and absf(lat_sep) < 1.65 and a.total_race_time >= 3.0 and b.total_race_time >= 3.0:
 				var impact_spd := absf(a.current_speed - b.current_speed) + absf(a.lat_vel - b.lat_vel) * 1.6
 				var now_ms := Time.get_ticks_msec()
 				if impact_spd >= 11.0 and (now_ms - a._last_contact_ms) >= 2000 and (now_ms - b._last_contact_ms) >= 2000:
@@ -742,15 +746,15 @@ static func resolve_bot_overlaps(bots: Array, tb: TrackBuilder) -> Array[Diction
 			if absf(fwd_sep) < 3.4 and not a.is_on_pit_lane():
 				var mid := (a.lane_offset + b.lane_offset) * 0.5
 				if lat_sep >= 0.0:
-					a.lane_offset = clampf(mid - 1.225, -max_lane, max_lane)
-					b.lane_offset = clampf(a.lane_offset + 2.45, -max_lane, max_lane)
-					if b.lane_offset - a.lane_offset < 2.40:
-						a.lane_offset = clampf(b.lane_offset - 2.45, -max_lane, max_lane)
+					a.lane_offset = clampf(mid - 0.99, -max_lane, max_lane)
+					b.lane_offset = clampf(a.lane_offset + 1.98, -max_lane, max_lane)
+					if b.lane_offset - a.lane_offset < 1.92:
+						a.lane_offset = clampf(b.lane_offset - 1.98, -max_lane, max_lane)
 				else:
-					b.lane_offset = clampf(mid - 1.225, -max_lane, max_lane)
-					a.lane_offset = clampf(b.lane_offset + 2.45, -max_lane, max_lane)
-					if a.lane_offset - b.lane_offset < 2.40:
-						b.lane_offset = clampf(a.lane_offset - 2.45, -max_lane, max_lane)
+					b.lane_offset = clampf(mid - 0.99, -max_lane, max_lane)
+					a.lane_offset = clampf(b.lane_offset + 1.98, -max_lane, max_lane)
+					if a.lane_offset - b.lane_offset < 1.92:
+						b.lane_offset = clampf(a.lane_offset - 1.98, -max_lane, max_lane)
 			else:
 				var leading := b if fwd_sep >= 0.0 else a
 				var trailing := a if fwd_sep >= 0.0 else b

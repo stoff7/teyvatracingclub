@@ -11,6 +11,7 @@ var _base_sun_energy: float = 1.35
 var _base_fog_density: float = 0.0
 var _env: Environment
 var _rain_particles: CPUParticles3D
+var _biome_particles: CPUParticles3D
 var _ai_drivers: Array[AIDriver] = []
 var _cutscene: RaceCutsceneDirector
 var _in_start_cutscene: bool = false
@@ -224,6 +225,8 @@ func _build_3d_world() -> void:
 	_car.global_transform = _track.get_start_transform(_player_grid_slot)
 	_car.configure_from_team(_team, _config.upgrades, _config.assists)
 	_car.tire_system.reset(str(_config.player_strategy.get("start_compound", "medium")))
+	if _car.car_visual != null:
+		_car.car_visual.set_tire_compound(_car.tire_system.compound)
 	_car.tire_system.cliff_reached.connect(func(_c: String) -> void:
 		_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Инженер")).to_upper(), "Шины на клиффе! Держак падает — жми [P] и заезжай в боксы!", 4.5)
 	)
@@ -255,10 +258,71 @@ func _build_3d_world() -> void:
 	_rain_particles.position = Vector3(0, 10.0, -4.0)
 	_car.add_child(_rain_particles)
 
+	_setup_biome_particles(str(cfg_t.get("biome", _config.track_id)))
+
 	_cutscene = RaceCutsceneDirector.new()
 	_cutscene.name = "RaceCutsceneDirector"
 	add_child(_cutscene)
 	_cutscene.cutscene_finished.connect(_on_cutscene_finished)
+
+
+func _setup_biome_particles(biome: String) -> void:
+	var p_col := Color.TRANSPARENT
+	var emit_energy := 0.0
+	var p_size := Vector3(0.14, 0.04, 0.14)
+	var p_dir := Vector3(0.2, -1.0, 0.1)
+	var p_grav := Vector3(0.0, -1.4, 0.0)
+	var p_vel_min := 1.8
+	var p_vel_max := 3.6
+	match biome:
+		"inazuma":
+			p_col = Color(0.98, 0.68, 0.84, 0.85)
+		"sumeru_forest":
+			p_col = Color(0.85, 0.96, 0.45, 0.85)
+			emit_energy = 1.5
+			p_size = Vector3(0.08, 0.08, 0.08)
+		"sumeru_desert":
+			p_col = Color(0.90, 0.72, 0.42, 0.48)
+			p_dir = Vector3(1.0, -0.25, 0.4)
+			p_grav = Vector3(0.8, -0.3, 0.0)
+			p_vel_min = 4.5
+			p_vel_max = 7.5
+		"natlan":
+			p_col = Color(0.99, 0.48, 0.14, 0.90)
+			emit_energy = 2.0
+			p_size = Vector3(0.07, 0.09, 0.07)
+			p_dir = Vector3(0.0, 1.0, 0.0)
+			p_grav = Vector3(0.0, 1.2, 0.0)
+		"nodkrai", "snezhnaya":
+			p_col = Color(0.94, 0.97, 1.0, 0.85)
+			p_size = Vector3(0.09, 0.09, 0.09)
+		_:
+			return
+
+	_biome_particles = CPUParticles3D.new()
+	_biome_particles.name = "BiomeParticles"
+	_biome_particles.amount = 70
+	_biome_particles.lifetime = 2.2
+	_biome_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_biome_particles.emission_box_extents = Vector3(16.0, 2.5, 22.0)
+	_biome_particles.direction = p_dir
+	_biome_particles.spread = 32.0
+	_biome_particles.initial_velocity_min = p_vel_min
+	_biome_particles.initial_velocity_max = p_vel_max
+	_biome_particles.gravity = p_grav
+	var bm := BoxMesh.new()
+	bm.size = p_size
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = p_col
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if emit_energy > 0.0:
+		bmat.emission_enabled = true
+		bmat.emission = p_col
+		bmat.emission_energy_multiplier = emit_energy
+	bm.material = bmat
+	_biome_particles.mesh = bm
+	_biome_particles.position = Vector3(0.0, 5.5, -10.0)
+	_car.add_child(_biome_particles)
 
 
 func _spawn_ai_grid() -> void:
@@ -928,6 +992,8 @@ func _update_player_pit_stop(delta: float) -> void:
 			_pit_progress_panel.visible = false
 			_track.highlight_player_pit_box(_config.player_team_id, false)
 			_car.tire_system.change_compound(_pit_target_compound)
+			if _car.car_visual != null:
+				_car.car_visual.set_tire_compound(_pit_target_compound)
 			if _pit_repair_wings:
 				_car.damage_system.repair_wings()
 				_pit_repair_wings = false
@@ -1183,6 +1249,10 @@ func _on_car_impact(node_id: String, state: String, _speed_mps: float) -> void:
 		_show_radio("ИНЖЕНЕР %s" % eng, "Урон узла: %s (жёлтый статус)." % part_ru, 3.6)
 
 
+static func is_car_box_overlap(fwd_sep: float, lat_sep: float) -> bool:
+	return absf(fwd_sep) < 4.15 and absf(lat_sep) < 1.62
+
+
 func _check_bot_contact_with_player(player_state: Dictionary) -> void:
 	if _total_race_time < 3.0 or _car == null or _track == null:
 		return
@@ -1194,7 +1264,12 @@ func _check_bot_contact_with_player(player_state: Dictionary) -> void:
 	for bot: AIDriver in _ai_drivers:
 		if bot.finished or bot.in_pit_stop or bot.is_on_pit_lane() != p_on_pit:
 			continue
-		if bot.global_position.distance_to(_car.global_position) >= 4.4:
+		var delta_w := bot.global_position - _car.global_position
+		if delta_w.length_squared() >= 22.0:
+			continue
+		var fwd_sep := delta_w.dot(-_car.global_transform.basis.z)
+		var lat_sep := delta_w.dot(_car.global_transform.basis.x)
+		if not is_car_box_overlap(fwd_sep, lat_sep):
 			continue
 		var bot_vel := (-bot.global_transform.basis.z) * bot.current_speed + bot.global_transform.basis.x * bot.lat_vel
 		var rel_spd := (p_vel - bot_vel).length()

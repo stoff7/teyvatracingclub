@@ -22,6 +22,7 @@ func _run_all() -> void:
 	_test_race_gameplay_fixes()
 	_test_season_weekend_flow()
 	_test_cutscenes_and_finale()
+	_test_phase_4d_visuals_and_hitboxes()
 	_test_save_manager_roundtrip()
 	_test_settings_roundtrip()
 	_test_scenes_load()
@@ -333,7 +334,7 @@ func _test_race_gameplay_fixes() -> void:
 	bot2.call("sync_transform_from_progress")
 	ai_script.call("resolve_bot_overlaps", [bot1, bot2], tb_mon)
 	var sep_dist := bot1.global_position.distance_to(bot2.global_position)
-	_assert(sep_dist >= 2.2, "resolve_bot_overlaps separates overlapping bots (dist %.2fm >= 2.2m)" % sep_dist)
+	_assert(sep_dist >= 1.85, "resolve_bot_overlaps separates overlapping bots (dist %.2fm >= 1.85m)" % sep_dist)
 
 	# 4. Обязательный пит-стоп ИИ в сухой 12-круговой гонке
 	var p_lap := int(bot1.get("planned_pit_lap"))
@@ -897,3 +898,87 @@ func _test_cutscenes_and_finale() -> void:
 	_assert("0 шок." in rec_0 and "подарочная плитка" in rec_0.to_lower(), "Chocolate receipt formats 0 debt properly")
 	_assert("2 шок." in rec_2 and "Q1 в Баку" in rec_2 and "Гонка в Монако" in rec_2, "Chocolate receipt lists itemized restart reasons")
 	_assert("5 шок." in rec_5 and "5." in rec_5, "Chocolate receipt pads missing log lines up to exact debt")
+
+
+func _test_phase_4d_visuals_and_hitboxes() -> void:
+	var race_script := load("res://scenes/race/RaceScene.gd") as GDScript
+	var car_script := load("res://scripts/physics/F1CarController.gd") as GDScript
+	var ai_script := load("res://scripts/ai/AIDriver.gd") as GDScript
+	var vis_script := load("res://scripts/physics/F1CarVisual.gd") as GDScript
+	_assert(race_script != null and car_script != null and ai_script != null and vis_script != null, "Phase 4D scripts load cleanly")
+	if race_script == null or car_script == null or ai_script == null or vis_script == null:
+		return
+
+	# 1. Точные хитбоксы боксов столкновений и проверка перекрытия колесо-в-колесо
+	_assert(not bool(race_script.call("is_car_box_overlap", 0.0, 2.2)), "Side-by-side cars at 2.2m lateral gap do NOT trigger phantom overlap")
+	_assert(bool(race_script.call("is_car_box_overlap", 1.5, 1.2)), "Real car box overlap at (1.5m fwd, 1.2m lat) is detected")
+
+	var player_car: Node3D = car_script.new()
+	var bot_car: Node3D = ai_script.new()
+	root.add_child(player_car)
+	root.add_child(bot_car)
+
+	var p_box_ok := false
+	for ch: Node in player_car.get_children():
+		if ch is CollisionShape3D and (ch as CollisionShape3D).shape is BoxShape3D:
+			var sz := ((ch as CollisionShape3D).shape as BoxShape3D).size
+			if sz.x <= 1.65 and sz.z <= 4.35:
+				p_box_ok = true
+	var a_box_ok := false
+	var ai_col := bot_car.get_node_or_null("AICollider")
+	if ai_col != null:
+		for ch: Node in ai_col.get_children():
+			if ch is CollisionShape3D and (ch as CollisionShape3D).shape is BoxShape3D:
+				var sz := ((ch as CollisionShape3D).shape as BoxShape3D).size
+				if sz.x <= 1.65 and sz.z <= 4.35:
+					a_box_ok = true
+	_assert(p_box_ok and a_box_ok, "Player & AI collision boxes tightened (width <= 1.65m, length <= 4.35m)")
+
+	root.remove_child(bot_car)
+	root.remove_child(player_car)
+	bot_car.free()
+	player_car.free()
+
+	# 2. Высокополигональный болид и цветовые кольца шин Pirelli
+	var vis: Node3D = vis_script.new()
+	root.add_child(vis)
+	var parts_ok := (
+		vis.get_node_or_null("Monocoque") != null
+		and vis.get_node_or_null("Halo") != null
+		and vis.get_node_or_null("Helmet") != null
+		and vis.get_node_or_null("Diffuser") != null
+		and vis.get_node_or_null("WheelPivot_0/WheelHub_0/TireRing") != null
+	)
+	_assert(parts_ok, "F1CarVisual spawns sculpted Monocoque, Halo, Helmet, Diffuser, and TireRing")
+	vis.call("set_tire_compound", "inter")
+	var ring_mat := vis.get("_tire_ring_mat") as StandardMaterial3D
+	_assert(ring_mat != null and ring_mat.albedo_color.is_equal_approx(Color("#22C55E")), "TireRing updates compound color to green for Inter")
+	root.remove_child(vis)
+	vis.free()
+
+	# 3. Процедурный асфальт PBR, MultiMesh-толпа зрителей и 2-этажные VIP-боксы
+	var tb := TrackBuilder.new()
+	root.add_child(tb)
+	tb.build_from_track_id("mondstadt")
+	var road_mi := tb.get_node_or_null("GeneratedTrack/RoadMesh") as MeshInstance3D
+	var road_mat := road_mi.material_override as StandardMaterial3D if road_mi != null else null
+	_assert(road_mat != null and road_mat.albedo_texture != null, "TrackBuilder RoadMesh has procedural PBR albedo_texture")
+	var crowd := tb.get_node_or_null("GeneratedTrack/BiomeScenery/MainGrandstand/SpectatorCrowd")
+	_assert(crowd is MultiMeshInstance3D, "MainGrandstand contains MultiMeshInstance3D SpectatorCrowd")
+	var vip_win := tb.get_node_or_null("GeneratedTrack/PitGarage_barbatos_williams/VIPWindows")
+	_assert(vip_win != null, "PitGarage has 2nd-floor VIPWindows")
+	root.remove_child(tb)
+	tb.free()
+
+	# 4. Синтезированный пакет F1 SFX
+	for sfx_name: String in [
+		"engine_loop.wav",
+		"start_beep.wav",
+		"start_go.wav",
+		"pit_wheelgun.wav",
+		"radio_beep_in.wav",
+		"crash_light.wav",
+		"crash_heavy.wav",
+		"chocolate_deal.wav",
+	]:
+		_assert(FileAccess.file_exists("res://assets/audio/sfx/%s" % sfx_name), "Synthesized F1 SFX exists: %s" % sfx_name)

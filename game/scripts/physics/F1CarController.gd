@@ -85,8 +85,16 @@ func _setup_engine_audio() -> void:
 		return
 	var stream: Variant = load(path)
 	if stream is AudioStream:
+		var play_stream: AudioStream = stream as AudioStream
+		if play_stream is AudioStreamWAV:
+			var wav := (play_stream as AudioStreamWAV).duplicate() as AudioStreamWAV
+			if wav != null and not wav.data.is_empty():
+				wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+				wav.loop_begin = 0
+				wav.loop_end = int(wav.data.size() / 2)
+				play_stream = wav
 		_engine_player = AudioStreamPlayer.new()
-		_engine_player.stream = stream
+		_engine_player.stream = play_stream
 		_engine_player.volume_db = -14.0
 		add_child(_engine_player)
 		_engine_player.play()
@@ -95,9 +103,9 @@ func _setup_engine_audio() -> void:
 func _setup_collision() -> void:
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(1.9, 0.9, 4.7)
+	box.size = Vector3(1.56, 0.85, 4.25)
 	col.shape = box
-	col.position = Vector3(0, 0.55, -0.1)
+	col.position = Vector3(0, 0.50, -0.10)
 	add_child(col)
 	floor_max_angle = deg_to_rad(30.0)
 
@@ -120,6 +128,7 @@ func configure_from_team(team: Dictionary, upgrades: Dictionary, assists: Dictio
 
 	if car_visual != null:
 		car_visual.apply_team_colors(team.get("colors", {}))
+		car_visual.set_tire_compound(tire_system.compound)
 
 
 func set_controls_locked(locked: bool) -> void:

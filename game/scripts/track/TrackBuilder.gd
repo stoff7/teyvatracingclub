@@ -31,6 +31,9 @@ var curve_only_mode: bool = false
 var _start_light_mats: Array[StandardMaterial3D] = []
 var _team_pit_spots: Dictionary = {}
 
+static var _cached_asphalt_tex: ImageTexture = null
+static var _cached_checker_tex: ImageTexture = null
+
 
 func _ready() -> void:
 	if _generated_root == null:
@@ -159,15 +162,19 @@ func _build_road_curbs_and_barriers() -> void:
 	if curve == null or curve.point_count < 3:
 		return
 
-	var step_m := 6.0
-	var count := maxi(24, int(round(_baked_length / step_m)))
+	var step_m := 3.0
+	var count := maxi(48, int(round(_baked_length / step_m)))
 	var half_road := _track_width * 0.5
 	var curb_w := 1.4
+	var curb_h := 0.11
 	var wall_w := 0.7
 	var wall_h := 1.4
 
 	var st_road := SurfaceTool.new()
 	st_road.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var st_lines := SurfaceTool.new()
+	st_lines.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	var st_curb_a := SurfaceTool.new()
 	st_curb_a.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -179,6 +186,9 @@ func _build_road_curbs_and_barriers() -> void:
 
 	var st_wall := SurfaceTool.new()
 	st_wall.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var st_fence := SurfaceTool.new()
+	st_fence.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	var st_pit_road := SurfaceTool.new()
 	st_pit_road.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -201,6 +211,8 @@ func _build_road_curbs_and_barriers() -> void:
 		var right := fwd.cross(Vector3.UP).normalized()
 		samples.append({"t": t, "pos": pos, "fwd": fwd, "right": right})
 
+	var fence_posts: Array[Transform3D] = []
+	var accum_v := 0.0
 	for i: int in range(count):
 		var a: Dictionary = samples[i]
 		var b: Dictionary = samples[(i + 1) % count]
@@ -208,17 +220,48 @@ func _build_road_curbs_and_barriers() -> void:
 		var pb: Vector3 = b["pos"]
 		var ra: Vector3 = a["right"]
 		var rb: Vector3 = b["right"]
+		var fa: Vector3 = a["fwd"]
 		var ta: float = a["t"]
+		var seg_m := pa.distance_to(pb)
+		var v0 := accum_v / 12.0
+		accum_v += seg_m
+		var v1 := accum_v / 12.0
 
-		# Асфальт
-		_add_quad(
+		# Асфальт с UV-развёрткой (зерно + прорезиненная траектория)
+		_add_quad_uv(
 			st_road,
 			pa - ra * half_road + Vector3(0, 0.02, 0),
 			pa + ra * half_road + Vector3(0, 0.02, 0),
 			pb + rb * half_road + Vector3(0, 0.02, 0),
 			pb - rb * half_road + Vector3(0, 0.02, 0),
+			Vector3.UP,
+			Vector2(0.0, v0),
+			Vector2(1.0, v0),
+			Vector2(1.0, v1),
+			Vector2(0.0, v1)
+		)
+
+		var in_pit_span := _in_wrapped_range(ta, 0.905, 0.110)
+		var in_pit_wall_span := _in_wrapped_range(ta, 0.940, 0.080)
+
+		# Чёткие белые границы трассы
+		_add_quad(
+			st_lines,
+			pa - ra * (half_road - 0.04) + Vector3(0, 0.032, 0),
+			pa - ra * (half_road - 0.24) + Vector3(0, 0.032, 0),
+			pb - rb * (half_road - 0.24) + Vector3(0, 0.032, 0),
+			pb - rb * (half_road - 0.04) + Vector3(0, 0.032, 0),
 			Vector3.UP
 		)
+		if not in_pit_span:
+			_add_quad(
+				st_lines,
+				pa + ra * (half_road - 0.24) + Vector3(0, 0.032, 0),
+				pa + ra * (half_road - 0.04) + Vector3(0, 0.032, 0),
+				pb + rb * (half_road - 0.04) + Vector3(0, 0.032, 0),
+				pb + rb * (half_road - 0.24) + Vector3(0, 0.032, 0),
+				Vector3.UP
+			)
 
 		# Полоса DRS на полотне
 		if is_in_drs_zone(ta):
@@ -239,28 +282,43 @@ func _build_road_curbs_and_barriers() -> void:
 				Vector3.UP
 			)
 
-		# Поребрики (чередуем цвета; правый пропускаем на участке въезда/выезда пит-лейна)
-		var curb_st := st_curb_a if (i % 2 == 0) else st_curb_b
-		var in_pit_span := _in_wrapped_range(ta, 0.905, 0.110)
-		var in_pit_wall_span := _in_wrapped_range(ta, 0.940, 0.080)
-
+		# Объёмные 3D-поребрики со скошенным профилем 0.11 м (чередование цветов по 2 шага = 6м)
+		var curb_st := st_curb_a if ((i / 2) % 2 == 0) else st_curb_b
+		var mid_w := half_road + curb_w * 0.45
+		var outer_w := half_road + curb_w
 		# Левый поребрик
 		_add_quad(
 			curb_st,
-			pa - ra * (half_road + curb_w) + Vector3(0, 0.03, 0),
-			pa - ra * half_road + Vector3(0, 0.03, 0),
-			pb - rb * half_road + Vector3(0, 0.03, 0),
-			pb - rb * (half_road + curb_w) + Vector3(0, 0.03, 0),
+			pa - ra * half_road + Vector3(0, 0.025, 0),
+			pa - ra * mid_w + Vector3(0, curb_h, 0),
+			pb - rb * mid_w + Vector3(0, curb_h, 0),
+			pb - rb * half_road + Vector3(0, 0.025, 0),
+			Vector3.UP
+		)
+		_add_quad(
+			curb_st,
+			pa - ra * mid_w + Vector3(0, curb_h, 0),
+			pa - ra * outer_w + Vector3(0, 0.03, 0),
+			pb - rb * outer_w + Vector3(0, 0.03, 0),
+			pb - rb * mid_w + Vector3(0, curb_h, 0),
 			Vector3.UP
 		)
 		# Правый поребрик (только вне пит-лейна)
 		if not in_pit_span:
 			_add_quad(
 				curb_st,
-				pa + ra * half_road + Vector3(0, 0.03, 0),
-				pa + ra * (half_road + curb_w) + Vector3(0, 0.03, 0),
-				pb + rb * (half_road + curb_w) + Vector3(0, 0.03, 0),
-				pb + rb * half_road + Vector3(0, 0.03, 0),
+				pa + ra * half_road + Vector3(0, 0.025, 0),
+				pa + ra * mid_w + Vector3(0, curb_h, 0),
+				pb + rb * mid_w + Vector3(0, curb_h, 0),
+				pb + rb * half_road + Vector3(0, 0.025, 0),
+				Vector3.UP
+			)
+			_add_quad(
+				curb_st,
+				pa + ra * mid_w + Vector3(0, curb_h, 0),
+				pa + ra * outer_w + Vector3(0, 0.03, 0),
+				pb + rb * outer_w + Vector3(0, 0.03, 0),
+				pb + rb * mid_w + Vector3(0, curb_h, 0),
 				Vector3.UP
 			)
 
@@ -270,13 +328,17 @@ func _build_road_curbs_and_barriers() -> void:
 			var pit_in_b := _pit_inner_x(fposmod(ta + 1.0 / float(count), 1.0), half_road)
 			var pit_out_a := _pit_outer_x(ta)
 			var pit_out_b := _pit_outer_x(fposmod(ta + 1.0 / float(count), 1.0))
-			_add_quad(
+			_add_quad_uv(
 				st_pit_road,
 				pa + ra * pit_in_a + Vector3(0, 0.018, 0),
 				pa + ra * pit_out_a + Vector3(0, 0.018, 0),
 				pb + rb * pit_out_b + Vector3(0, 0.018, 0),
 				pb + rb * pit_in_b + Vector3(0, 0.018, 0),
-				Vector3.UP
+				Vector3.UP,
+				Vector2(0.0, v0),
+				Vector2(1.0, v0),
+				Vector2(1.0, v1),
+				Vector2(0.0, v1)
 			)
 			# Пит-уолл между основной трассой и пит-лейном
 			if in_pit_wall_span:
@@ -300,14 +362,50 @@ func _build_road_curbs_and_barriers() -> void:
 				off_b = _pit_outer_x(fposmod(ta + 1.0 / float(count), 1.0))
 			_add_barrier_segment_tapered(st_wall, collider_body, pa, pb, ra, rb, off_a, off_b, wall_w, wall_h, side)
 
+			# Верхняя сетка безопасности над отбойником + опоры каждые 9 м
+			var f_a := pa + ra * ((off_a + wall_w * 0.5) * side)
+			var f_b := pb + rb * ((off_b + wall_w * 0.5) * side)
+			_add_quad(
+				st_fence,
+				f_a + Vector3(0, wall_h, 0),
+				f_b + Vector3(0, wall_h, 0),
+				f_b + Vector3(0, wall_h + 1.4, 0),
+				f_a + Vector3(0, wall_h + 1.4, 0),
+				-ra * side
+			)
+			if i % 3 == 0:
+				var p_basis := Basis.looking_at(fa, Vector3.UP)
+				fence_posts.append(Transform3D(p_basis, f_a + Vector3(0, wall_h + 0.7, 0)))
+
 	_base_asphalt_color = Color.from_string(str(track_config.get("asphalt_color", "#262930")), Color(0.15, 0.16, 0.19))
-	_road_mat = _finalize_mesh(st_road, "RoadMesh", _base_asphalt_color, 0.85)
-	_pit_lane_mat = _finalize_mesh(st_pit_road, "PitLaneRoadMesh", _base_asphalt_color.darkened(0.08), 0.82)
+	_road_mat = _finalize_mesh(st_road, "RoadMesh", _base_asphalt_color, 0.85, _get_asphalt_texture())
+	_pit_lane_mat = _finalize_mesh(st_pit_road, "PitLaneRoadMesh", _base_asphalt_color.darkened(0.08), 0.82, _get_asphalt_texture())
+	_finalize_mesh(st_lines, "TrackLinesMesh", Color(0.94, 0.96, 0.98), 0.55)
 	_finalize_mesh(st_pit_divider, "PitDividerMesh", Color(0.95, 0.85, 0.35), 0.55)
 	_finalize_mesh(st_curb_a, "CurbPrimaryMesh", Color.from_string(str(track_config.get("curb_primary", "#DC2626")), Color.RED), 0.7)
 	_finalize_mesh(st_curb_b, "CurbSecondaryMesh", Color.from_string(str(track_config.get("curb_secondary", "#F8FAFC")), Color.WHITE), 0.7)
 	_finalize_mesh(st_drs, "DRSLinesMesh", Color(0.13, 0.85, 0.45), 0.5)
 	_finalize_mesh(st_wall, "BarrierMesh", Color.from_string(str(track_config.get("wall_color", "#CBD5E1")), Color.LIGHT_GRAY), 0.5)
+
+	var fence_mat := _finalize_mesh(st_fence, "CatchFenceMesh", Color(0.12, 0.14, 0.18, 0.28), 0.5)
+	fence_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+	if not fence_posts.is_empty():
+		var pm := MultiMesh.new()
+		pm.transform_format = MultiMesh.TRANSFORM_3D
+		var p_box := BoxMesh.new()
+		p_box.size = Vector3(0.16, 1.5, 0.16)
+		pm.mesh = p_box
+		pm.instance_count = fence_posts.size()
+		for k: int in range(fence_posts.size()):
+			pm.set_instance_transform(k, fence_posts[k])
+		var p_mmi := MultiMeshInstance3D.new()
+		p_mmi.name = "FencePostsMultiMesh"
+		p_mmi.multimesh = pm
+		p_mmi.material_override = _make_mat(Color(0.45, 0.50, 0.58), 0.45)
+		_generated_root.add_child(p_mmi)
+
+	_build_sponsor_arches()
 	_build_pit_garages()
 
 
@@ -327,7 +425,40 @@ func _add_quad(st: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vecto
 	st.add_vertex(p3)
 
 
-func _finalize_mesh(st: SurfaceTool, node_name: String, color: Color, roughness: float) -> StandardMaterial3D:
+func _add_quad_uv(
+	st: SurfaceTool,
+	p0: Vector3,
+	p1: Vector3,
+	p2: Vector3,
+	p3: Vector3,
+	norm: Vector3,
+	uv0: Vector2,
+	uv1: Vector2,
+	uv2: Vector2,
+	uv3: Vector2
+) -> void:
+	st.set_normal(norm)
+	st.set_uv(uv0)
+	st.add_vertex(p0)
+	st.set_normal(norm)
+	st.set_uv(uv1)
+	st.add_vertex(p1)
+	st.set_normal(norm)
+	st.set_uv(uv2)
+	st.add_vertex(p2)
+
+	st.set_normal(norm)
+	st.set_uv(uv0)
+	st.add_vertex(p0)
+	st.set_normal(norm)
+	st.set_uv(uv2)
+	st.add_vertex(p2)
+	st.set_normal(norm)
+	st.set_uv(uv3)
+	st.add_vertex(p3)
+
+
+func _finalize_mesh(st: SurfaceTool, node_name: String, color: Color, roughness: float, albedo_tex: Texture2D = null) -> StandardMaterial3D:
 	var mesh := st.commit()
 	var inst := MeshInstance3D.new()
 	inst.name = node_name
@@ -336,9 +467,74 @@ func _finalize_mesh(st: SurfaceTool, node_name: String, color: Color, roughness:
 	mat.albedo_color = color
 	mat.roughness = roughness
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if albedo_tex != null:
+		mat.albedo_texture = albedo_tex
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	inst.material_override = mat
 	_generated_root.add_child(inst)
 	return mat
+
+
+static func _get_asphalt_texture() -> ImageTexture:
+	if _cached_asphalt_tex != null:
+		return _cached_asphalt_tex
+	var w := 256
+	var h := 256
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y: int in range(h):
+		for x: int in range(w):
+			var u := float(x) / float(w)
+			var hash_v := ((x * 73856093) ^ (y * 19349663) ^ ((x + y) * 83492791)) & 255
+			var grain := 0.88 + (float(hash_v) / 255.0) * 0.14
+			# Прорезиненная гоночная траектория по центру полотна
+			var center_dist := absf(u - 0.5)
+			var groove := 1.0 - maxf(0.0, 1.0 - center_dist / 0.28) * 0.18
+			var lum := clampf(grain * groove, 0.65, 1.0)
+			img.set_pixel(x, y, Color(lum, lum, lum, 1.0))
+	img.generate_mipmaps()
+	_cached_asphalt_tex = ImageTexture.create_from_image(img)
+	return _cached_asphalt_tex
+
+
+static func _get_checker_texture() -> ImageTexture:
+	if _cached_checker_tex != null:
+		return _cached_checker_tex
+	var w := 64
+	var h := 16
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y: int in range(h):
+		for x: int in range(w):
+			var cell := ((x / 4) + (y / 4)) % 2
+			var c := Color(0.95, 0.96, 0.98) if cell == 0 else Color(0.08, 0.09, 0.12)
+			img.set_pixel(x, y, c)
+	img.generate_mipmaps()
+	_cached_checker_tex = ImageTexture.create_from_image(img)
+	return _cached_checker_tex
+
+
+func _build_sponsor_arches() -> void:
+	var accent_col := Color.from_string(str(track_config.get("curb_primary", "#DC2626")), Color.RED)
+	var arch_mat := _make_mat(accent_col, 0.50)
+	var pillar_mat := _make_mat(Color(0.16, 0.19, 0.25), 0.65)
+	var span_w := (_wall_offset + 1.0) * 2.0
+	var arch_ts: Array[float] = [0.25, 0.52, 0.78]
+	for idx: int in range(arch_ts.size()):
+		var t_pos := arch_ts[idx]
+		var xf := get_transform_at_progress(t_pos)
+		var arch := Node3D.new()
+		arch.name = "SponsorArch_%d" % idx
+		arch.transform = xf
+		_generated_root.add_child(arch)
+		for sx: float in [-1.0, 1.0]:
+			_add_box_part(arch, Vector3(0.65, 6.2, 0.65), Vector3((_wall_offset + 0.5) * sx, 3.1, 0.0), pillar_mat)
+		_add_box_part(arch, Vector3(span_w, 1.15, 0.75), Vector3(0.0, 6.0, 0.0), arch_mat)
+		var lbl := Label3D.new()
+		lbl.text = "TEYVAT RACING CLUB • %s" % str(track_config.get("nation", "TEYVAT")).to_upper()
+		lbl.font_size = 64
+		lbl.pixel_size = 0.014
+		lbl.position = Vector3(0.0, 6.0, 0.42)
+		lbl.modulate = Color("#FEF08A")
+		arch.add_child(lbl)
 
 
 func _pit_inner_x(t: float, half_road: float) -> float:
@@ -387,15 +583,17 @@ func _add_barrier_segment_tapered(st_wall: SurfaceTool, collider_body: StaticBod
 		_add_quad(st_wall, inner_b, inner_a, inner_a + top_off, inner_b + top_off, inward_norm)
 		_add_quad(st_wall, inner_a + top_off, outer_a + top_off, outer_b + top_off, inner_b + top_off, Vector3.UP)
 
-	var seg_center := (inner_a + inner_b) * 0.5 + ra * (wall_w * 0.5 * side) + Vector3(0, wall_h * 0.5, 0)
 	var seg_dir := (inner_b - inner_a)
 	var seg_len := seg_dir.length()
 	if seg_len > 0.2:
+		var seg_fwd := seg_dir.normalized()
+		var seg_right := seg_fwd.cross(Vector3.UP).normalized()
+		var seg_center := (inner_a + inner_b) * 0.5 + seg_right * (wall_w * 0.5 * side) + Vector3(0, wall_h * 0.5, 0)
 		var col := CollisionShape3D.new()
 		var box := BoxShape3D.new()
-		box.size = Vector3(wall_w, wall_h + 1.0, seg_len + 0.8)
+		box.size = Vector3(wall_w, wall_h + 1.0, seg_len + 0.10)
 		col.shape = box
-		var basis := Basis.looking_at(seg_dir.normalized(), Vector3.UP)
+		var basis := Basis.looking_at(seg_fwd, Vector3.UP)
 		col.transform = Transform3D(basis, seg_center)
 		collider_body.add_child(col)
 
@@ -416,15 +614,25 @@ func _build_pit_garages() -> void:
 			})
 
 	var dark_mat := StandardMaterial3D.new()
-	dark_mat.albedo_color = Color(0.09, 0.10, 0.13)
+	dark_mat.albedo_color = Color(0.06, 0.07, 0.10)
 	var wall_mat := StandardMaterial3D.new()
 	wall_mat.albedo_color = Color(0.18, 0.21, 0.26)
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.16, 0.36, 0.58, 0.85)
+	glass_mat.metallic = 0.65
+	glass_mat.roughness = 0.12
+	var bay_led_mat := _make_mat(Color(0.92, 0.96, 1.0), 0.2, 1.8)
+	var screen_mat := _make_mat(Color("#38BDF8"), 0.2, 2.2)
+	var rack_soft_mat := _make_mat(Color("#EF4444"), 0.6)
+	var rack_med_mat := _make_mat(Color("#FACC15"), 0.6)
+	var rack_hard_mat := _make_mat(Color("#E2E8F0"), 0.6)
 
 	var start_t := 0.955
 	var step_t := 0.014
 	for i: int in range(mini(9, teams.size())):
 		var t_dict: Dictionary = teams[i]
 		var tid := str(t_dict.get("id", "team_%d" % i))
+		var t_name := str(t_dict.get("name", tid.to_upper()))
 		var colors: Dictionary = t_dict.get("colors", {})
 		var c_prim := Color.from_string(str(colors.get("primary", "#2563EB")), Color.BLUE)
 		var c_sec := Color.from_string(str(colors.get("secondary", "#FACC15")), Color.YELLOW)
@@ -432,7 +640,7 @@ func _build_pit_garages() -> void:
 		var t_pos := fposmod(start_t + float(i) * step_t, 1.0)
 		var xf := get_transform_at_progress(t_pos)
 
-		# Здание бокса команды справа от пит-лейна (+22.8м)
+		# 2-этажное здание бокса команды справа от пит-лейна (+24..30м)
 		var garage := Node3D.new()
 		garage.name = "PitGarage_%s" % tid
 		garage.transform = xf
@@ -443,37 +651,43 @@ func _build_pit_garages() -> void:
 		var sec_mat := StandardMaterial3D.new()
 		sec_mat.albedo_color = c_sec
 
-		var body := MeshInstance3D.new()
-		var body_m := BoxMesh.new()
-		body_m.size = Vector3(6.0, 4.6, 16.0)
-		body.mesh = body_m
-		body.position = Vector3(27.0, 2.3, 0.0)
-		body.material_override = wall_mat
-		garage.add_child(body)
+		# 1-й этаж: каркас, въезд в бокс и внутреннее освещение LED
+		_add_box_part(garage, Vector3(6.4, 4.4, 16.0), Vector3(27.2, 2.2, 0.0), wall_mat)
+		_add_box_part(garage, Vector3(0.45, 3.3, 11.2), Vector3(23.95, 1.65, 0.0), dark_mat)
+		_add_box_part(garage, Vector3(0.15, 0.18, 10.6), Vector3(23.82, 3.22, 0.0), bay_led_mat)
 
-		var bay := MeshInstance3D.new()
-		var bay_m := BoxMesh.new()
-		bay_m.size = Vector3(0.4, 3.3, 11.0)
-		bay.mesh = bay_m
-		bay.position = Vector3(23.95, 1.65, 0.0)
-		bay.material_override = dark_mat
-		garage.add_child(bay)
+		# 2-й этаж: VIP-ложа с панорамным остеклением и ограждением крыши
+		var vip_deck := _add_box_ret(garage, "VIPDeck", Vector3(6.0, 3.1, 15.8), Vector3(27.4, 5.95, 0.0), wall_mat)
+		vip_deck.get_child_count()
+		_add_box_ret(garage, "VIPWindows", Vector3(0.25, 1.9, 13.8), Vector3(24.3, 6.0, 0.0), glass_mat)
+		_add_box_part(garage, Vector3(0.16, 0.55, 15.6), Vector3(24.0, 7.75, 0.0), wall_mat)
 
-		var canopy := MeshInstance3D.new()
-		var canopy_m := BoxMesh.new()
-		canopy_m.size = Vector3(2.2, 0.55, 16.2)
-		canopy.mesh = canopy_m
-		canopy.position = Vector3(23.3, 4.3, 0.0)
-		canopy.material_override = prim_mat
-		garage.add_child(canopy)
+		# Козырёк в ливрее и табличка команды Label3D
+		_add_box_part(garage, Vector3(2.4, 0.55, 16.2), Vector3(23.1, 4.25, 0.0), prim_mat)
+		_add_box_part(garage, Vector3(0.32, 0.45, 16.2), Vector3(21.9, 4.25, 0.0), sec_mat)
+		var g_lbl := Label3D.new()
+		g_lbl.text = t_name.to_upper()
+		g_lbl.font_size = 42
+		g_lbl.pixel_size = 0.012
+		g_lbl.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+		g_lbl.position = Vector3(21.70, 4.25, 0.0)
+		g_lbl.modulate = Color.WHITE
+		garage.add_child(g_lbl)
 
-		var stripe := MeshInstance3D.new()
-		var stripe_m := BoxMesh.new()
-		stripe_m.size = Vector3(0.3, 0.45, 16.2)
-		stripe.mesh = stripe_m
-		stripe.position = Vector3(22.15, 4.3, 0.0)
-		stripe.material_override = sec_mat
-		garage.add_child(stripe)
+		# Стойки запасных шин (Soft/Med/Hard) и 3 механика у бокса
+		var rack_mats: Array[Material] = [rack_soft_mat, rack_med_mat, rack_hard_mat]
+		for rk: int in range(3):
+			_add_cyl_part(garage, 0.32, 0.32, 1.1, Vector3(23.2, 0.55, -4.4 + float(rk) * 0.78), rack_mats[rk], 12)
+		for mk: int in range(3):
+			var mz := -2.8 + float(mk) * 2.8
+			_add_cyl_part(garage, 0.18, 0.22, 1.25, Vector3(22.6, 0.65, mz), prim_mat, 8)
+			_add_sphere_part(garage, 0.19, Vector3(22.6, 1.48, mz), sec_mat)
+
+		# Капитанский мостик (Pit Wall Desk) с экранами телеметрии на x = 9.6
+		var desk := _add_box_ret(garage, "PitWallDesk", Vector3(0.95, 1.45, 5.2), Vector3(9.6, 1.65, 0.0), wall_mat)
+		desk.get_child_count()
+		for scr: int in range(3):
+			_add_box_part(garage, Vector3(0.12, 0.48, 0.95), Vector3(10.08, 2.0, -1.4 + float(scr) * 1.4), screen_mat)
 
 		# Разметка пит-бокса в рабочей полосе пит-лейна (PIT_BOX_X)
 		var pad := MeshInstance3D.new()
@@ -551,16 +765,30 @@ func _build_start_gantry() -> void:
 	gantry.name = "StartGantry"
 	gantry.transform = start_xf
 
-	# Чёрно-белая линия старт-финиш на полотне
+	# Клетчатая линия старт-финиш на полотне
 	var line_mesh := BoxMesh.new()
-	line_mesh.size = Vector3(_track_width, 0.05, 2.0)
+	line_mesh.size = Vector3(_track_width, 0.05, 2.4)
 	var line_inst := MeshInstance3D.new()
+	line_inst.name = "FinishCheckerLine"
 	line_inst.mesh = line_mesh
-	line_inst.position = Vector3(0, 0.03, 0)
+	line_inst.position = Vector3(0, 0.035, 0)
 	var line_mat := StandardMaterial3D.new()
-	line_mat.albedo_color = Color(0.95, 0.95, 0.95)
+	line_mat.albedo_color = Color.WHITE
+	line_mat.albedo_texture = _get_checker_texture()
+	line_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	line_inst.material_override = line_mat
 	gantry.add_child(line_inst)
+
+	# 10 нарисованных белых стартовых карманов на асфальте
+	var grid_line_mat := _make_mat(Color(0.95, 0.96, 0.98), 0.5)
+	for slot: int in range(10):
+		var sxf := get_start_transform(slot)
+		var gbox := Node3D.new()
+		gbox.transform = Transform3D(sxf.basis, Vector3(sxf.origin.x, 0.032, sxf.origin.z))
+		_add_box_part(gbox, Vector3(2.2, 0.015, 0.16), Vector3(0.0, 0.0, -2.3), grid_line_mat)
+		_add_box_part(gbox, Vector3(0.16, 0.015, 2.2), Vector3(-1.05, 0.0, -1.2), grid_line_mat)
+		_add_box_part(gbox, Vector3(0.16, 0.015, 2.2), Vector3(1.05, 0.0, -1.2), grid_line_mat)
+		_generated_root.add_child(gbox)
 
 	# Опоры и перекладина арки
 	var pillar_mat := StandardMaterial3D.new()
@@ -648,6 +876,18 @@ func _add_box_part(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -
 	parent.add_child(inst)
 
 
+func _add_box_ret(parent: Node3D, node_name: String, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var inst := MeshInstance3D.new()
+	inst.name = node_name
+	var m := BoxMesh.new()
+	m.size = size
+	inst.mesh = m
+	inst.position = pos
+	inst.material_override = mat
+	parent.add_child(inst)
+	return inst
+
+
 func _add_cyl_part(parent: Node3D, top_r: float, bot_r: float, h: float, pos: Vector3, mat: Material, segs: int = 8) -> void:
 	var inst := MeshInstance3D.new()
 	var m := CylinderMesh.new()
@@ -679,7 +919,7 @@ func _build_scenery_props() -> void:
 	scenery_root.name = "BiomeScenery"
 	_generated_root.add_child(scenery_root)
 
-	# Главная трибуна слева от стартовой прямой с цветным козырьком трассы
+	# Главная многоярусная трибуна слева от стартовой прямой + MultiMesh толпа зрителей
 	var stand_xf := get_transform_at_progress(0.02)
 	var stand := Node3D.new()
 	stand.name = "MainGrandstand"
@@ -688,10 +928,46 @@ func _build_scenery_props() -> void:
 	scenery_root.add_child(stand)
 
 	var stand_mat := _make_mat(Color(0.20, 0.24, 0.32), 0.78)
+	var truss_mat := _make_mat(Color(0.35, 0.40, 0.48), 0.55)
 	var accent_col := Color.from_string(str(track_config.get("curb_primary", "#DC2626")), Color.RED)
 	var accent_mat := _make_mat(accent_col, 0.55)
-	_add_box_part(stand, Vector3(10.0, 7.6, 68.0), Vector3(0.0, 3.8, 0.0), stand_mat)
-	_add_box_part(stand, Vector3(11.6, 0.9, 70.0), Vector3(0.4, 8.0, 0.0), accent_mat)
+
+	for tier: int in range(5):
+		var tx := -float(tier) * 1.65 + 3.2
+		var th := 1.4 + float(tier) * 1.35
+		_add_box_part(stand, Vector3(1.8, th, 68.0), Vector3(tx, th * 0.5, 0.0), stand_mat)
+	for tz: float in [-30.0, -10.0, 10.0, 30.0]:
+		_add_box_part(stand, Vector3(0.55, 8.6, 0.55), Vector3(-4.2, 4.3, tz), truss_mat)
+	_add_box_part(stand, Vector3(12.2, 0.75, 70.0), Vector3(0.2, 8.6, 0.0), accent_mat)
+
+	var crowd_mm := MultiMesh.new()
+	crowd_mm.transform_format = MultiMesh.TRANSFORM_3D
+	crowd_mm.use_colors = true
+	var spec_mesh := BoxMesh.new()
+	spec_mesh.size = Vector3(0.45, 0.95, 0.45)
+	crowd_mm.mesh = spec_mesh
+	var total_specs := 160
+	crowd_mm.instance_count = total_specs
+	var palette: Array[Color] = [
+		accent_col, Color("#FACC15"), Color("#38BDF8"),
+		Color("#F8FAFC"), Color("#EC4899"), Color("#22C55E"),
+	]
+	for si: int in range(total_specs):
+		var row_idx := si % 5
+		var col_idx := si / 5
+		var sx := -float(row_idx) * 1.65 + 3.2
+		var sy := 1.4 + float(row_idx) * 1.35 + 0.48
+		var sz := -31.0 + float(col_idx) * 2.0 + float((si % 3) - 1) * 0.2
+		crowd_mm.set_instance_transform(si, Transform3D(Basis.IDENTITY, Vector3(sx, sy, sz)))
+		crowd_mm.set_instance_color(si, palette[(si * 7) % palette.size()])
+	var crowd_mmi := MultiMeshInstance3D.new()
+	crowd_mmi.name = "SpectatorCrowd"
+	crowd_mmi.multimesh = crowd_mm
+	var crowd_mat := StandardMaterial3D.new()
+	crowd_mat.vertex_color_use_as_albedo = true
+	crowd_mat.roughness = 0.75
+	crowd_mmi.material_override = crowd_mat
+	stand.add_child(crowd_mmi)
 
 	var biome := str(track_config.get("biome", track_id))
 	match biome:
@@ -715,6 +991,8 @@ func _build_scenery_props() -> void:
 			_build_biome_snezhnaya(scenery_root)
 		_:
 			_build_biome_mondstadt(scenery_root)
+
+	_build_nation_skyline(scenery_root, biome)
 
 	if bool(track_config.get("has_floodlights", false)):
 		_build_floodlights(scenery_root)
@@ -953,6 +1231,48 @@ func _build_biome_snezhnaya(root: Node3D) -> void:
 			_add_cyl_part(prop, 0.3, 0.45, 2.2, Vector3(0.0, 1.1, 0.0), dark_trunk)
 			_add_cyl_part(prop, 0.2, 2.5, 6.8, Vector3(0.0, 5.2, 0.0), snow_pine, 6)
 		root.add_child(prop)
+
+
+func _build_nation_skyline(root: Node3D, biome: String) -> void:
+	for idx: int in range(5):
+		var t := fposmod(0.14 + float(idx) * 0.17, 1.0)
+		var side := -1.0 if (idx % 2 == 0) else 1.0
+		var res := _try_make_prop_transform(t, side, _wall_offset + 58.0, _wall_offset + 34.0)
+		if not bool(res["ok"]):
+			continue
+		var landmark := Node3D.new()
+		landmark.transform = res["xf"] as Transform3D
+		match biome:
+			"mondstadt":
+				_add_cyl_part(landmark, 1.5, 22.0, 48.0, Vector3(0.0, 24.0, 0.0), _make_mat(Color(0.45, 0.54, 0.62), 0.92), 6)
+				_add_cyl_part(landmark, 0.4, 9.0, 16.0, Vector3(0.0, 46.0, 0.0), _make_mat(Color(0.92, 0.95, 0.99), 0.7), 6)
+			"liyue":
+				_add_cyl_part(landmark, 5.5, 11.0, 52.0, Vector3(0.0, 26.0, 0.0), _make_mat(Color(0.54, 0.40, 0.24), 0.92), 6)
+				_add_box_part(landmark, Vector3(12.0, 3.0, 12.0), Vector3(0.0, 53.0, 0.0), _make_mat(Color(0.90, 0.68, 0.22), 0.45))
+			"inazuma":
+				_add_box_part(landmark, Vector3(16.0, 28.0, 16.0), Vector3(0.0, 14.0, 0.0), _make_mat(Color(0.24, 0.18, 0.34), 0.78))
+				_add_cyl_part(landmark, 2.0, 13.0, 14.0, Vector3(0.0, 34.0, 0.0), _make_mat(Color(0.66, 0.36, 0.95), 0.35, 1.2), 4)
+			"sumeru_forest":
+				_add_cyl_part(landmark, 5.0, 8.5, 42.0, Vector3(0.0, 21.0, 0.0), _make_mat(Color(0.28, 0.22, 0.14), 0.92), 8)
+				_add_sphere_part(landmark, 18.0, Vector3(0.0, 46.0, 0.0), _make_mat(Color(0.10, 0.46, 0.26), 0.82))
+			"sumeru_desert":
+				_add_cyl_part(landmark, 1.0, 28.0, 38.0, Vector3(0.0, 19.0, 0.0), _make_mat(Color(0.76, 0.58, 0.34), 0.92), 4)
+				_add_cyl_part(landmark, 0.2, 4.0, 8.0, Vector3(0.0, 44.0, 0.0), _make_mat(Color(0.98, 0.78, 0.24), 0.3, 2.2), 4)
+			"fontaine":
+				_add_box_part(landmark, Vector3(18.0, 26.0, 18.0), Vector3(0.0, 13.0, 0.0), _make_mat(Color(0.86, 0.85, 0.80), 0.78))
+				_add_sphere_part(landmark, 11.0, Vector3(0.0, 28.0, 0.0), _make_mat(Color(0.22, 0.48, 0.78), 0.45))
+			"natlan":
+				_add_cyl_part(landmark, 8.0, 26.0, 44.0, Vector3(0.0, 22.0, 0.0), _make_mat(Color(0.42, 0.16, 0.12), 0.94), 6)
+				_add_sphere_part(landmark, 5.5, Vector3(0.0, 44.0, 0.0), _make_mat(Color(0.98, 0.42, 0.10), 0.25, 2.2))
+			"nodkrai":
+				_add_cyl_part(landmark, 1.0, 12.0, 46.0, Vector3(0.0, 23.0, 0.0), _make_mat(Color(0.28, 0.34, 0.42), 0.85), 5)
+				_add_sphere_part(landmark, 3.2, Vector3(0.0, 48.0, 0.0), _make_mat(Color(0.32, 0.84, 0.99), 0.25, 2.4))
+			"snezhnaya":
+				_add_box_part(landmark, Vector3(16.0, 32.0, 16.0), Vector3(0.0, 16.0, 0.0), _make_mat(Color(0.84, 0.90, 0.96), 0.65))
+				_add_cyl_part(landmark, 0.4, 7.0, 18.0, Vector3(0.0, 41.0, 0.0), _make_mat(Color(0.75, 0.14, 0.20), 0.55), 6)
+			_:
+				_add_cyl_part(landmark, 2.0, 20.0, 40.0, Vector3(0.0, 20.0, 0.0), _make_mat(Color(0.42, 0.50, 0.58), 0.9), 6)
+		root.add_child(landmark)
 
 
 func _build_floodlights(root: Node3D) -> void:
