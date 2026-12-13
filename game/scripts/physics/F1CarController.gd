@@ -87,15 +87,17 @@ func _setup_engine_audio() -> void:
 	if stream is AudioStream:
 		var play_stream: AudioStream = stream as AudioStream
 		if play_stream is AudioStreamWAV:
-			var wav := (play_stream as AudioStreamWAV).duplicate() as AudioStreamWAV
-			if wav != null and not wav.data.is_empty():
-				wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-				wav.loop_begin = 0
-				wav.loop_end = int(wav.data.size() / 2)
-				play_stream = wav
+			var wav_src := play_stream as AudioStreamWAV
+			if wav_src.loop_mode == AudioStreamWAV.LOOP_DISABLED and wav_src.format == AudioStreamWAV.FORMAT_16_BITS and wav_src.mix_rate > 0:
+				var wav := wav_src.duplicate() as AudioStreamWAV
+				if wav != null:
+					wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+					wav.loop_begin = 0
+					wav.loop_end = maxi(1, int(round(wav.get_length() * float(wav.mix_rate))))
+					play_stream = wav
 		_engine_player = AudioStreamPlayer.new()
 		_engine_player.stream = play_stream
-		_engine_player.volume_db = -14.0
+		_engine_player.volume_db = -18.0
 		add_child(_engine_player)
 		_engine_player.play()
 

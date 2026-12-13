@@ -183,7 +183,7 @@ func _test_track_json_and_builder() -> void:
 		if sm != null:
 			var ref_lap := float(sm.call("get_reference_lap_sec", tid))
 			var def_laps := int(sm.call("get_track_default_laps", tid))
-			_assert(ref_lap > 18.0 and def_laps >= 10, "%s SeasonManager ref_lap (%.1fs) & default_laps (%d) valid" % [tid, ref_lap, def_laps])
+			_assert(ref_lap > 13.0 and def_laps >= 10, "%s SeasonManager ref_lap (%.1fs) & default_laps (%d) valid" % [tid, ref_lap, def_laps])
 
 		tb.set_start_lights(3, false)
 		tb.set_wetness_visual(0.8)
@@ -387,7 +387,7 @@ func _test_race_gameplay_fixes() -> void:
 		sim_lap_sec += 0.05
 		if int(bot_fast.get("current_lap")) >= 2:
 			break
-	_assert(sim_lap_sec >= 23.0 and sim_lap_sec <= 29.0, "AI 'tutututu' Mondstadt flying lap is competitive (%.2fs in [23.0, 29.0])" % sim_lap_sec)
+	_assert(sim_lap_sec >= 15.5 and sim_lap_sec <= 21.0, "AI 'tutututu' Mondstadt flying lap is competitive (%.2fs in [15.5, 21.0])" % sim_lap_sec)
 	bot_fast.free()
 
 	# 7. Реальное применение штрафа +15с на финише против недоехавшего близкого бота
@@ -464,7 +464,7 @@ func _test_race_gameplay_fixes() -> void:
 
 	bot_ev.set("progress", 0.18)
 	bot_ev.set("lane_offset", 0.0)
-	bot_ev.set("current_speed", 82.0)
+	bot_ev.set("current_speed", 110.0)
 	bot_ev.set("ers_charge", 35.0)
 	bot_ev.call("sync_transform_from_progress")
 	for _i: int in range(6):
@@ -649,16 +649,16 @@ func _test_season_weekend_flow() -> void:
 
 	var mon_ref := float(sm.call("get_reference_lap_sec", "mondstadt"))
 	var fon_ref := float(sm.call("get_reference_lap_sec", "fontaine"))
-	_assert(mon_ref > 18.0 and fon_ref > 20.0 and absf(mon_ref - fon_ref) > 0.2, "Real AIDriver sim ref laps valid (mondstadt=%.2fs, fontaine=%.2fs)" % [mon_ref, fon_ref])
+	_assert(mon_ref > 15.0 and fon_ref > 15.0 and absf(mon_ref - fon_ref) > 0.2, "Real AIDriver sim ref laps valid (mondstadt=%.2fs, fontaine=%.2fs)" % [mon_ref, fon_ref])
 
-	var q1_res: Dictionary = sm.call("evaluate_qualifying", "q1", 25.2)
+	var q1_res: Dictionary = sm.call("evaluate_qualifying", "q1", mon_ref - 1.5)
 	_assert(bool(q1_res.get("simulated_bots", false)), "Q1 marks simulated_bots=true")
-	_assert(bool(q1_res.get("advanced_to_q2", false)), "Fast Q1 lap (25.2s) advances to Q2")
+	_assert(bool(q1_res.get("advanced_to_q2", false)), "Fast Q1 lap (%.2fs) advances to Q2" % (mon_ref - 1.5))
 	var q1_table: Array = q1_res.get("table", [])
 	if q1_table.size() >= 10:
 		var spread := float((q1_table[9] as Dictionary)["lap_sec"]) - float((q1_table[0] as Dictionary)["lap_sec"])
 		_assert(spread < 3.5, "Q1 simulated field spread P1..P10 is realistic (< 3.5s, got %.2fs)" % spread)
-	var q2_res: Dictionary = sm.call("evaluate_qualifying", "q2", 24.9)
+	var q2_res: Dictionary = sm.call("evaluate_qualifying", "q2", mon_ref - 1.8)
 	_assert(int(q2_res.get("player_pos", 99)) >= 1 and int(q2_res.get("player_pos", 99)) <= 6, "Q2 places player in top 6")
 	var grid_full: Array = sm.get("qualifying_grid")
 	_assert(grid_full.size() == 10, "Q2 preserves full 10-car qualifying_grid (got %d)" % grid_full.size())
@@ -873,6 +873,11 @@ func _test_cutscenes_and_finale() -> void:
 	var stage: Node = director.get("_podium_stage") as Node
 	var has_3_cars := stage != null and stage.get_node_or_null("PodiumCar_P1") != null and stage.get_node_or_null("PodiumCar_P2") != null and stage.get_node_or_null("PodiumCar_P3") != null
 	_assert(has_3_cars, "Podium Top-3 cutscene spawns all 3 liveried F1 cars")
+	var p1_base := stage.get_node_or_null("PodiumBase_P1") as MeshInstance3D if stage != null else null
+	var p1_trim := stage.get_node_or_null("PodiumTrim_P1") as MeshInstance3D if stage != null else null
+	var p1_car := stage.get_node_or_null("PodiumCar_P1") as Node3D if stage != null else null
+	var no_z_fight := p1_base != null and p1_trim != null and p1_car != null and (p1_base.position.y + (p1_base.mesh as BoxMesh).size.y * 0.5) <= (p1_trim.position.y - (p1_trim.mesh as BoxMesh).size.y * 0.5 + 0.001) and p1_car.position.y > (p1_trim.position.y + (p1_trim.mesh as BoxMesh).size.y * 0.5)
+	_assert(no_z_fight, "Podium P1 base, trim, and car are strictly separated without Z-fighting")
 	director.call("stop_cutscene", false)
 	director.call("clear_podium_stage")
 

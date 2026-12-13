@@ -55,6 +55,12 @@ func play_sfx(path: String, _volume_db: float = -4.0) -> void:
 		return
 	var stream: Variant = load(path)
 	if stream is AudioStream:
-		_sfx_player.stream = stream
+		var play_stream: AudioStream = stream as AudioStream
+		if play_stream is AudioStreamWAV:
+			var wav := (play_stream as AudioStreamWAV).duplicate() as AudioStreamWAV
+			if wav != null:
+				wav.loop_mode = AudioStreamWAV.LOOP_DISABLED
+				play_stream = wav
+		_sfx_player.stream = play_stream
 		apply_volumes()
 		_sfx_player.play()

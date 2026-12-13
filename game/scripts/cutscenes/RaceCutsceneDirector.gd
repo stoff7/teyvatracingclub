@@ -364,7 +364,7 @@ func _build_podium_stage(top3_entries: Array, stage_origin: Vector3) -> void:
 	floor_cyl.height = 0.5
 	floor_cyl.radial_segments = 32
 	floor_mi.mesh = floor_cyl
-	floor_mi.position = Vector3(0, -0.25, 0.5)
+	floor_mi.position = Vector3(0, -0.26, 0.5)
 	var floor_mat := StandardMaterial3D.new()
 	floor_mat.albedo_color = Color(0.07, 0.09, 0.14)
 	floor_mat.metallic = 0.25
@@ -405,11 +405,13 @@ func _build_podium_stage(top3_entries: Array, stage_origin: Vector3) -> void:
 		var h: float = float(sl["h"])
 		var accent: Color = sl["accent"] as Color
 
+		var base_h := maxf(0.10, h - 0.12)
 		var base_mi := MeshInstance3D.new()
+		base_mi.name = "PodiumBase_%s" % sl["label"]
 		var base_box := BoxMesh.new()
-		base_box.size = Vector3(3.4, h, 6.0)
+		base_box.size = Vector3(3.4, base_h, 6.0)
 		base_mi.mesh = base_box
-		base_mi.position = Vector3(s_pos.x, h * 0.5, s_pos.z)
+		base_mi.position = Vector3(s_pos.x, base_h * 0.5, s_pos.z)
 		var base_mat := StandardMaterial3D.new()
 		base_mat.albedo_color = Color(0.11, 0.14, 0.22)
 		base_mat.roughness = 0.45
@@ -417,6 +419,7 @@ func _build_podium_stage(top3_entries: Array, stage_origin: Vector3) -> void:
 		_podium_stage.add_child(base_mi)
 
 		var trim_mi := MeshInstance3D.new()
+		trim_mi.name = "PodiumTrim_%s" % sl["label"]
 		var trim_box := BoxMesh.new()
 		trim_box.size = Vector3(3.52, 0.12, 6.12)
 		trim_mi.mesh = trim_box
@@ -435,7 +438,7 @@ func _build_podium_stage(top3_entries: Array, stage_origin: Vector3) -> void:
 			var team := GameState.get_team(tid)
 			var car_vis := F1CarVisual.new()
 			car_vis.name = "PodiumCar_%s" % sl["label"]
-			car_vis.position = Vector3(s_pos.x, h, s_pos.z)
+			car_vis.position = Vector3(s_pos.x, h + 0.01, s_pos.z)
 			car_vis.rotation_degrees = Vector3(0.0, float(sl["rot_y"]), 0.0)
 			_podium_stage.add_child(car_vis)
 			car_vis.apply_team_colors(team.get("colors", {}))

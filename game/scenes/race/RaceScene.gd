@@ -39,6 +39,8 @@ var _contact_warnings: int = 0
 var _last_ai_contact_ms: int = -10000
 var _had_crash: bool = false
 var _last_red_boar_pos: int = 99
+var _red_boar_radio_cooldown: float = 0.0
+var _last_radio_sfx_ms: int = -10000
 var _fastest_lap_driver_id: String = ""
 var _fastest_lap_time: float = 0.0
 var _fastest_lap_code: String = ""
@@ -859,6 +861,8 @@ func _process(delta: float) -> void:
 	if get_tree().paused or _race_finished:
 		return
 
+	_red_boar_radio_cooldown = maxf(0.0, _red_boar_radio_cooldown - delta)
+
 	if not _race_started:
 		if _in_start_cutscene:
 			_update_hud_values(delta)
@@ -1119,12 +1123,13 @@ func _refresh_timing_tower() -> void:
 			"is_player": bool(entry["is_player"]),
 			"is_leader": i == 0,
 		})
-		# Мем «ТУТУТУТУ», если Red Boar вырывается вперёд или обгоняет игрока
-		if str(entry["team_id"]) == "red_boar" and (i + 1) < _last_red_boar_pos and _race_started:
-			if i == 0 and _last_red_boar_pos > 1:
-				AudioManager.play_sfx("res://assets/audio/music/tutututu_meme.ogg")
-				_show_radio("ПАДДОК", "ТУТУТУТУ! Кинич (Red Boar Racing) захватывает лидерство!", 3.8)
-		if str(entry["team_id"]) == "red_boar":
+		# Мем «ТУТУТУТУ», если лидер Red Boar Racing (Кинич) захватывает лидерство
+		if str(entry.get("id", "")) == "red_boar_lead":
+			if (i + 1) < _last_red_boar_pos and _race_started:
+				if i == 0 and _last_red_boar_pos > 1 and _red_boar_radio_cooldown <= 0.0:
+					_red_boar_radio_cooldown = 15.0
+					AudioManager.play_sfx("res://assets/audio/music/tutututu_meme.ogg")
+					_show_radio("ПАДДОК", "ТУТУТУТУ! Кинич (Red Boar Racing) захватывает лидерство!", 3.8)
 			_last_red_boar_pos = i + 1
 	_minimap_widget.update_racers(minimap_racers)
 
@@ -1349,7 +1354,10 @@ func _show_radio(sender: String, message: String, duration: float) -> void:
 	_radio_text_lbl.text = message
 	_radio_panel.visible = true
 	_radio_timer = duration
-	AudioManager.play_sfx("res://assets/audio/sfx/radio_beep_in.wav")
+	var now_ms := Time.get_ticks_msec()
+	if now_ms - _last_radio_sfx_ms >= 800:
+		_last_radio_sfx_ms = now_ms
+		AudioManager.play_sfx("res://assets/audio/sfx/radio_beep_in.wav")
 
 
 func _reset_car_on_track() -> void:
