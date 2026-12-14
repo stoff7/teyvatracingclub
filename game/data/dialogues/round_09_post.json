@@ -13,6 +13,7 @@
       {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Фантастика! {player_name} — первый в истории чемпион Teyvat Racing Club! Весь Нефритовый Паддок аплодирует стоя!"},
       {"type": "portrait", "slot": "center", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
       {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "center", "text": "Снимаю шляпу, чемпионка! Ты обогнала даже Флинса на нашем «Борее-V10» — и ни на одном круге не дала слабины!"},
+      {"type": "jingle", "track": "tutututu_meme"},
       {"type": "say", "speaker": "Кинич (по радио)", "speaker_slot": "right", "text": "На этот раз «ТУТУТУТУ» звучит в твою честь, Юрио. Респект."},
       {"type": "jump", "node": "team_epilogues"}
     ],

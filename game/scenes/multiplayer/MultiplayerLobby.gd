@@ -1,5 +1,5 @@
 extends Control
-## Лобби онлайн-мультиплеера (до 6 игроков + ИИ-боты до 10 машин) в стиле GenshinTheme.
+## Лобби онлайн-мультиплеера (до 6 игроков + ИИ-боты до 10 машин) в стиле Modern Anime Glass-Tech.
 
 var _selected_team_id: String = "barbatos_williams"
 var _selected_compound: String = "medium"
@@ -9,6 +9,7 @@ var _error_label: Label
 var _nick_edit: LineEdit
 var _team_buttons: Dictionary = {}
 var _compound_buttons: Dictionary = {}
+var _casual_check: CheckButton
 
 var _server_box: VBoxContainer
 var _server_toggle_btn: Button
@@ -30,9 +31,11 @@ var _diff_buttons: Dictionary = {}
 var _ready_btn: Button
 var _start_btn: Button
 var _syncing_ui: bool = false
+var _known_player_count: int = 0
 
 
 func _ready() -> void:
+	AudioManager.play_music("res://assets/audio/music/menu_theme.ogg")
 	_selected_team_id = GameState.selected_team_id
 	if NetworkManager.my_team_id != "":
 		_selected_team_id = NetworkManager.my_team_id
@@ -85,55 +88,85 @@ func _build_ui() -> void:
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 56)
-	margin.add_theme_constant_override("margin_top", 44)
-	margin.add_theme_constant_override("margin_right", 56)
-	margin.add_theme_constant_override("margin_bottom", 40)
+	margin.add_theme_constant_override("margin_left", 52)
+	margin.add_theme_constant_override("margin_top", 40)
+	margin.add_theme_constant_override("margin_right", 52)
+	margin.add_theme_constant_override("margin_bottom", 36)
 	add_child(margin)
 
 	var outer := VBoxContainer.new()
 	outer.add_theme_constant_override("separation", 16)
 	margin.add_child(outer)
 
-	# Верхняя строка: назад, заголовок, статус сервера
+	# Верхняя панель
 	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 16)
+	top_bar.add_theme_constant_override("separation", 14)
 	outer.add_child(top_bar)
 
 	var back_btn := Button.new()
-	back_btn.text = "← В меню"
-	back_btn.custom_minimum_size = Vector2(140, 44)
-	GenshinTheme.style_button(back_btn, false, 17)
+	back_btn.text = "В меню"
+	back_btn.custom_minimum_size = Vector2(132, 42)
+	GenshinTheme.style_button(back_btn, false, 15, "arrow-left", true)
 	back_btn.pressed.connect(_on_back_to_menu)
 	top_bar.add_child(back_btn)
 
 	var heading := Label.new()
-	heading.text = "✦  МУЛЬТИПЛЕЕР • БЫСТРЫЙ ГРАН-ПРИ (ДО 6 ИГРОКОВ)  ✦"
-	heading.add_theme_font_size_override("font_size", 28)
-	heading.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	heading.text = "МУЛЬТИПЛЕЕР • БЫСТРЫЙ ГРАН-ПРИ (ДО 6 ИГРОКОВ)"
+	heading.add_theme_font_size_override("font_size", 24)
+	heading.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	GenshinTheme.apply_font(heading, GenshinTheme.font_display())
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(heading)
 
+	var settings_btn := Button.new()
+	settings_btn.text = "Настройки"
+	settings_btn.custom_minimum_size = Vector2(142, 42)
+	GenshinTheme.style_button(settings_btn, false, 15, "settings", true)
+	settings_btn.pressed.connect(_on_open_settings)
+	top_bar.add_child(settings_btn)
+
+	var status_pill := PanelContainer.new()
+	var sp_sb := StyleBoxFlat.new()
+	sp_sb.bg_color = Color(0.06, 0.10, 0.19, 0.80)
+	sp_sb.border_color = GenshinTheme.BORDER_GLASS_BRIGHT
+	sp_sb.set_border_width_all(1)
+	sp_sb.set_corner_radius_all(999)
+	sp_sb.content_margin_left = 14
+	sp_sb.content_margin_right = 14
+	sp_sb.content_margin_top = 6
+	sp_sb.content_margin_bottom = 6
+	status_pill.add_theme_stylebox_override("panel", sp_sb)
+	top_bar.add_child(status_pill)
+
+	var sp_row := HBoxContainer.new()
+	sp_row.add_theme_constant_override("separation", 8)
+	status_pill.add_child(sp_row)
+
+	var wifi_ic := GenshinTheme.make_icon_rect("wifi", 16, GenshinTheme.ACCENT_HYDRO)
+	wifi_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sp_row.add_child(wifi_ic)
+
 	_status_label = Label.new()
 	_status_label.text = "Готов к подключению"
-	_status_label.add_theme_font_size_override("font_size", 16)
+	_status_label.add_theme_font_size_override("font_size", 14)
 	_status_label.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
-	top_bar.add_child(_status_label)
+	GenshinTheme.apply_font(_status_label, GenshinTheme.font_ui_semibold())
+	sp_row.add_child(_status_label)
 
 	var split := HBoxContainer.new()
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split.add_theme_constant_override("separation", 24)
 	outer.add_child(split)
 
-	# Левая колонка: Профиль пилота, выбор болида, шины, настройки сервера
+	# Левая колонка: Профиль, болид, шины, Казуал-режим, релей
 	var left_panel := PanelContainer.new()
 	left_panel.custom_minimum_size = Vector2(540, 0)
 	left_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 14))
+	left_panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 18))
 	split.add_child(left_panel)
 
 	var l_vbox := VBoxContainer.new()
-	l_vbox.add_theme_constant_override("separation", 12)
+	l_vbox.add_theme_constant_override("separation", 11)
 	left_panel.add_child(l_vbox)
 
 	var nick_row := HBoxContainer.new()
@@ -141,8 +174,9 @@ func _build_ui() -> void:
 	l_vbox.add_child(nick_row)
 
 	var nick_lbl := Label.new()
-	nick_lbl.text = "Имя пилота:"
-	nick_lbl.add_theme_font_size_override("font_size", 17)
+	nick_lbl.text = "Пилот"
+	nick_lbl.custom_minimum_size = Vector2(68, 0)
+	nick_lbl.add_theme_font_size_override("font_size", 16)
 	nick_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
 	nick_row.add_child(nick_lbl)
 
@@ -153,14 +187,15 @@ func _build_ui() -> void:
 	_nick_edit.text = init_nick
 	_nick_edit.max_length = 16
 	_nick_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_nick_edit.add_theme_font_size_override("font_size", 17)
+	GenshinTheme.style_input(_nick_edit, 16)
 	_nick_edit.text_changed.connect(_on_nick_changed)
 	nick_row.add_child(_nick_edit)
 
 	var team_hdr := Label.new()
-	team_hdr.text = "Выбор конюшни (ливрея и характеристики болида):"
-	team_hdr.add_theme_font_size_override("font_size", 15)
-	team_hdr.add_theme_color_override("font_color", GenshinTheme.GOLD)
+	team_hdr.text = "КОНЮШНЯ И ХАРАКТЕРИСТИКИ БОЛИДА"
+	team_hdr.add_theme_font_size_override("font_size", 12)
+	team_hdr.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+	GenshinTheme.apply_font(team_hdr, GenshinTheme.font_ui_bold())
 	l_vbox.add_child(team_hdr)
 
 	var team_scroll := ScrollContainer.new()
@@ -169,7 +204,7 @@ func _build_ui() -> void:
 
 	var team_list := VBoxContainer.new()
 	team_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	team_list.add_theme_constant_override("separation", 7)
+	team_list.add_theme_constant_override("separation", 6)
 	team_scroll.add_child(team_list)
 
 	for item: Variant in GameState.get_all_teams():
@@ -182,21 +217,11 @@ func _build_ui() -> void:
 		var stats: Dictionary = td.get("stats", {})
 
 		var tbtn := Button.new()
-		tbtn.custom_minimum_size = Vector2(0, 44)
+		tbtn.custom_minimum_size = Vector2(0, 40)
 		tbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		tbtn.text = "  %s  (SPD:%d DF:%d)" % [str(td.get("name", tid)), int(stats.get("speed", 7)), int(stats.get("downforce", 7))]
-		tbtn.add_theme_font_size_override("font_size", 15)
-
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.12, 0.16, 0.26, 0.90)
-		sb.border_color = primary
-		sb.border_width_left = 8
-		sb.border_width_top = 1
-		sb.border_width_right = 1
-		sb.border_width_bottom = 1
-		sb.set_corner_radius_all(6)
-		sb.content_margin_left = 10
-		tbtn.add_theme_stylebox_override("normal", sb)
+		tbtn.text = "%s  •  SPD %d  |  DF %d" % [str(td.get("name", tid)), int(stats.get("speed", 7)), int(stats.get("downforce", 7))]
+		tbtn.set_meta("team_primary", primary)
+		GenshinTheme.style_button(tbtn, false, 14)
 		tbtn.pressed.connect(func() -> void: _on_select_team(tid))
 		team_list.add_child(tbtn)
 		_team_buttons[tid] = tbtn
@@ -206,8 +231,9 @@ func _build_ui() -> void:
 	l_vbox.add_child(tire_row)
 
 	var tire_lbl := Label.new()
-	tire_lbl.text = "Стартовые шины:"
-	tire_lbl.add_theme_font_size_override("font_size", 16)
+	tire_lbl.text = "Шины:"
+	tire_lbl.custom_minimum_size = Vector2(68, 0)
+	tire_lbl.add_theme_font_size_override("font_size", 15)
 	tire_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
 	tire_row.add_child(tire_lbl)
 
@@ -215,17 +241,43 @@ func _build_ui() -> void:
 		var cid: String = comp_entry[0]
 		var cbtn := Button.new()
 		cbtn.text = comp_entry[1]
-		cbtn.custom_minimum_size = Vector2(96, 38)
+		cbtn.custom_minimum_size = Vector2(90, 36)
 		cbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cbtn.pressed.connect(func() -> void: _on_select_compound(cid))
 		tire_row.add_child(cbtn)
 		_compound_buttons[cid] = cbtn
 
+	# Личный переключатель Казуал-режима (Вариант A) прямо в лобби
+	var casual_card := PanelContainer.new()
+	casual_card.add_theme_stylebox_override("panel", GenshinTheme.make_glass_card(12, true, Color(0.13, 0.78, 0.94, 0.32)))
+	l_vbox.add_child(casual_card)
+
+	var c_vbox := VBoxContainer.new()
+	c_vbox.add_theme_constant_override("separation", 2)
+	casual_card.add_child(c_vbox)
+
+	_casual_check = CheckButton.new()
+	_casual_check.text = "Казуал-режим (Авто DRS + Авто ERS)"
+	GenshinTheme.style_check_button(_casual_check, 15)
+	_casual_check.button_pressed = bool(GameState.assists.get("casual_mode", false))
+	_casual_check.toggled.connect(func(on: bool) -> void:
+		GameState.assists["casual_mode"] = on
+		SaveManager.save_settings()
+	)
+	c_vbox.add_child(_casual_check)
+
+	var c_hint := Label.new()
+	c_hint.text = "Автоматика слабее ручного Pro (+8.5% DRS и +4%/+18% ERS против +11% и +6%/+28%)."
+	c_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	c_hint.add_theme_font_size_override("font_size", 12)
+	c_hint.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+	c_vbox.add_child(c_hint)
+
 	# Сворачиваемое поле сервера
 	_server_toggle_btn = Button.new()
-	_server_toggle_btn.text = "▸ Сервер релея (для локального теста / Render)"
+	_server_toggle_btn.text = "Сервер релея (Render / локальный тест)"
 	_server_toggle_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	GenshinTheme.style_button(_server_toggle_btn, false, 14)
+	GenshinTheme.style_button(_server_toggle_btn, false, 13, "chevron-right")
 	_server_toggle_btn.pressed.connect(_on_toggle_server_box)
 	l_vbox.add_child(_server_toggle_btn)
 
@@ -237,7 +289,7 @@ func _build_ui() -> void:
 	_server_edit = LineEdit.new()
 	_server_edit.text = NetworkManager.server_url
 	_server_edit.placeholder_text = NetworkManager.DEFAULT_SERVER_URL
-	_server_edit.add_theme_font_size_override("font_size", 14)
+	GenshinTheme.style_input(_server_edit, 13, true)
 	_server_edit.text_changed.connect(_on_server_url_changed)
 	_server_box.add_child(_server_edit)
 
@@ -269,12 +321,13 @@ func _build_ui() -> void:
 	_build_in_room_panel(right_col)
 
 	_update_team_and_compound_styles()
+	GenshinTheme.animate_panel_enter(left_panel)
 
 
 func _build_pre_room_panel(parent: Control) -> void:
 	_pre_room_panel = PanelContainer.new()
 	_pre_room_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_pre_room_panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 14))
+	_pre_room_panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 20))
 	parent.add_child(_pre_room_panel)
 
 	var box := VBoxContainer.new()
@@ -284,55 +337,66 @@ func _build_pre_room_panel(parent: Control) -> void:
 	var intro_title := Label.new()
 	intro_title.text = "ГОНКА С ДРУЗЬЯМИ ПО КОДУ КОМНАТЫ"
 	intro_title.add_theme_font_size_override("font_size", 26)
-	intro_title.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	intro_title.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	GenshinTheme.apply_font(intro_title, GenshinTheme.font_display())
 	box.add_child(intro_title)
 
 	var intro_desc := Label.new()
-	intro_desc.text = "Создай комнату или введи 4-значный код друга. На стартовой решётке всегда 10 болидов: свободные слоты автоматически займут ИИ-пилоты Тейвата.\nОдиночная карьера и счётчик шоколадок не затрагиваются."
+	intro_desc.text = "Создай комнату или введи 4-значный код друга. На стартовой решётке всегда 10 болидов: свободные места займут ИИ-пилоты Тейвата. Одиночная карьера и долг шоколадок не затрагиваются."
 	intro_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro_desc.add_theme_font_size_override("font_size", 17)
-	intro_desc.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	intro_desc.add_theme_font_size_override("font_size", 16)
+	intro_desc.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
 	box.add_child(intro_desc)
 
 	box.add_child(GenshinTheme.make_divider())
 
 	var create_btn := Button.new()
-	create_btn.text = "✦  СОЗДАТЬ КОМНАТУ (ТЫ ХОСТ)  ✦"
-	create_btn.custom_minimum_size = Vector2(0, 62)
-	GenshinTheme.style_button(create_btn, true, 22)
+	create_btn.text = "Создать комнату (Ты хост)"
+	create_btn.custom_minimum_size = Vector2(0, 60)
+	GenshinTheme.style_button(create_btn, true, 20, "users", true)
 	create_btn.pressed.connect(_on_create_room_pressed)
 	box.add_child(create_btn)
 
+	var join_card := PanelContainer.new()
+	join_card.add_theme_stylebox_override("panel", GenshinTheme.make_glass_card(14, false))
+	box.add_child(join_card)
+
+	var jv := VBoxContainer.new()
+	jv.add_theme_constant_override("separation", 12)
+	join_card.add_child(jv)
+
 	var join_hdr := Label.new()
-	join_hdr.text = "Или присоединиться к существующей комнате:"
-	join_hdr.add_theme_font_size_override("font_size", 17)
-	join_hdr.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
-	box.add_child(join_hdr)
+	join_hdr.text = "Присоединиться по коду комнаты"
+	join_hdr.add_theme_font_size_override("font_size", 16)
+	join_hdr.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	GenshinTheme.apply_font(join_hdr, GenshinTheme.font_ui_semibold())
+	jv.add_child(join_hdr)
 
 	var join_row := HBoxContainer.new()
 	join_row.add_theme_constant_override("separation", 12)
-	box.add_child(join_row)
+	jv.add_child(join_row)
 
 	_code_edit = LineEdit.new()
-	_code_edit.placeholder_text = "КОД (НАПР. TR4K)"
+	_code_edit.placeholder_text = "TR4K"
 	_code_edit.max_length = 6
-	_code_edit.custom_minimum_size = Vector2(280, 56)
-	_code_edit.add_theme_font_size_override("font_size", 24)
+	_code_edit.custom_minimum_size = Vector2(240, 54)
+	GenshinTheme.style_input(_code_edit, 24, true)
+	_code_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_code_edit.text_submitted.connect(func(_t: String) -> void: _on_join_room_pressed())
 	join_row.add_child(_code_edit)
 
 	var join_btn := Button.new()
-	join_btn.text = "ВОЙТИ ПО КОДУ"
-	join_btn.custom_minimum_size = Vector2(240, 56)
+	join_btn.text = "Войти по коду"
+	join_btn.custom_minimum_size = Vector2(220, 54)
 	join_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	GenshinTheme.style_button(join_btn, false, 20)
+	GenshinTheme.style_button(join_btn, false, 18, "play")
 	join_btn.pressed.connect(_on_join_room_pressed)
 	join_row.add_child(join_btn)
 
 	_error_label = Label.new()
 	_error_label.text = ""
 	_error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_error_label.add_theme_font_size_override("font_size", 16)
+	_error_label.add_theme_font_size_override("font_size", 15)
 	_error_label.add_theme_color_override("font_color", GenshinTheme.ACCENT_PYRO)
 	box.add_child(_error_label)
 
@@ -340,22 +404,28 @@ func _build_pre_room_panel(parent: Control) -> void:
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(spacer)
 
+	var note_row := HBoxContainer.new()
+	note_row.add_theme_constant_override("separation", 8)
+	box.add_child(note_row)
+	var n_ic := GenshinTheme.make_icon_rect("zap", 15, GenshinTheme.TEXT_MUTED)
+	n_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	note_row.add_child(n_ic)
 	var note := Label.new()
-	note.text = "Примечание: при первом входе бесплатный сервер Render просыпается ~30–50 секунд."
-	note.add_theme_font_size_override("font_size", 14)
+	note.text = "При первом подключении бесплатный сервер Render просыпается около 30–50 секунд."
+	note.add_theme_font_size_override("font_size", 13)
 	note.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
-	box.add_child(note)
+	note_row.add_child(note)
 
 
 func _build_in_room_panel(parent: Control) -> void:
 	_in_room_panel = PanelContainer.new()
 	_in_room_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_in_room_panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 14))
+	_in_room_panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 20))
 	_in_room_panel.visible = false
 	parent.add_child(_in_room_panel)
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", 11)
 	_in_room_panel.add_child(box)
 
 	# Шапка комнаты
@@ -364,31 +434,32 @@ func _build_in_room_panel(parent: Control) -> void:
 	box.add_child(hdr)
 
 	_room_code_lbl = Label.new()
-	_room_code_lbl.text = "КОД КОМНАТЫ: ----"
+	_room_code_lbl.text = "КОД: ----"
 	_room_code_lbl.add_theme_font_size_override("font_size", 26)
-	_room_code_lbl.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	_room_code_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
+	GenshinTheme.apply_font(_room_code_lbl, GenshinTheme.font_mono_bold())
 	_room_code_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_child(_room_code_lbl)
 
 	_copy_code_btn = Button.new()
 	_copy_code_btn.text = "Копировать код"
-	_copy_code_btn.custom_minimum_size = Vector2(165, 42)
-	GenshinTheme.style_button(_copy_code_btn, false, 15)
+	_copy_code_btn.custom_minimum_size = Vector2(168, 40)
+	GenshinTheme.style_button(_copy_code_btn, false, 14, "copy", true)
 	_copy_code_btn.pressed.connect(_on_copy_code)
 	hdr.add_child(_copy_code_btn)
 
 	var leave_btn := Button.new()
 	leave_btn.text = "Покинуть"
-	leave_btn.custom_minimum_size = Vector2(120, 42)
-	GenshinTheme.style_button(leave_btn, false, 15)
+	leave_btn.custom_minimum_size = Vector2(126, 40)
+	GenshinTheme.style_danger_button(leave_btn, 14, "log-out")
 	leave_btn.pressed.connect(func() -> void: NetworkManager.leave_room())
 	hdr.add_child(leave_btn)
 
-	# 6 слотов игроков
 	var slots_hdr := Label.new()
-	slots_hdr.text = "СЛОТЫ ИГРОКОВ (свободные из 10 мест заполнят ИИ-боты):"
-	slots_hdr.add_theme_font_size_override("font_size", 14)
+	slots_hdr.text = "СЛОТЫ ИГРОКОВ (свободные из 10 мест заполнят ИИ-боты)"
+	slots_hdr.add_theme_font_size_override("font_size", 12)
 	slots_hdr.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+	GenshinTheme.apply_font(slots_hdr, GenshinTheme.font_ui_bold())
 	box.add_child(slots_hdr)
 
 	var slots_box := VBoxContainer.new()
@@ -397,13 +468,9 @@ func _build_in_room_panel(parent: Control) -> void:
 
 	for i: int in range(6):
 		var row_p := PanelContainer.new()
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.09, 0.12, 0.20, 0.85)
-		sb.border_color = Color(0.28, 0.34, 0.45, 0.6)
-		sb.set_border_width_all(1)
-		sb.set_corner_radius_all(6)
-		sb.content_margin_left = 10
-		sb.content_margin_right = 10
+		var sb := GenshinTheme.make_glass_card(10, false)
+		sb.content_margin_left = 12
+		sb.content_margin_right = 12
 		sb.content_margin_top = 6
 		sb.content_margin_bottom = 6
 		row_p.add_theme_stylebox_override("panel", sb)
@@ -415,42 +482,47 @@ func _build_in_room_panel(parent: Control) -> void:
 
 		var slot_lbl := Label.new()
 		slot_lbl.text = "P%d" % (i + 1)
-		slot_lbl.custom_minimum_size = Vector2(80, 0)
-		slot_lbl.add_theme_font_size_override("font_size", 15)
+		slot_lbl.custom_minimum_size = Vector2(82, 0)
+		slot_lbl.add_theme_font_size_override("font_size", 14)
+		GenshinTheme.apply_font(slot_lbl, GenshinTheme.font_mono_bold())
 		hbox.add_child(slot_lbl)
 
 		var bar := ColorRect.new()
-		bar.custom_minimum_size = Vector2(8, 22)
+		bar.custom_minimum_size = Vector2(6, 20)
 		bar.color = Color("#475569")
 		hbox.add_child(bar)
 
 		var name_lbl := Label.new()
 		name_lbl.custom_minimum_size = Vector2(180, 0)
-		name_lbl.add_theme_font_size_override("font_size", 16)
+		name_lbl.add_theme_font_size_override("font_size", 15)
+		GenshinTheme.apply_font(name_lbl, GenshinTheme.font_ui_semibold())
 		hbox.add_child(name_lbl)
 
 		var team_lbl := Label.new()
 		team_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		team_lbl.add_theme_font_size_override("font_size", 15)
+		team_lbl.add_theme_font_size_override("font_size", 14)
 		hbox.add_child(team_lbl)
 
 		var comp_lbl := Label.new()
-		comp_lbl.custom_minimum_size = Vector2(36, 0)
+		comp_lbl.custom_minimum_size = Vector2(34, 0)
 		comp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		comp_lbl.add_theme_font_size_override("font_size", 15)
+		comp_lbl.add_theme_font_size_override("font_size", 14)
+		GenshinTheme.apply_font(comp_lbl, GenshinTheme.font_mono_bold())
 		hbox.add_child(comp_lbl)
 
 		var ping_lbl := Label.new()
 		ping_lbl.custom_minimum_size = Vector2(68, 0)
 		ping_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		ping_lbl.add_theme_font_size_override("font_size", 14)
+		ping_lbl.add_theme_font_size_override("font_size", 13)
 		ping_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+		GenshinTheme.apply_font(ping_lbl, GenshinTheme.font_mono())
 		hbox.add_child(ping_lbl)
 
 		var ready_lbl := Label.new()
 		ready_lbl.custom_minimum_size = Vector2(86, 0)
 		ready_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		ready_lbl.add_theme_font_size_override("font_size", 14)
+		ready_lbl.add_theme_font_size_override("font_size", 13)
+		GenshinTheme.apply_font(ready_lbl, GenshinTheme.font_ui_bold())
 		hbox.add_child(ready_lbl)
 
 		_slot_rows.append({
@@ -471,16 +543,16 @@ func _build_in_room_panel(parent: Control) -> void:
 	box.add_child(track_row)
 
 	var trk_lbl := Label.new()
-	trk_lbl.text = "Трасса:"
-	trk_lbl.custom_minimum_size = Vector2(110, 0)
-	trk_lbl.add_theme_font_size_override("font_size", 16)
+	trk_lbl.text = "Трасса"
+	trk_lbl.custom_minimum_size = Vector2(106, 0)
+	trk_lbl.add_theme_font_size_override("font_size", 15)
 	trk_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
 	track_row.add_child(trk_lbl)
 
 	_track_opt = OptionButton.new()
 	_track_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_track_opt.custom_minimum_size = Vector2(0, 38)
-	_track_opt.add_theme_font_size_override("font_size", 15)
+	GenshinTheme.style_option_button(_track_opt, 15)
 	for i: int in range(SeasonManager.calendar.size()):
 		var ce: Dictionary = SeasonManager.calendar[i]
 		var tid := str(ce.get("track_id", "mondstadt"))
@@ -494,9 +566,9 @@ func _build_in_room_panel(parent: Control) -> void:
 	box.add_child(laps_row)
 
 	var laps_lbl := Label.new()
-	laps_lbl.text = "Кругов:"
-	laps_lbl.custom_minimum_size = Vector2(110, 0)
-	laps_lbl.add_theme_font_size_override("font_size", 16)
+	laps_lbl.text = "Кругов"
+	laps_lbl.custom_minimum_size = Vector2(106, 0)
+	laps_lbl.add_theme_font_size_override("font_size", 15)
 	laps_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
 	laps_row.add_child(laps_lbl)
 
@@ -514,9 +586,9 @@ func _build_in_room_panel(parent: Control) -> void:
 	box.add_child(w_row)
 
 	var w_lbl := Label.new()
-	w_lbl.text = "Погода:"
-	w_lbl.custom_minimum_size = Vector2(110, 0)
-	w_lbl.add_theme_font_size_override("font_size", 16)
+	w_lbl.text = "Погода"
+	w_lbl.custom_minimum_size = Vector2(106, 0)
+	w_lbl.add_theme_font_size_override("font_size", 15)
 	w_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
 	w_row.add_child(w_lbl)
 
@@ -535,9 +607,9 @@ func _build_in_room_panel(parent: Control) -> void:
 	box.add_child(d_row)
 
 	var d_lbl := Label.new()
-	d_lbl.text = "ИИ-боты:"
-	d_lbl.custom_minimum_size = Vector2(110, 0)
-	d_lbl.add_theme_font_size_override("font_size", 16)
+	d_lbl.text = "ИИ-боты"
+	d_lbl.custom_minimum_size = Vector2(106, 0)
+	d_lbl.add_theme_font_size_override("font_size", 15)
 	d_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
 	d_row.add_child(d_lbl)
 
@@ -559,7 +631,7 @@ func _build_in_room_panel(parent: Control) -> void:
 	_ready_btn.text = "ГОТОВ К СТАРТУ"
 	_ready_btn.custom_minimum_size = Vector2(0, 52)
 	_ready_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	GenshinTheme.style_button(_ready_btn, false, 18)
+	GenshinTheme.style_button(_ready_btn, false, 18, "check", true)
 	_ready_btn.pressed.connect(_on_toggle_ready)
 	act_row.add_child(_ready_btn)
 
@@ -567,9 +639,18 @@ func _build_in_room_panel(parent: Control) -> void:
 	_start_btn.text = "СТАРТ ГРАН-ПРИ!"
 	_start_btn.custom_minimum_size = Vector2(0, 52)
 	_start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	GenshinTheme.style_button(_start_btn, true, 20)
+	GenshinTheme.style_button(_start_btn, true, 19, "play", true)
 	_start_btn.pressed.connect(_on_start_race_pressed)
 	act_row.add_child(_start_btn)
+
+
+func _on_open_settings() -> void:
+	var modal := SettingsModal.new()
+	modal.closed.connect(func() -> void:
+		if is_instance_valid(_casual_check):
+			_casual_check.button_pressed = bool(GameState.assists.get("casual_mode", false))
+	)
+	add_child(modal)
 
 
 func _on_back_to_menu() -> void:
@@ -601,16 +682,22 @@ func _on_select_compound(compound_id: String) -> void:
 
 func _update_team_and_compound_styles() -> void:
 	for tid: String in _team_buttons.keys():
-		var btn: Button = _team_buttons[tid] as Button
-		btn.modulate = Color.WHITE if tid == _selected_team_id else Color(0.72, 0.76, 0.82)
-		btn.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if tid == _selected_team_id else GenshinTheme.TEXT_LIGHT)
+		var btn := _team_buttons[tid] as Button
+		var selected := (tid == _selected_team_id)
+		var t_col := btn.get_meta("team_primary", GenshinTheme.ACCENT_HYDRO) as Color
+		var sb := GenshinTheme.make_button_style(false, "hover" if selected else "normal", 10)
+		if selected:
+			sb.bg_color = Color(t_col.r * 0.25, t_col.g * 0.25, t_col.b * 0.25, 0.88)
+			sb.border_color = t_col.lightened(0.25)
+			sb.set_border_width_all(2)
+		btn.add_theme_stylebox_override("normal", sb)
+		btn.add_theme_color_override("font_color", Color("#FFFFFF") if selected else GenshinTheme.TEXT_LIGHT)
 	for cid: String in _compound_buttons.keys():
-		GenshinTheme.style_button(_compound_buttons[cid] as Button, cid == _selected_compound, 15)
+		GenshinTheme.style_button(_compound_buttons[cid] as Button, cid == _selected_compound, 14, "", cid == _selected_compound)
 
 
 func _on_toggle_server_box() -> void:
 	_server_box.visible = not _server_box.visible
-	_server_toggle_btn.text = ("▾ " if _server_box.visible else "▸ ") + "Сервер релея (для локального теста / Render)"
 
 
 func _on_server_url_changed(new_url: String) -> void:
@@ -710,8 +797,11 @@ func _refresh_lobby_view() -> void:
 	if not in_room:
 		return
 
-	_room_code_lbl.text = "КОД КОМНАТЫ: %s" % NetworkManager.room_code
+	_room_code_lbl.text = "КОД: %s" % NetworkManager.room_code
 	var players_list := NetworkManager.players_ordered
+	if players_list.size() > _known_player_count and _known_player_count > 0:
+		AudioManager.play_sfx("res://assets/audio/sfx/lobby_join.wav", -3.0)
+	_known_player_count = players_list.size()
 	var all_guests_ready := true
 	for i: int in range(6):
 		var r: Dictionary = _slot_rows[i]
@@ -736,7 +826,7 @@ func _refresh_lobby_view() -> void:
 			var comp := str(p.get("compound", "medium"))
 
 			slot_lbl.text = "P%d %s" % [i + 1, "ХОСТ" if is_p_host else ""]
-			slot_lbl.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_p_host else GenshinTheme.TEXT_LIGHT)
+			slot_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO if is_p_host else GenshinTheme.TEXT_LIGHT)
 			bar.color = p_col
 			name_lbl.text = str(p.get("name", "Пилот")) + (" (Вы)" if is_me else "")
 			name_lbl.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_me else GenshinTheme.TEXT_LIGHT)
@@ -747,7 +837,7 @@ func _refresh_lobby_view() -> void:
 			var p_ms := NetworkManager.my_ping_ms if is_me else int(p.get("ping_ms", 0))
 			ping_lbl.text = "%dms" % p_ms if p_ms > 0 else "--"
 			ready_lbl.text = "ХОСТ" if is_p_host else ("ГОТОВ" if p_ready else "ЖДЁТ")
-			ready_lbl.add_theme_color_override("font_color", Color("#22C55E") if (p_ready or is_p_host) else Color("#FACC15"))
+			ready_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_DENDRO if (p_ready or is_p_host) else GenshinTheme.GOLD_BRIGHT)
 		else:
 			slot_lbl.text = "P%d" % (i + 1)
 			slot_lbl.add_theme_color_override("font_color", Color("#64748B"))
@@ -779,20 +869,20 @@ func _refresh_lobby_view() -> void:
 	for l_cnt: int in _lap_buttons.keys():
 		var lb := _lap_buttons[l_cnt] as Button
 		lb.disabled = not NetworkManager.is_host
-		GenshinTheme.style_button(lb, l_cnt == cur_laps, 15)
+		GenshinTheme.style_button(lb, l_cnt == cur_laps, 14)
 	for wid: String in _weather_buttons.keys():
 		var wb := _weather_buttons[wid] as Button
 		wb.disabled = not NetworkManager.is_host
-		GenshinTheme.style_button(wb, wid == cur_weather, 15)
+		GenshinTheme.style_button(wb, wid == cur_weather, 14)
 	for did: String in _diff_buttons.keys():
 		var db := _diff_buttons[did] as Button
 		db.disabled = not NetworkManager.is_host
 		GenshinTheme.style_button(db, did == cur_diff, 14)
 
 	_ready_btn.visible = not NetworkManager.is_host
-	_ready_btn.text = "ОТМЕНИТЬ ГОТОВНОСТЬ" if NetworkManager.my_ready else "ГОТОВ К СТАРТУ"
-	GenshinTheme.style_button(_ready_btn, NetworkManager.my_ready, 18)
+	_ready_btn.text = "Отменить готовность" if NetworkManager.my_ready else "Готов к старту"
+	GenshinTheme.style_button(_ready_btn, NetworkManager.my_ready, 17, "check", true)
 
 	_start_btn.visible = NetworkManager.is_host
 	_start_btn.disabled = not all_guests_ready
-	_start_btn.text = "СТАРТ ГРАН-ПРИ!" if all_guests_ready else "ЖДЁМ ГОТОВНОСТИ ИГРОКОВ..."
+	_start_btn.text = "Старт Гран-при" if all_guests_ready else "Ждём готовности игроков..."

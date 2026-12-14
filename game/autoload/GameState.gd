@@ -10,6 +10,7 @@ var assists: Dictionary = {
 	"racing_line": true,
 	"tc": true,
 	"abs": true,
+	"casual_mode": false,
 }
 var chocolate_debt: int = 0
 var chocolate_log: Array = []

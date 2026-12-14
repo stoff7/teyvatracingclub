@@ -159,6 +159,7 @@ func place_on_grid(grid_slot: int) -> void:
 	start_grid_pos = grid_slot + 1
 	var xf := track_builder.get_start_transform(grid_slot)
 	global_transform = xf
+	reset_physics_interpolation()
 	progress = track_builder.get_progress_at(xf.origin)
 	current_lap = 0
 	total_progress = progress - 1.0
@@ -709,7 +710,6 @@ static func resolve_bot_overlaps(bots: Array, tb: TrackBuilder) -> Array[Diction
 		return incidents
 	var track_len := maxf(1.0, tb.get_track_length())
 	var max_lane := maxf(2.5, tb.get_half_road_width() - 1.5)
-	var min_prog_gap := 4.45 / track_len
 
 	for i: int in range(bots.size()):
 		var a := bots[i] as AIDriver
@@ -786,11 +786,13 @@ static func resolve_bot_overlaps(bots: Array, tb: TrackBuilder) -> Array[Diction
 			else:
 				var leading := b if fwd_sep >= 0.0 else a
 				var trailing := a if fwd_sep >= 0.0 else b
-				if leading.progress >= min_prog_gap + 0.002:
-					trailing.progress = leading.progress - min_prog_gap
+				var overlap_m := maxf(0.0, 4.45 - absf(fwd_sep))
+				var push_prog := minf(overlap_m, 0.35) / track_len
+				if trailing.progress >= push_prog + 0.002:
+					trailing.progress = fposmod(trailing.progress - push_prog, 1.0)
 				else:
-					leading.progress = fposmod(leading.progress + min_prog_gap, 1.0)
-				trailing.current_speed = minf(trailing.current_speed, leading.current_speed * 0.96)
+					leading.progress = fposmod(leading.progress + push_prog, 1.0)
+				trailing.current_speed = minf(trailing.current_speed, leading.current_speed * 0.94)
 				trailing.total_progress = (trailing.progress - 1.0) if trailing.current_lap == 0 else (float(trailing.current_lap - 1) + trailing.progress)
 				leading.total_progress = (leading.progress - 1.0) if leading.current_lap == 0 else (float(leading.current_lap - 1) + leading.progress)
 

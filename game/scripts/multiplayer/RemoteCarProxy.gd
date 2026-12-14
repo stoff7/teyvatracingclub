@@ -2,7 +2,7 @@ class_name RemoteCarProxy
 extends Node3D
 ## Удалённый болид (живой игрок или реплицируемый у гостя ИИ-бот) с буфером интерполяции и экстраполяции.
 
-const INTERP_DELAY_SEC: float = 0.09
+const INTERP_DELAY_SEC: float = 0.14
 const MAX_EXTRAP_SEC: float = 0.15
 const TELEPORT_SNAP_DIST: float = 35.0
 const MAX_BUFFER_LEN: int = 24
@@ -40,6 +40,7 @@ var _last_rank: int = -1
 
 
 func _ready() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	car_visual = F1CarVisual.new()
 	car_visual.name = "Visual"
 	add_child(car_visual)
@@ -204,7 +205,7 @@ func step_proxy(delta: float, now_sec: float = -1.0) -> void:
 		estimated_velocity = fwd * target_spd
 		target_pos = (last["pos"] as Vector3) + estimated_velocity * extrap_dt
 
-	var blend := clampf(delta * 20.0, 0.0, 1.0) if now_sec < 0.0 else 1.0
+	var blend := (1.0 - exp(-14.0 * delta)) if now_sec < 0.0 else 1.0
 	global_position = global_position.lerp(target_pos, blend)
 	rotation.y = lerp_angle(rotation.y, target_rot_y, blend)
 	current_speed = lerpf(current_speed, target_spd, blend)

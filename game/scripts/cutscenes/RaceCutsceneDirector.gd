@@ -24,6 +24,7 @@ var _skip_lbl: Label
 
 
 func _ready() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	cam = Camera3D.new()
 	cam.name = "CutsceneCam"
 	cam.fov = 58.0

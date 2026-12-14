@@ -102,7 +102,10 @@ func load_profile(path: String = SAVE_PATH) -> bool:
 	GameState.selected_team_id = str(data.get("selected_team_id", "barbatos_williams"))
 	GameState.difficulty = str(data.get("difficulty", "racer"))
 	if data.get("assists") is Dictionary:
-		GameState.assists = (data["assists"] as Dictionary).duplicate(true)
+		var loaded_assists := data["assists"] as Dictionary
+		for ak: String in ["racing_line", "tc", "abs", "casual_mode"]:
+			if loaded_assists.has(ak):
+				GameState.assists[ak] = bool(loaded_assists[ak])
 	GameState.chocolate_debt = int(data.get("chocolate_debt", 0))
 	if data.get("chocolate_log") is Array:
 		GameState.chocolate_log = (data["chocolate_log"] as Array).duplicate(true)
@@ -207,7 +210,10 @@ func load_settings(path: String = SETTINGS_PATH) -> bool:
 	GameState.fullscreen = bool(data.get("fullscreen", false))
 	GameState.difficulty = str(data.get("difficulty", GameState.difficulty))
 	if data.get("assists") is Dictionary:
-		GameState.assists = (data["assists"] as Dictionary).duplicate(true)
+		var loaded_assists := data["assists"] as Dictionary
+		for ak: String in ["racing_line", "tc", "abs", "casual_mode"]:
+			if loaded_assists.has(ak):
+				GameState.assists[ak] = bool(loaded_assists[ak])
 	GameState.multiplayer_server_url = str(data.get("multiplayer_server_url", ""))
 	GameState.multiplayer_nickname = str(data.get("multiplayer_nickname", ""))
 	GameState.apply_display_settings()

@@ -40,6 +40,9 @@ var _last_ai_contact_ms: int = -10000
 var _had_crash: bool = false
 var _last_red_boar_pos: int = 99
 var _red_boar_radio_cooldown: float = 0.0
+var _last_player_pos: int = 99
+var _tamam_radio_cooldown: float = 0.0
+var _overtake_whoosh_cooldown: float = 0.0
 var _last_radio_sfx_ms: int = -10000
 var _fastest_lap_driver_id: String = ""
 var _fastest_lap_time: float = 0.0
@@ -70,13 +73,14 @@ var _speed_label: Label
 var _gear_label: Label
 var _cam_label: Label
 var _ers_bar: ProgressBar
+var _ers_mode_lbl: Label
 var _throttle_bar: ProgressBar
 var _brake_bar: ProgressBar
 var _rpm_leds: Array[ColorRect] = []
 
 # Стартовые огни (HUD) + Пит-меню
 var _lights_panel: PanelContainer
-var _light_dots: Array[ColorRect] = []
+var _light_dots: Array[Panel] = []
 var _tower_refresh_timer: float = 0.0
 var _pit_panel: PanelContainer
 var _pit_status_lbl: Label
@@ -91,6 +95,7 @@ var _radio_timer: float = 0.0
 
 # Пауза и финиш
 var _pause_overlay: Control
+var _casual_check: CheckButton
 var _tc_check: CheckButton
 var _abs_check: CheckButton
 var _rain_test_btn: Button
@@ -167,6 +172,7 @@ func _ready() -> void:
 		_timing_tower.visible = false
 		_track.set_start_lights(0, true)
 		_car.set_controls_locked(false)
+		AudioManager.play_music(_get_race_music_path())
 		var roll_xf := _track.get_transform_at_progress(0.90)
 		roll_xf.origin.y = 0.12
 		_car.global_transform = roll_xf
@@ -205,6 +211,22 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_disconnect_mp_signals()
+	AudioManager.stop_all_loops()
+	AudioManager.stop_jingle()
+
+
+func _get_race_music_path() -> String:
+	if _config != null and _config.track_id == "sumeru_desert":
+		return "res://assets/audio/music/tamam_full.ogg"
+	var tracks: Array[String] = [
+		"res://assets/audio/music/race_01.ogg",
+		"res://assets/audio/music/race_02.ogg",
+		"res://assets/audio/music/race_03.ogg",
+	]
+	var idx := 0
+	if _config != null:
+		idx = abs(_config.round_index + _config.track_id.hash()) % tracks.size()
+	return tracks[idx]
 
 
 func _build_3d_world() -> void:
@@ -279,6 +301,7 @@ func _build_3d_world() -> void:
 	_car.track_builder = _track
 	add_child(_car)
 	_car.global_transform = _track.get_start_transform(_player_grid_slot)
+	_car.reset_physics_interpolation()
 	_car.configure_from_team(_team, _config.upgrades, _config.assists)
 	_car.tire_system.reset(str(_config.player_strategy.get("start_compound", "medium")))
 	if _car.car_visual != null:
@@ -517,76 +540,95 @@ func _build_hud() -> void:
 
 	var team_lbl := Label.new()
 	team_lbl.text = "%s • %s" % [str(_team.get("name", "")), str(_track.track_config.get("nation", "Тейват"))]
-	team_lbl.add_theme_font_size_override("font_size", 15)
-	team_lbl.add_theme_color_override("font_color", Color("#FACC15"))
+	team_lbl.add_theme_font_size_override("font_size", 14)
+	team_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
+	GenshinTheme.apply_font(team_lbl, GenshinTheme.font_ui_bold())
 	tl_box.add_child(team_lbl)
 
 	_lap_label = Label.new()
 	_lap_label.text = "СТАРТ • 1 / %d" % _config.laps
 	_lap_label.add_theme_font_size_override("font_size", 26)
-	_lap_label.add_theme_color_override("font_color", Color("#F8FAFC"))
+	_lap_label.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	GenshinTheme.apply_font(_lap_label, GenshinTheme.font_display())
 	tl_box.add_child(_lap_label)
 
 	_time_label = Label.new()
 	_time_label.text = "ВРЕМЯ: 0:00.000"
 	_time_label.add_theme_font_size_override("font_size", 17)
-	_time_label.add_theme_color_override("font_color", Color("#E2E8F0"))
+	_time_label.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	GenshinTheme.apply_font(_time_label, GenshinTheme.font_mono_bold())
 	tl_box.add_child(_time_label)
 
 	_best_label = Label.new()
 	_best_label.text = "ЛУЧШИЙ: --:--.---"
-	_best_label.add_theme_font_size_override("font_size", 15)
-	_best_label.add_theme_color_override("font_color", Color("#38BDF8"))
+	_best_label.add_theme_font_size_override("font_size", 14)
+	_best_label.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	GenshinTheme.apply_font(_best_label, GenshinTheme.font_mono())
 	tl_box.add_child(_best_label)
 
 	_weather_label = Label.new()
-	_weather_label.add_theme_font_size_override("font_size", 14)
-	_weather_label.add_theme_color_override("font_color", Color("#94A3B8"))
+	_weather_label.add_theme_font_size_override("font_size", 13)
+	_weather_label.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
 	tl_box.add_child(_weather_label)
 
 	_practice_hint_label = Label.new()
 	_practice_hint_label.visible = false
 	_practice_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_practice_hint_label.add_theme_font_size_override("font_size", 13)
-	_practice_hint_label.add_theme_color_override("font_color", Color("#FACC15"))
+	_practice_hint_label.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
 	tl_box.add_child(_practice_hint_label)
 
 	# F1 Timing Tower (P1..P10) слева под блоком круга
 	_timing_tower = F1TimingTower.new()
 	_timing_tower.position = Vector2(28, 210)
-	_timing_tower.size = Vector2(332, 430)
+	_timing_tower.size = Vector2(340, 442)
 	root.add_child(_timing_tower)
 
-	# Верх-центр: индикатор DRS + Слипстрим + 5 огней старта
-	_drs_panel = _make_panel(Vector2(250, 46))
-	_drs_panel.position = Vector2(835, 24)
+	# Верх-центр: стеклянная пилюля DRS + Слипстрим + 5 круглых LED-огней старта
+	_drs_panel = PanelContainer.new()
+	_drs_panel.custom_minimum_size = Vector2(276, 44)
+	_drs_panel.position = Vector2(822, 24)
+	var drs_sb := GenshinTheme.make_hud_panel(999, GenshinTheme.BORDER_GLASS_BRIGHT)
+	drs_sb.content_margin_left = 18
+	drs_sb.content_margin_right = 18
+	drs_sb.content_margin_top = 6
+	drs_sb.content_margin_bottom = 6
+	_drs_panel.add_theme_stylebox_override("panel", drs_sb)
 	root.add_child(_drs_panel)
 	_drs_label = Label.new()
 	_drs_label.text = "DRS ОЖИДАНИЕ"
 	_drs_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_drs_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_drs_label.add_theme_font_size_override("font_size", 18)
+	_drs_label.add_theme_font_size_override("font_size", 16)
+	GenshinTheme.apply_font(_drs_label, GenshinTheme.font_display())
 	_drs_panel.add_child(_drs_label)
 
 	_slipstream_label = Label.new()
 	_slipstream_label.text = "SLIPSTREAM +SPEED"
-	_slipstream_label.position = Vector2(860, 76)
-	_slipstream_label.add_theme_font_size_override("font_size", 15)
-	_slipstream_label.add_theme_color_override("font_color", Color("#38BDF8"))
+	_slipstream_label.position = Vector2(855, 74)
+	_slipstream_label.add_theme_font_size_override("font_size", 14)
+	_slipstream_label.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
+	GenshinTheme.apply_font(_slipstream_label, GenshinTheme.font_mono_bold())
 	_slipstream_label.visible = false
 	root.add_child(_slipstream_label)
 
-	_lights_panel = _make_panel(Vector2(310, 74))
-	_lights_panel.position = Vector2(805, 110)
+	_lights_panel = _make_panel(Vector2(320, 74))
+	_lights_panel.position = Vector2(800, 108)
 	root.add_child(_lights_panel)
 	var lights_row := HBoxContainer.new()
 	lights_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	lights_row.add_theme_constant_override("separation", 18)
 	_lights_panel.add_child(lights_row)
 	for i: int in range(5):
-		var dot := ColorRect.new()
-		dot.custom_minimum_size = Vector2(38, 38)
-		dot.color = Color("#1E293B")
+		var dot := Panel.new()
+		dot.custom_minimum_size = Vector2(36, 36)
+		var dot_sb := StyleBoxFlat.new()
+		dot_sb.bg_color = Color("#1E293B")
+		dot_sb.border_color = GenshinTheme.BORDER_GLASS
+		dot_sb.set_border_width_all(1)
+		dot_sb.set_corner_radius_all(999)
+		dot.add_theme_stylebox_override("panel", dot_sb)
+		dot.set_meta("sb", dot_sb)
 		lights_row.add_child(dot)
 		_light_dots.append(dot)
 
@@ -674,24 +716,20 @@ func _build_hud() -> void:
 	root.add_child(_telemetry_widget)
 	_telemetry_widget.bind_damage_system(_car.damage_system)
 
-	# Низ-центр: Компактная горизонтальная линия скорости у самого нижнего края
+	# Низ-центр: Стеклянный телеметрический док у нижнего края
 	var dash := PanelContainer.new()
-	dash.custom_minimum_size = Vector2(780, 62)
-	dash.position = Vector2(570, 1008)
-	var dash_sb := StyleBoxFlat.new()
-	dash_sb.bg_color = Color(0.06, 0.08, 0.12, 0.62)
-	dash_sb.border_color = Color(0.32, 0.38, 0.48, 0.55)
-	dash_sb.set_border_width_all(1)
-	dash_sb.set_corner_radius_all(8)
-	dash_sb.content_margin_left = 14
-	dash_sb.content_margin_right = 14
-	dash_sb.content_margin_top = 5
-	dash_sb.content_margin_bottom = 5
+	dash.custom_minimum_size = Vector2(820, 66)
+	dash.position = Vector2(550, 1002)
+	var dash_sb := GenshinTheme.make_hud_panel(16, GenshinTheme.BORDER_GLASS_BRIGHT)
+	dash_sb.content_margin_left = 18
+	dash_sb.content_margin_right = 18
+	dash_sb.content_margin_top = 6
+	dash_sb.content_margin_bottom = 6
 	dash.add_theme_stylebox_override("panel", dash_sb)
 	root.add_child(dash)
 
 	var d_box := VBoxContainer.new()
-	d_box.add_theme_constant_override("separation", 4)
+	d_box.add_theme_constant_override("separation", 5)
 	dash.add_child(d_box)
 
 	var rpm_row := HBoxContainer.new()
@@ -713,70 +751,78 @@ func _build_hud() -> void:
 	var brk_lbl := Label.new()
 	brk_lbl.text = "BRK"
 	brk_lbl.add_theme_font_size_override("font_size", 11)
-	brk_lbl.add_theme_color_override("font_color", Color("#EF4444"))
+	brk_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_PYRO)
+	GenshinTheme.apply_font(brk_lbl, GenshinTheme.font_mono_bold())
 	line_row.add_child(brk_lbl)
 
 	_brake_bar = ProgressBar.new()
 	_brake_bar.max_value = 1.0
 	_brake_bar.show_percentage = false
-	_brake_bar.modulate = Color("#EF4444")
-	_brake_bar.custom_minimum_size = Vector2(88, 11)
+	_brake_bar.custom_minimum_size = Vector2(92, 10)
 	_brake_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	GenshinTheme.style_progress_bar(_brake_bar, GenshinTheme.ACCENT_PYRO)
 	line_row.add_child(_brake_bar)
 
 	_gear_label = Label.new()
 	_gear_label.text = "N"
-	_gear_label.custom_minimum_size = Vector2(32, 0)
+	_gear_label.custom_minimum_size = Vector2(34, 0)
 	_gear_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_gear_label.add_theme_font_size_override("font_size", 32)
-	_gear_label.add_theme_color_override("font_color", Color("#FACC15"))
+	_gear_label.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	GenshinTheme.apply_font(_gear_label, GenshinTheme.font_display())
 	line_row.add_child(_gear_label)
 
 	_speed_label = Label.new()
 	_speed_label.text = "000"
-	_speed_label.custom_minimum_size = Vector2(76, 0)
+	_speed_label.custom_minimum_size = Vector2(78, 0)
 	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_speed_label.add_theme_font_size_override("font_size", 34)
-	_speed_label.add_theme_color_override("font_color", Color("#F8FAFC"))
+	_speed_label.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	GenshinTheme.apply_font(_speed_label, GenshinTheme.font_mono_bold())
 	line_row.add_child(_speed_label)
 
 	var kmh_lbl := Label.new()
 	kmh_lbl.text = "КМ/Ч"
-	kmh_lbl.add_theme_font_size_override("font_size", 12)
-	kmh_lbl.add_theme_color_override("font_color", Color("#94A3B8"))
+	kmh_lbl.add_theme_font_size_override("font_size", 11)
+	kmh_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+	GenshinTheme.apply_font(kmh_lbl, GenshinTheme.font_ui_bold())
 	line_row.add_child(kmh_lbl)
 
 	var thr_lbl := Label.new()
 	thr_lbl.text = "THR"
 	thr_lbl.add_theme_font_size_override("font_size", 11)
-	thr_lbl.add_theme_color_override("font_color", Color("#22C55E"))
+	thr_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_DENDRO)
+	GenshinTheme.apply_font(thr_lbl, GenshinTheme.font_mono_bold())
 	line_row.add_child(thr_lbl)
 
 	_throttle_bar = ProgressBar.new()
 	_throttle_bar.max_value = 1.0
 	_throttle_bar.show_percentage = false
-	_throttle_bar.modulate = Color("#22C55E")
-	_throttle_bar.custom_minimum_size = Vector2(88, 11)
+	_throttle_bar.custom_minimum_size = Vector2(92, 10)
 	_throttle_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	GenshinTheme.style_progress_bar(_throttle_bar, GenshinTheme.ACCENT_DENDRO)
 	line_row.add_child(_throttle_bar)
 
-	var ers_lbl := Label.new()
-	ers_lbl.text = "ERS"
-	ers_lbl.add_theme_font_size_override("font_size", 11)
-	ers_lbl.add_theme_color_override("font_color", Color("#38BDF8"))
-	line_row.add_child(ers_lbl)
+	_ers_mode_lbl = Label.new()
+	_ers_mode_lbl.text = "ERS AUTO" if _car.assist_casual_mode else "ERS"
+	_ers_mode_lbl.add_theme_font_size_override("font_size", 11)
+	_ers_mode_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
+	GenshinTheme.apply_font(_ers_mode_lbl, GenshinTheme.font_mono_bold())
+	line_row.add_child(_ers_mode_lbl)
 
 	_ers_bar = ProgressBar.new()
 	_ers_bar.max_value = 100.0
 	_ers_bar.show_percentage = false
-	_ers_bar.custom_minimum_size = Vector2(100, 11)
+	_ers_bar.custom_minimum_size = Vector2(106, 10)
 	_ers_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	GenshinTheme.style_progress_bar(_ers_bar, GenshinTheme.ACCENT_HYDRO)
 	line_row.add_child(_ers_bar)
 
 	_cam_label = Label.new()
 	_cam_label.text = "Chase [C]"
 	_cam_label.add_theme_font_size_override("font_size", 12)
-	_cam_label.add_theme_color_override("font_color", Color("#94A3B8"))
+	_cam_label.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+	GenshinTheme.apply_font(_cam_label, GenshinTheme.font_mono())
 	line_row.add_child(_cam_label)
 
 
@@ -793,91 +839,117 @@ func _build_pause_menu() -> void:
 	_pause_overlay.process_mode = Node.PROCESS_MODE_ALWAYS
 	pause_layer.add_child(_pause_overlay)
 
-	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.03, 0.06, 0.80)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_pause_overlay.add_child(dim)
+	GenshinTheme.create_modal_backdrop(_pause_overlay, 0.62)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_pause_overlay.add_child(center)
 
 	var is_practice := (not _is_mp) and (_config.session_type == "practice")
-	var panel := _make_panel(Vector2(540, 720 if is_practice else (540 if _is_mp else 670)))
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(560, 0)
+	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 20))
 	center.add_child(panel)
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", 11)
 	panel.add_child(box)
 
 	var title := Label.new()
 	title.text = "ОНЛАЙН ПАУЗА" if _is_mp else ("ПАУЗА ПРАКТИКИ" if is_practice else "ПАУЗА ЗАЕЗДА")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 30)
-	title.add_theme_color_override("font_color", Color("#F8FAFC"))
+	title.add_theme_font_size_override("font_size", 26)
+	title.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	GenshinTheme.apply_font(title, GenshinTheme.font_display())
 	box.add_child(title)
+	box.add_child(GenshinTheme.make_divider())
 
-	var resume_btn := _make_pause_btn("Продолжить практику" if is_practice else "Продолжить гонку", false)
+	var resume_btn := _make_pause_btn("Продолжить практику" if is_practice else "Продолжить гонку", true, "play")
 	resume_btn.pressed.connect(_toggle_pause)
 	box.add_child(resume_btn)
 
 	if is_practice:
-		_practice_finish_btn = _make_pause_btn("Завершить практику", true)
+		_practice_finish_btn = _make_pause_btn("Завершить практику", true, "flag")
 		_practice_finish_btn.pressed.connect(_on_finish_practice_from_pause)
 		box.add_child(_practice_finish_btn)
 
 	if not _is_mp:
-		var save_btn := _make_pause_btn("Сохранить / Загрузить", false)
+		var save_btn := _make_pause_btn("Сохранить / Загрузить", false, "save")
 		save_btn.pressed.connect(func() -> void:
 			pause_layer.add_child(SaveLoadModal.new("save"))
 		)
 		box.add_child(save_btn)
 
-	var settings_btn := _make_pause_btn("Настройки звука и игры", false)
+	var settings_btn := _make_pause_btn("Настройки (Звук / Казуал-режим)", false, "settings")
 	settings_btn.pressed.connect(func() -> void:
-		pause_layer.add_child(SettingsModal.new())
+		var smodal := SettingsModal.new()
+		smodal.closed.connect(func() -> void:
+			if _car != null:
+				_car.apply_assists_dict(GameState.assists)
+			if is_instance_valid(_tc_check):
+				_tc_check.button_pressed = bool(GameState.assists.get("tc", true))
+			if is_instance_valid(_abs_check):
+				_abs_check.button_pressed = bool(GameState.assists.get("abs", true))
+			if is_instance_valid(_casual_check):
+				_casual_check.button_pressed = bool(GameState.assists.get("casual_mode", false))
+		)
+		pause_layer.add_child(smodal)
 	)
 	box.add_child(settings_btn)
 
-	var tut_btn := _make_pause_btn("Памятка пилота (Карточки)", false)
+	var tut_btn := _make_pause_btn("Памятка пилота (Карточки)", false, "book-open")
 	tut_btn.pressed.connect(func() -> void:
-		var modal := TutorialModal.new()
-		pause_layer.add_child(modal)
+		pause_layer.add_child(TutorialModal.new())
 	)
 	box.add_child(tut_btn)
 
 	if not _is_mp:
-		_rain_test_btn = _make_pause_btn("Тест: Вызвать дождь шамачурлов", false)
+		_rain_test_btn = _make_pause_btn("Тест: Вызвать дождь шамачурлов", false, "cloud-rain")
 		_rain_test_btn.pressed.connect(func() -> void:
 			_weather.force_rain(not _weather.is_raining)
 			_rain_test_btn.text = "Тест: Остановить дождь" if _weather.is_raining else "Тест: Вызвать дождь шамачурлов"
 		)
 		box.add_child(_rain_test_btn)
 
+	_casual_check = CheckButton.new()
+	_casual_check.text = "Казуал-режим (Авто DRS + Авто ERS)"
+	GenshinTheme.style_check_button(_casual_check, 15)
+	_casual_check.button_pressed = _car.assist_casual_mode
+	_casual_check.toggled.connect(func(on: bool) -> void:
+		GameState.assists["casual_mode"] = on
+		_car.apply_assists_dict(GameState.assists)
+		SaveManager.save_settings()
+	)
+	box.add_child(_casual_check)
+
 	_tc_check = CheckButton.new()
 	_tc_check.text = "Трекшн-контроль (TC)"
+	GenshinTheme.style_check_button(_tc_check, 15)
 	_tc_check.button_pressed = _car.assist_tc
 	_tc_check.toggled.connect(func(on: bool) -> void:
 		_car.assist_tc = on
 		GameState.assists["tc"] = on
+		SaveManager.save_settings()
 	)
 	box.add_child(_tc_check)
 
 	_abs_check = CheckButton.new()
 	_abs_check.text = "Антиблокировка тормозов (ABS)"
+	GenshinTheme.style_check_button(_abs_check, 15)
 	_abs_check.button_pressed = _car.assist_abs
 	_abs_check.toggled.connect(func(on: bool) -> void:
 		_car.assist_abs = on
 		GameState.assists["abs"] = on
+		SaveManager.save_settings()
 	)
 	box.add_child(_abs_check)
 
 	if is_practice:
-		var free_restart_btn := _make_pause_btn("Перезапустить практику (бесплатно)", false)
+		var free_restart_btn := _make_pause_btn("Перезапустить практику (бесплатно)", false, "refresh-cw")
 		free_restart_btn.pressed.connect(_on_free_restart_practice)
 		box.add_child(free_restart_btn)
 	elif not _is_mp:
-		var choc_btn := _make_pause_btn("Переиграть за шоколадку", true)
+		var choc_btn := _make_pause_btn("Переиграть за шоколадку", false, "sparkles")
 		choc_btn.pressed.connect(_on_replay_for_chocolate)
 		box.add_child(choc_btn)
 
@@ -885,16 +957,16 @@ func _build_pause_menu() -> void:
 	_chocolate_toast.text = ""
 	_chocolate_toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_chocolate_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_chocolate_toast.add_theme_font_size_override("font_size", 15)
-	_chocolate_toast.add_theme_color_override("font_color", Color("#FACC15"))
+	_chocolate_toast.add_theme_font_size_override("font_size", 14)
+	_chocolate_toast.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
 	box.add_child(_chocolate_toast)
 
 	if _is_mp:
-		var lobby_btn := _make_pause_btn("Вернуться в лобби", true)
+		var lobby_btn := _make_pause_btn("Вернуться в лобби", true, "users")
 		lobby_btn.pressed.connect(_on_mp_return_to_lobby)
 		box.add_child(lobby_btn)
 	else:
-		var team_btn := _make_pause_btn("Выбрать другую команду", false)
+		var team_btn := _make_pause_btn("Выбрать другую команду", false, "wrench")
 		team_btn.pressed.connect(func() -> void:
 			SaveManager.save_profile()
 			get_tree().paused = false
@@ -902,7 +974,7 @@ func _build_pause_menu() -> void:
 		)
 		box.add_child(team_btn)
 
-	var menu_btn := _make_pause_btn("В главное меню", false)
+	var menu_btn := _make_pause_btn("В главное меню", false, "log-out")
 	menu_btn.pressed.connect(func() -> void:
 		if _is_mp:
 			NetworkManager.disconnect_from_server(true)
@@ -914,34 +986,18 @@ func _build_pause_menu() -> void:
 	box.add_child(menu_btn)
 
 
-func _make_pause_btn(text: String, highlight: bool) -> Button:
+func _make_pause_btn(text: String, highlight: bool, icon_name: String = "") -> Button:
 	var btn := Button.new()
 	btn.text = text
 	btn.custom_minimum_size = Vector2(0, 44)
-	btn.add_theme_font_size_override("font_size", 18)
-	if highlight:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color("#78350F")
-		sb.border_color = Color("#FACC15")
-		sb.set_border_width_all(2)
-		sb.set_corner_radius_all(8)
-		btn.add_theme_stylebox_override("normal", sb)
+	GenshinTheme.style_button(btn, highlight, 16, icon_name, highlight)
 	return btn
 
 
 func _make_panel(min_sz: Vector2) -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = min_sz
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.08, 0.12, 0.85)
-	sb.border_color = Color(0.32, 0.38, 0.48, 0.75)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(8)
-	sb.content_margin_left = 16
-	sb.content_margin_right = 16
-	sb.content_margin_top = 12
-	sb.content_margin_bottom = 12
-	panel.add_theme_stylebox_override("panel", sb)
+	panel.add_theme_stylebox_override("panel", GenshinTheme.make_hud_panel(14, GenshinTheme.BORDER_GLASS_BRIGHT))
 	return panel
 
 
@@ -964,6 +1020,8 @@ func _process(delta: float) -> void:
 		return
 
 	_red_boar_radio_cooldown = maxf(0.0, _red_boar_radio_cooldown - delta)
+	_tamam_radio_cooldown = maxf(0.0, _tamam_radio_cooldown - delta)
+	_overtake_whoosh_cooldown = maxf(0.0, _overtake_whoosh_cooldown - delta)
 
 	if not _race_started:
 		if _in_start_cutscene:
@@ -990,8 +1048,36 @@ func _process(delta: float) -> void:
 	_track.set_wetness_visual(_weather.track_wetness)
 	if _sun != null:
 		_sun.light_energy = lerpf(_base_sun_energy, _base_sun_energy * 0.52, _weather.track_wetness)
+	AudioManager.update_loop_sfx("rain", "res://assets/audio/sfx/rain_loop.wav", _weather.track_wetness * 0.65)
 
-	# ИИ-соперники (в мультиплеере их симулирует только хост)
+	_update_player_pit_stop(delta)
+	_update_lap_tracking()
+	_update_slipstream_and_drs()
+	_check_overtake_whoosh()
+	_update_hud_values(delta)
+
+	if _is_mp:
+		_mp_state_send_timer -= delta
+		if _mp_state_send_timer <= 0.0:
+			_mp_state_send_timer = 0.05 # 20 Hz
+			_send_local_mp_state()
+		if NetworkManager.is_host or not NetworkManager.is_online:
+			_mp_bots_send_timer -= delta
+			if _mp_bots_send_timer <= 0.0:
+				_mp_bots_send_timer = 0.066 # 15 Hz
+				NetworkManager.send_bots_snapshot(_ai_drivers)
+
+	_tower_refresh_timer -= delta
+	if _tower_refresh_timer <= 0.0:
+		_tower_refresh_timer = 0.2
+		_refresh_timing_tower()
+
+
+func _physics_process(delta: float) -> void:
+	if get_tree().paused or _race_finished or not _race_started or _car == null or _track == null:
+		return
+
+	# ИИ-соперники шагают в одном физическом тике с болидом игрока (60 Hz + physics interpolation)
 	var player_state := {
 		"vel": _car.velocity,
 		"speed": _car.velocity.length(),
@@ -1010,33 +1096,13 @@ func _process(delta: float) -> void:
 			if pen_add > 0:
 				var c_bot := inc.get("culprit") as AIDriver
 				if c_bot != null:
+					AudioManager.play_sfx("res://assets/audio/sfx/penalty_gavel.wav", -3.0)
 					_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +%dс для %s (%s): %s." % [pen_add, c_bot.display_name, c_bot.short_code, str(inc.get("reason", ""))], 4.2)
 					break
 		_check_bot_contact_with_player(player_state)
 
 	if _is_mp:
 		_check_remote_player_contacts()
-
-	_update_player_pit_stop(delta)
-	_update_lap_tracking()
-	_update_slipstream_and_drs()
-	_update_hud_values(delta)
-
-	if _is_mp:
-		_mp_state_send_timer -= delta
-		if _mp_state_send_timer <= 0.0:
-			_mp_state_send_timer = 0.05 # 20 Hz
-			_send_local_mp_state()
-		if NetworkManager.is_host or not NetworkManager.is_online:
-			_mp_bots_send_timer -= delta
-			if _mp_bots_send_timer <= 0.0:
-				_mp_bots_send_timer = 0.066 # 15 Hz
-				NetworkManager.send_bots_snapshot(_ai_drivers)
-
-	_tower_refresh_timer -= delta
-	if _tower_refresh_timer <= 0.0:
-		_tower_refresh_timer = 0.2
-		_refresh_timing_tower()
 
 
 func _process_start_lights(delta: float) -> void:
@@ -1060,7 +1126,10 @@ func _set_start_lights_count(lit_count: int) -> void:
 	var clamped := clampi(lit_count, 0, 5)
 	_countdown_stage = clamped
 	for i: int in range(_light_dots.size()):
-		_light_dots[i].color = Color("#EF4444") if i < clamped else Color("#1E293B")
+		var sb := _light_dots[i].get_meta("sb") as StyleBoxFlat
+		if sb != null:
+			sb.bg_color = GenshinTheme.ACCENT_PYRO if i < clamped else Color("#1E293B")
+			sb.border_color = Color("#FCA5A5") if i < clamped else GenshinTheme.BORDER_GLASS
 	_track.set_start_lights(clamped, false)
 	if clamped > 0:
 		AudioManager.play_sfx("res://assets/audio/sfx/start_beep.wav")
@@ -1075,9 +1144,13 @@ func _trigger_race_go() -> void:
 	if _mp_status_label != null:
 		_mp_status_label.visible = false
 	_track.set_start_lights(0, true)
-	for dot: ColorRect in _light_dots:
-		dot.color = Color("#22C55E")
+	for dot: Panel in _light_dots:
+		var sb := dot.get_meta("sb") as StyleBoxFlat
+		if sb != null:
+			sb.bg_color = GenshinTheme.ACCENT_DENDRO
+			sb.border_color = Color("#86EFAC")
 	AudioManager.play_sfx("res://assets/audio/sfx/start_go.wav")
+	AudioManager.play_music(_get_race_music_path())
 	if not _mp_paused:
 		_car.set_controls_locked(false)
 	for bot: AIDriver in _ai_drivers:
@@ -1144,6 +1217,7 @@ func _update_player_pit_stop(delta: float) -> void:
 				_car.damage_system.repair_wings()
 				_pit_repair_wings = false
 			_pit_stops_count += 1
+			AudioManager.play_sfx("res://assets/audio/sfx/pit_jack_release.wav", -2.0)
 			if _cutscene != null:
 				_cutscene.stop_cutscene(false)
 			_show_radio("ПИТ-УОЛЛ", "Готово, выезжай через PIT EXIT! Новые %s на трассе." % _pit_target_compound.to_upper(), 3.4)
@@ -1194,10 +1268,16 @@ func _update_lap_tracking() -> void:
 			if is_new_best:
 				_best_lap = _lap_time
 				_best_label.text = "ЛУЧШИЙ: %s" % _format_time(_best_lap)
-			if _fastest_lap_time <= 0.0 or _lap_time < _fastest_lap_time:
+			var set_session_fl := _fastest_lap_time <= 0.0 or _lap_time < _fastest_lap_time
+			if set_session_fl:
 				_fastest_lap_time = _lap_time
 				_fastest_lap_driver_id = "mp_peer_%d" % NetworkManager.my_peer_id if _is_mp else ("%s_player" % _config.player_team_id)
 				_fastest_lap_code = _mp_local_code if _is_mp else "YUR"
+			if _player_lap < _config.laps or _config.session_type != "race":
+				if set_session_fl and _player_lap >= 2:
+					AudioManager.play_sfx("res://assets/audio/sfx/fastest_lap.wav", -2.0)
+				else:
+					AudioManager.play_sfx("res://assets/audio/sfx/lap_complete.wav", -3.0)
 			_player_lap += 1
 			_lap_time = 0.0
 			_passed_s1 = false
@@ -1297,13 +1377,22 @@ func _refresh_timing_tower() -> void:
 			"is_leader": i == 0,
 		})
 		# Мем «ТУТУТУТУ», если лидер Red Boar Racing (Кинич) захватывает лидерство
-		if str(entry.get("id", "")) == "red_boar_lead":
+		if did == "red_boar_lead" or did.begins_with("red_boar_mpbot_"):
 			if (i + 1) < _last_red_boar_pos and _race_started:
 				if i == 0 and _last_red_boar_pos > 1 and _red_boar_radio_cooldown <= 0.0:
 					_red_boar_radio_cooldown = 15.0
-					AudioManager.play_sfx("res://assets/audio/music/tutututu_meme.ogg")
+					AudioManager.play_jingle("res://assets/audio/music/tutututu_meme.ogg")
 					_show_radio("ПАДДОК", "ТУТУТУТУ! Кинич (Red Boar Racing) захватывает лидерство!", 3.8)
 			_last_red_boar_pos = i + 1
+		# Мем «ТАМАМ», если игрок сам вырывается на P1
+		if bool(entry.get("is_player", false)):
+			if (i + 1) < _last_player_pos and _race_started and _total_race_time > 4.0:
+				if i == 0 and _last_player_pos > 1 and _tamam_radio_cooldown <= 0.0:
+					_tamam_radio_cooldown = 35.0
+					AudioManager.play_jingle("res://assets/audio/music/tamam_meme.ogg")
+					AudioManager.play_sfx("res://assets/audio/sfx/crowd_cheer.wav", -4.0)
+					_show_radio("ПАДДОК", "ТАМАМ! %s захватывает лидерство Гран-при!" % str(entry.get("name", GameState.player_name)), 4.0)
+			_last_player_pos = i + 1
 	_minimap_widget.update_racers(minimap_racers)
 
 
@@ -1400,27 +1489,32 @@ func _update_hud_values(delta: float) -> void:
 
 	if _car.pit_limiter_active:
 		_drs_label.text = "PIT LIMITER 80"
-		_drs_label.add_theme_color_override("font_color", Color("#F97316"))
+		_drs_label.add_theme_color_override("font_color", GenshinTheme.ACCENT_AMBER)
 	elif _car.damage_system.get_state("rear_wing") == "critical":
 		_drs_label.text = "DRS ПОВРЕЖДЁН"
-		_drs_label.add_theme_color_override("font_color", Color("#EF4444"))
+		_drs_label.add_theme_color_override("font_color", GenshinTheme.ACCENT_PYRO)
 	elif _weather.track_wetness >= 0.35:
 		_drs_label.text = "DRS ОТКЛЮЧЁН (ДОЖДЬ)"
-		_drs_label.add_theme_color_override("font_color", Color("#38BDF8"))
+		_drs_label.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
 	elif _car.drs_active:
-		_drs_label.text = "DRS ОТКРЫТ"
-		_drs_label.add_theme_color_override("font_color", Color("#22C55E"))
+		_drs_label.text = "DRS AUTO • ОТКРЫТ" if _car.assist_casual_mode else "DRS ОТКРЫТ"
+		_drs_label.add_theme_color_override("font_color", GenshinTheme.ACCENT_DENDRO)
 	elif _car.drs_available:
-		_drs_label.text = "DRS ГОТОВ [E]"
-		_drs_label.add_theme_color_override("font_color", Color("#FACC15"))
+		_drs_label.text = "DRS AUTO • ГОТОВ" if _car.assist_casual_mode else "DRS ГОТОВ [E]"
+		_drs_label.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
 	else:
-		_drs_label.text = "DRS ОЖИДАНИЕ"
-		_drs_label.add_theme_color_override("font_color", Color("#64748B"))
+		_drs_label.text = "DRS AUTO" if _car.assist_casual_mode else "DRS ОЖИДАНИЕ"
+		_drs_label.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+
+	if _ers_mode_lbl != null:
+		_ers_mode_lbl.text = "ERS AUTO" if _car.assist_casual_mode else "ERS"
+		_ers_mode_lbl.add_theme_color_override("font_color", Color("#FFFFFF") if _car.ers_active else GenshinTheme.ACCENT_HYDRO)
 
 	if _radio_timer > 0.0:
 		_radio_timer -= delta
 		if _radio_timer <= 0.0:
 			_radio_panel.visible = false
+			AudioManager.play_sfx("res://assets/audio/sfx/radio_beep_out.wav", -6.0)
 
 
 func _on_rain_state_changed(is_raining: bool) -> void:
@@ -1435,9 +1529,28 @@ func _on_car_impact(node_id: String, state: String, _speed_mps: float) -> void:
 	var part_ru := DamageSystem.get_node_label_ru(node_id)
 	var eng := str(_team.get("engineer", "Инженер")).to_upper()
 	if state == "critical":
+		AudioManager.play_sfx("res://assets/audio/sfx/damage_alarm.wav", -2.0)
 		_show_radio("ИНЖЕНЕР %s" % eng, "Критично: %s! Заезжай в боксы [P] -> [5]!" % part_ru, 4.5)
 	elif state == "warning":
+		AudioManager.play_sfx("res://assets/audio/sfx/damage_alarm.wav", -5.0)
 		_show_radio("ИНЖЕНЕР %s" % eng, "Урон узла: %s (жёлтый статус)." % part_ru, 3.6)
+
+
+func _check_overtake_whoosh() -> void:
+	if _overtake_whoosh_cooldown > 0.0 or _car == null or _car.velocity.length() < 32.0:
+		return
+	var p_pos := _car.global_position
+	var min_d_sq := 9999.0
+	for bot: AIDriver in _ai_drivers:
+		if not bot.finished and not bot.in_pit_stop:
+			min_d_sq = minf(min_d_sq, p_pos.distance_squared_to(bot.global_position))
+	for p_var: Variant in _remote_players.values():
+		var rp := p_var as RemoteCarProxy
+		if rp != null and not rp.finished:
+			min_d_sq = minf(min_d_sq, p_pos.distance_squared_to(rp.global_position))
+	if min_d_sq < 40.0:
+		_overtake_whoosh_cooldown = 2.6
+		AudioManager.play_sfx("res://assets/audio/sfx/whoosh_overtake.wav", -4.0, randf_range(0.95, 1.08))
 
 
 static func is_car_box_overlap(fwd_sep: float, lat_sep: float) -> bool:
@@ -1515,6 +1628,7 @@ func _on_ai_contact(ai_driver: Node, speed_mps: float) -> void:
 
 	if culprit == "a":
 		_contact_warnings += 1
+		AudioManager.play_sfx("res://assets/audio/sfx/penalty_gavel.wav", -3.0)
 		if _contact_warnings == 1 and not severe:
 			_show_radio("СТЮАРД НЁВИЛЛЕТ", "Предупреждение (%s): %s!" % [bot.short_code, reason], 4.2)
 		else:
@@ -1522,6 +1636,7 @@ func _on_ai_contact(ai_driver: Node, speed_mps: float) -> void:
 			_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +5с для %s: %s!" % [GameState.player_name, reason], 4.5)
 	elif culprit == "b":
 		bot.contact_warnings += 1
+		AudioManager.play_sfx("res://assets/audio/sfx/penalty_gavel.wav", -4.0)
 		if bot.contact_warnings == 1 and not severe:
 			_show_radio("СТЮАРД НЁВИЛЛЕТ", "Предупреждение для %s (%s): %s." % [bot.display_name, bot.short_code, reason], 4.2)
 		else:
@@ -1554,6 +1669,7 @@ func _reset_car_on_track() -> void:
 	xf.origin.y = 0.25
 	_car.global_transform = xf
 	_car.velocity = Vector3.ZERO
+	_car.reset_physics_interpolation()
 
 
 func _toggle_pause() -> void:
@@ -1613,6 +1729,9 @@ func _finish_race() -> void:
 	_mp_paused = false
 	_pause_overlay.visible = false
 	_car.set_controls_locked(true)
+	AudioManager.stop_all_loops()
+	AudioManager.play_music("res://assets/audio/music/podium_fanfare.ogg")
+	AudioManager.play_sfx("res://assets/audio/sfx/crowd_cheer.wav", -2.0)
 	if not _is_mp:
 		for bot: AIDriver in _ai_drivers:
 			bot.set_controls_locked(true)
@@ -1679,9 +1798,10 @@ func _on_cutscene_finished(cutscene_id: String) -> void:
 		_in_start_cutscene = false
 		_lights_panel.visible = true
 		_countdown_timer = 0.65
+		var assist_hint := "Казуал-режим активен (Авто DRS/ERS)." if (_car != null and _car.assist_casual_mode) else "[P] — пит-стоп, [E] — DRS со 2-го круга."
 		_show_radio(
 			"ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(),
-			"Стартуем P%d, %s! Следи за 5 огнями. [P] — пит-стоп, [E] — DRS со 2-го круга." % [_player_grid_slot + 1, GameState.player_name],
+			"Стартуем P%d, %s! Следи за 5 огнями. %s" % [_player_grid_slot + 1, GameState.player_name, assist_hint],
 			4.5
 		)
 	elif cutscene_id == "podium_top3":
@@ -1705,18 +1825,15 @@ func _finish_solo_session(lap_sec: float) -> void:
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(overlay)
 
-	var dim := ColorRect.new()
-	dim.color = Color(0.03, 0.04, 0.08, 0.84)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overlay.add_child(dim)
+	GenshinTheme.create_modal_backdrop(overlay, 0.64)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(760, 560)
-	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 16))
+	panel.custom_minimum_size = Vector2(780, 560)
+	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 20))
 	center.add_child(panel)
 
 	var box := VBoxContainer.new()
@@ -1725,14 +1842,15 @@ func _finish_solo_session(lap_sec: float) -> void:
 
 	var title := Label.new()
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 28)
+	title.add_theme_font_size_override("font_size", 26)
 	title.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	GenshinTheme.apply_font(title, GenshinTheme.font_display())
 	box.add_child(title)
 
 	if _config.session_type == "practice":
 		var info := SeasonManager.apply_practice_time(lap_sec)
 		var awarded := int(info["points"])
-		title.text = "✦  ПРАКТИКА ЗАВЕРШЕНА: %s!  ✦" % str(info["medal"]).to_upper()
+		title.text = "ПРАКТИКА ЗАВЕРШЕНА: %s" % str(info["medal"]).to_upper()
 		var lbl := Label.new()
 		var bonus_note := "\n(Награда за эту медаль уже получена ранее в этом уик-энде)" if awarded == 0 else ""
 		lbl.text = "Лучшее время круга: %s\nНаграда: +%d очка(ов) развития болида!%s" % [_format_time(lap_sec), awarded, bonus_note]
@@ -1743,7 +1861,7 @@ func _finish_solo_session(lap_sec: float) -> void:
 		box.add_child(lbl)
 	else:
 		var q_res := SeasonManager.evaluate_qualifying(_config.session_type, lap_sec, _track)
-		title.text = "✦  %s: ТВОЯ ПОЗИЦИЯ P%d  ✦" % [_config.session_type.to_upper(), int(q_res["player_pos"])]
+		title.text = "%s: ТВОЯ ПОЗИЦИЯ P%d" % [_config.session_type.to_upper(), int(q_res["player_pos"])]
 		var sub := Label.new()
 		sub.text = "Реальная симуляция круга каждого бота • %s • сложность: %s" % [str(_track.track_config.get("nation", "Тейват")), _config.difficulty.to_upper()]
 		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1810,28 +1928,29 @@ func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
 	_finish_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(_finish_overlay)
 
-	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.03, 0.06, 0.86)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_finish_overlay.add_child(dim)
+	GenshinTheme.create_modal_backdrop(_finish_overlay, 0.66)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_finish_overlay.add_child(center)
 
-	var panel := _make_panel(Vector2(860, 680))
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(880, 680)
+	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 20))
 	center.add_child(panel)
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
 
 	var title := Label.new()
 	title.text = "ФИНИШ ГРАН-ПРИ! ТВОЁ МЕСТО: P%d" % player_pos
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 32)
-	title.add_theme_color_override("font_color", Color("#FACC15") if player_pos <= 3 else Color("#F8FAFC"))
+	title.add_theme_font_size_override("font_size", 28)
+	title.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if player_pos <= 3 else GenshinTheme.TEXT_LIGHT)
+	GenshinTheme.apply_font(title, GenshinTheme.font_display())
 	box.add_child(title)
+	box.add_child(GenshinTheme.make_divider())
 
 	for i: int in range(mini(10, table.size())):
 		var e: Dictionary = table[i]
@@ -1855,12 +1974,12 @@ func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
 	box.add_child(btn_row)
 
 	if _is_mp:
-		var lobby_btn := _make_pause_btn("Вернуться в лобби", true)
+		var lobby_btn := _make_pause_btn("Вернуться в лобби", true, "users")
 		lobby_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lobby_btn.pressed.connect(_on_mp_return_to_lobby)
 		btn_row.add_child(lobby_btn)
 
-		var mp_menu_btn := _make_pause_btn("В главное меню", false)
+		var mp_menu_btn := _make_pause_btn("В главное меню", false, "log-out")
 		mp_menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mp_menu_btn.pressed.connect(func() -> void:
 			NetworkManager.disconnect_from_server(true)
@@ -1868,7 +1987,7 @@ func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
 		)
 		btn_row.add_child(mp_menu_btn)
 	else:
-		var choc_btn := _make_pause_btn("Переиграть за шоколадку", true)
+		var choc_btn := _make_pause_btn("Переиграть за шоколадку", false, "sparkles")
 		choc_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		choc_btn.pressed.connect(func() -> void:
 			GameState.add_chocolate_debt("Переигровка после финиша")
@@ -1876,12 +1995,12 @@ func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
 		)
 		btn_row.add_child(choc_btn)
 
-		var retry_btn := _make_pause_btn("Проехать ещё раз", false)
+		var retry_btn := _make_pause_btn("Проехать ещё раз", false, "refresh-cw")
 		retry_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		retry_btn.pressed.connect(func() -> void: SceneRouter.reload_current_race())
 		btn_row.add_child(retry_btn)
 
-		var menu_btn := _make_pause_btn("К пост-гоночному разбору (ВН)" if GameState.in_career_mode else "В главное меню", false)
+		var menu_btn := _make_pause_btn("К пост-гоночному разбору (ВН)" if GameState.in_career_mode else "В главное меню", true, "play")
 		menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		menu_btn.pressed.connect(func() -> void:
 			if GameState.in_career_mode:
@@ -2251,6 +2370,7 @@ func _on_mp_host_changed(new_host_id: int) -> void:
 		)
 		bot.start_grid_pos = rb.start_grid_pos
 		bot.global_transform = rb.global_transform
+		bot.reset_physics_interpolation()
 		bot.progress = rb.progress
 		bot.current_lap = rb.current_lap
 		bot.total_progress = rb.total_progress

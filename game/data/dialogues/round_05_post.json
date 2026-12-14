@@ -17,12 +17,14 @@
       {"type": "portrait", "slot": "right", "char_id": "tighnari", "name": "Тигнари", "emotion": "tense"},
       {"type": "say", "speaker": "Тигнари", "speaker_slot": "right", "text": "Он… забыл заправить бачок?! Я три часа орал в тим-радио из-за пустого посоха?!"},
       {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "За введение пелотона в заблуждение и ложный прогноз — отстранение от барометра на три сезона и пять секунд штрафа за неуважение к метеорологии."},
+      {"type": "sfx", "sound": "penalty_gavel"},
       {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "[МЕМ-СЛОТ #6] Кроме того, пустые гидро-посохи официально приравниваются к несанкционированной дымовой завесе."},
       {"type": "portrait", "slot": "center", "char_id": "", "name": "", "emotion": "neutral"},
       {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
       {"type": "branch_by_place", "podium": "res_podium", "points": "res_points", "outside": "res_out"}
     ],
     "res_podium": [
+      {"type": "jingle", "track": "tamam_meme"},
       {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
       {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Не поддаться всеобщей панике и забрать P{last_place} под прожекторами пустыни — блестящая выдержка, {player_name}."},
       {"type": "jump", "node": "epilogue"}

@@ -1,9 +1,6 @@
 class_name MinimapWidget
 extends Control
-## Векторная миникарта трассы, пит-лейна, зон DRS и позиций всех 10 гонщиков.
-
-const COLOR_BG := Color(0.06, 0.08, 0.12, 0.86)
-const COLOR_BORDER := Color(0.32, 0.38, 0.48, 0.75)
+## Векторная миникарта трассы, пит-лейна, зон DRS и позиций гонщиков в стеклянном стиле.
 
 var _track_pts_2d: PackedVector2Array = PackedVector2Array()
 var _pit_pts_2d: PackedVector2Array = PackedVector2Array()
@@ -13,10 +10,12 @@ var _racers: Array[Dictionary] = []
 var _world_min: Vector2 = Vector2.ZERO
 var _world_scale: float = 1.0
 var _draw_offset: Vector2 = Vector2.ZERO
+var _panel_style: StyleBoxFlat
 
 
 func _init() -> void:
-	custom_minimum_size = Vector2(230, 220)
+	custom_minimum_size = Vector2(236, 220)
+	_panel_style = GenshinTheme.make_hud_panel(14, GenshinTheme.BORDER_GLASS_BRIGHT)
 
 
 func setup_from_track(track: TrackBuilder) -> void:
@@ -86,36 +85,30 @@ func update_racers(racers: Array[Dictionary]) -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), COLOR_BG, true)
-	draw_rect(Rect2(Vector2.ZERO, size), COLOR_BORDER, false, 2.0)
+	draw_style_box(_panel_style, Rect2(Vector2.ZERO, size))
 
-	var font := ThemeDB.fallback_font
-	draw_string(font, Vector2(12, 20), "ТРАССА И ПОЗИЦИИ", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.82, 0.87, 0.94))
+	var font := GenshinTheme.font_ui_bold()
+	draw_string(font, Vector2(14, 21), "ТРАССА И ПОЗИЦИИ", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GenshinTheme.TEXT_LIGHT)
 
 	if _track_pts_2d.size() < 2:
 		return
 
-	# Пит-лейн (жёлтая ветка)
 	if _pit_pts_2d.size() >= 2:
-		draw_polyline(_pit_pts_2d, Color("#FACC15"), 2.5, true)
+		draw_polyline(_pit_pts_2d, GenshinTheme.GOLD_BRIGHT, 2.5, true)
 
-	# Основная трасса (обводка + полотно)
-	draw_polyline(_track_pts_2d, Color(0.08, 0.1, 0.14), 7.5, true)
-	draw_polyline(_track_pts_2d, Color(0.75, 0.80, 0.88), 3.8, true)
+	draw_polyline(_track_pts_2d, Color(0.05, 0.08, 0.14), 7.5, true)
+	draw_polyline(_track_pts_2d, Color(0.76, 0.84, 0.94), 3.6, true)
 
-	# Зоны DRS (зелёные отрезки)
 	for seg: Variant in _drs_segments:
 		if seg is PackedVector2Array:
-			draw_polyline(seg as PackedVector2Array, Color("#22C55E"), 3.8, true)
+			draw_polyline(seg as PackedVector2Array, GenshinTheme.ACCENT_DENDRO, 3.8, true)
 
-	# Линия старт-финиш
 	var p0 := _track_pts_2d[0]
 	var p1 := _track_pts_2d[1]
 	var dir := (p1 - p0).normalized()
 	var perp := Vector2(-dir.y, dir.x)
 	draw_line(p0 - perp * 5.5, p0 + perp * 5.5, Color.WHITE, 2.5)
 
-	# Точки соперников (игрок рисуется последним поверх всех)
 	var player_pt := Vector2.ZERO
 	var has_player := false
 	for r: Dictionary in _racers:
@@ -127,12 +120,12 @@ func _draw() -> void:
 			continue
 		var col: Color = r.get("color", Color.WHITE)
 		var is_leader := bool(r.get("is_leader", false))
-		draw_circle(sp, 5.2, Color(0.05, 0.06, 0.08))
+		draw_circle(sp, 5.2, Color(0.04, 0.06, 0.10))
 		draw_circle(sp, 3.8, col)
 		if is_leader:
 			draw_arc(sp, 6.2, 0.0, TAU, 16, Color.WHITE, 1.4)
 
 	if has_player:
-		draw_circle(player_pt, 7.2, Color(0.05, 0.06, 0.08))
-		draw_circle(player_pt, 5.4, Color("#FACC15"))
-		draw_arc(player_pt, 7.6, 0.0, TAU, 18, Color.WHITE, 1.6)
+		draw_circle(player_pt, 7.6, Color(0.04, 0.06, 0.10))
+		draw_circle(player_pt, 5.4, GenshinTheme.ACCENT_HYDRO)
+		draw_arc(player_pt, 8.0, 0.0, TAU, 18, Color.WHITE, 1.6)

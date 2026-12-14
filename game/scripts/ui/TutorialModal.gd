@@ -1,6 +1,6 @@
 class_name TutorialModal
 extends Control
-## Оверлей с 6 карточками обучения из data/tutorials.json.
+## Оверлей с 6 карточками обучения в стиле Modern Anime Glass-Tech.
 
 signal closed
 
@@ -23,18 +23,15 @@ func _ready() -> void:
 
 
 func _build_ui() -> void:
-	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.03, 0.06, 0.84)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
+	GenshinTheme.create_modal_backdrop(self, 0.64)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(840, 460)
-	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 16))
+	panel.custom_minimum_size = Vector2(860, 480)
+	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 20))
 	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
@@ -42,45 +39,56 @@ func _build_ui() -> void:
 	panel.add_child(vbox)
 
 	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 10)
 	vbox.add_child(top_row)
 
+	var ic := GenshinTheme.make_icon_rect("book-open", 20, GenshinTheme.ACCENT_HYDRO)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top_row.add_child(ic)
+
 	var header := Label.new()
-	header.text = "✦  ПАМЯТКА ПИЛОТА FIA ТЕЙВАТА  ✦"
-	header.add_theme_font_size_override("font_size", 16)
-	header.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	header.text = "ПАМЯТКА ПИЛОТА FIA ТЕЙВАТА"
+	header.add_theme_font_size_override("font_size", 14)
+	header.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
+	GenshinTheme.apply_font(header, GenshinTheme.font_ui_bold())
 	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_row.add_child(header)
 
 	_counter_lbl = Label.new()
-	_counter_lbl.add_theme_font_size_override("font_size", 16)
-	_counter_lbl.add_theme_color_override("font_color", Color("#94A3B8"))
+	_counter_lbl.add_theme_font_size_override("font_size", 15)
+	_counter_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+	GenshinTheme.apply_font(_counter_lbl, GenshinTheme.font_mono_bold())
 	top_row.add_child(_counter_lbl)
 
 	_title_lbl = Label.new()
 	_title_lbl.add_theme_font_size_override("font_size", 30)
-	_title_lbl.add_theme_color_override("font_color", Color("#F8FAFC"))
+	_title_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	GenshinTheme.apply_font(_title_lbl, GenshinTheme.font_display())
 	vbox.add_child(_title_lbl)
 
 	var key_box := PanelContainer.new()
-	var key_sb := StyleBoxFlat.new()
-	key_sb.bg_color = Color("#1E293B")
-	key_sb.set_corner_radius_all(8)
-	key_sb.content_margin_left = 14
-	key_sb.content_margin_right = 14
-	key_sb.content_margin_top = 10
-	key_sb.content_margin_bottom = 10
-	key_box.add_theme_stylebox_override("panel", key_sb)
+	key_box.add_theme_stylebox_override("panel", GenshinTheme.make_glass_card(12, true, Color(0.13, 0.78, 0.94, 0.32)))
 	vbox.add_child(key_box)
 
+	var key_row := HBoxContainer.new()
+	key_row.add_theme_constant_override("separation", 10)
+	key_box.add_child(key_row)
+
+	var k_ic := GenshinTheme.make_icon_rect("zap", 18, GenshinTheme.ACCENT_HYDRO)
+	k_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	key_row.add_child(k_ic)
+
 	_keys_lbl = Label.new()
-	_keys_lbl.add_theme_font_size_override("font_size", 17)
-	_keys_lbl.add_theme_color_override("font_color", Color("#38BDF8"))
+	_keys_lbl.add_theme_font_size_override("font_size", 16)
+	_keys_lbl.add_theme_color_override("font_color", Color("#BAE6FD"))
+	GenshinTheme.apply_font(_keys_lbl, GenshinTheme.font_mono_bold())
+	_keys_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_keys_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	key_box.add_child(_keys_lbl)
+	key_row.add_child(_keys_lbl)
 
 	_body_lbl = Label.new()
-	_body_lbl.add_theme_font_size_override("font_size", 21)
-	_body_lbl.add_theme_color_override("font_color", Color("#E2E8F0"))
+	_body_lbl.add_theme_font_size_override("font_size", 20)
+	_body_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
 	_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_body_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(_body_lbl)
@@ -90,9 +98,9 @@ func _build_ui() -> void:
 	vbox.add_child(btn_row)
 
 	_prev_btn = Button.new()
-	_prev_btn.text = "← Назад"
-	_prev_btn.custom_minimum_size = Vector2(140, 48)
-	GenshinTheme.style_button(_prev_btn, false, 17)
+	_prev_btn.text = "Назад"
+	_prev_btn.custom_minimum_size = Vector2(140, 46)
+	GenshinTheme.style_button(_prev_btn, false, 16, "arrow-left")
 	_prev_btn.pressed.connect(_on_prev)
 	btn_row.add_child(_prev_btn)
 
@@ -101,18 +109,20 @@ func _build_ui() -> void:
 	btn_row.add_child(spacer)
 
 	_next_btn = Button.new()
-	_next_btn.text = "Далее →"
-	_next_btn.custom_minimum_size = Vector2(150, 48)
-	GenshinTheme.style_button(_next_btn, true, 17)
+	_next_btn.text = "Далее"
+	_next_btn.custom_minimum_size = Vector2(148, 46)
+	GenshinTheme.style_button(_next_btn, true, 16, "arrow-right", true)
 	_next_btn.pressed.connect(_on_next)
 	btn_row.add_child(_next_btn)
 
 	var close_btn := Button.new()
 	close_btn.text = "Закрыть"
-	close_btn.custom_minimum_size = Vector2(150, 48)
-	GenshinTheme.style_button(close_btn, false, 17)
+	close_btn.custom_minimum_size = Vector2(142, 46)
+	GenshinTheme.style_button(close_btn, false, 16, "x")
 	close_btn.pressed.connect(_on_close)
 	btn_row.add_child(close_btn)
+
+	GenshinTheme.animate_panel_enter(panel)
 
 
 func _refresh() -> void:

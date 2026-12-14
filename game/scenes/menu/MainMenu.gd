@@ -1,5 +1,5 @@
 extends Control
-## Главное меню в уютном аниме-ВН стиле (дух Genshin Impact).
+## Главное меню в стиле Modern Anime Glass-Tech (PlayStation + Glassmorphism).
 
 var _debt_label: Label
 
@@ -14,51 +14,62 @@ func _build_ui() -> void:
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 96)
-	margin.add_theme_constant_override("margin_top", 82)
-	margin.add_theme_constant_override("margin_right", 96)
-	margin.add_theme_constant_override("margin_bottom", 64)
+	margin.add_theme_constant_override("margin_left", 72)
+	margin.add_theme_constant_override("margin_top", 56)
+	margin.add_theme_constant_override("margin_right", 72)
+	margin.add_theme_constant_override("margin_bottom", 40)
 	add_child(margin)
 
 	var main_vbox := VBoxContainer.new()
-	main_vbox.add_theme_constant_override("separation", 20)
+	main_vbox.add_theme_constant_override("separation", 18)
 	margin.add_child(main_vbox)
 
-	# Левая колонка: заголовок и классическое меню ВН (правая часть открыта под арт)
-	var left_col := VBoxContainer.new()
-	left_col.custom_minimum_size = Vector2(560, 0)
-	left_col.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_col.add_theme_constant_override("separation", 18)
-	main_vbox.add_child(left_col)
+	# Левая асимметричная стеклянная колонка (правая часть открыта под ключевой арт)
+	var hero_wrap := HBoxContainer.new()
+	hero_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	main_vbox.add_child(hero_wrap)
 
-	var badge := Label.new()
-	badge.text = "✦  ВИЗУАЛЬНАЯ НОВЕЛЛА & 3D F1-АРКАДА  ✦"
-	badge.add_theme_font_size_override("font_size", 17)
-	badge.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
-	left_col.add_child(badge)
+	var glass_rail := PanelContainer.new()
+	glass_rail.custom_minimum_size = Vector2(560, 0)
+	glass_rail.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	glass_rail.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	glass_rail.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 22))
+	hero_wrap.add_child(glass_rail)
+
+	var left_col := VBoxContainer.new()
+	left_col.add_theme_constant_override("separation", 14)
+	glass_rail.add_child(left_col)
+
+	var badge_row := HBoxContainer.new()
+	left_col.add_child(badge_row)
+	var badge := GenshinTheme.make_pill_badge(
+		"ВИЗУАЛЬНАЯ НОВЕЛЛА • 3D F1",
+		GenshinTheme.ACCENT_HYDRO,
+		Color(0.08, 0.14, 0.24, 0.85),
+		Color(0.13, 0.78, 0.94, 0.42),
+		"sparkles",
+		12
+	)
+	badge_row.add_child(badge)
 
 	var title := Label.new()
 	title.text = "TEYVAT RACING CLUB"
-	title.add_theme_font_size_override("font_size", 64)
+	title.add_theme_font_size_override("font_size", 52)
 	title.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	GenshinTheme.apply_font(title, GenshinTheme.font_display_light())
 	left_col.add_child(title)
 
 	var sub := Label.new()
 	sub.text = "Люмин «Юрио» выходит на стартовую решётку 9 наций. Интриги паддока с Нин Гуан и Варкой, пит-стопы и метеорологи-шамачурлы."
-	sub.add_theme_font_size_override("font_size", 19)
-	sub.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	sub.add_theme_font_size_override("font_size", 16)
+	sub.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left_col.add_child(sub)
 
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 10)
-	left_col.add_child(gap)
+	left_col.add_child(GenshinTheme.make_divider())
 
 	var btn_box := VBoxContainer.new()
-	btn_box.custom_minimum_size = Vector2(460, 0)
-	btn_box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	btn_box.add_theme_constant_override("separation", 12)
+	btn_box.add_theme_constant_override("separation", 9)
 	left_col.add_child(btn_box)
 
 	var latest_slot := SaveManager.get_latest_slot()
@@ -69,40 +80,75 @@ func _build_ui() -> void:
 			int(summary.get("round_number", 1)),
 			int(summary.get("total_rounds", 9)),
 		]
-		_add_vn_btn(btn_box, cont_txt, true, func() -> void: _on_continue_slot(latest_slot))
+		_add_menu_btn(btn_box, cont_txt, true, "play", func() -> void: _on_continue_slot(latest_slot))
 
-	_add_vn_btn(btn_box, "Новая история (Карьера)", latest_slot < 0, _on_new_career)
-	_add_vn_btn(btn_box, "Мультиплеер (до 6 игроков)", false, _on_open_multiplayer)
-	_add_vn_btn(btn_box, "Загрузить сохранение", false, _on_open_load)
-	_add_vn_btn(btn_box, "Быстрый заезд (Выбор трассы)", false, _on_quick_drive)
-	_add_vn_btn(btn_box, "Памятка пилота (Обучение)", false, _on_open_tutorial)
-	_add_vn_btn(btn_box, "Настройки звука и игры", false, _on_open_settings)
-	_add_vn_btn(btn_box, "Выход", false, _on_quit)
+	_add_menu_btn(btn_box, "Новая история (Карьера)", latest_slot < 0, "sparkles", _on_new_career)
+	_add_menu_btn(btn_box, "Мультиплеер (до 6 игроков)", false, "users", _on_open_multiplayer)
+	_add_menu_btn(btn_box, "Загрузить сохранение", false, "folder-open", _on_open_load)
+	_add_menu_btn(btn_box, "Быстрый заезд (Выбор трассы)", false, "zap", _on_quick_drive)
 
-	# Нижняя строка
+	var util_row := HBoxContainer.new()
+	util_row.add_theme_constant_override("separation", 10)
+	btn_box.add_child(util_row)
+
+	var tut_btn := _add_compact_btn(util_row, "Памятка", "book-open", _on_open_tutorial)
+	tut_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var set_btn := _add_compact_btn(util_row, "Настройки", "settings", _on_open_settings)
+	set_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var quit_btn := _add_compact_btn(util_row, "Выход", "log-out", _on_quit)
+	quit_btn.custom_minimum_size = Vector2(118, 44)
+
+	# Нижняя стеклянная полоса управления и долга перед Сантой
+	var footer_panel := PanelContainer.new()
+	footer_panel.add_theme_stylebox_override("panel", GenshinTheme.make_hud_panel(14))
+	main_vbox.add_child(footer_panel)
+
 	var footer := HBoxContainer.new()
-	main_vbox.add_child(footer)
+	footer.add_theme_constant_override("separation", 14)
+	footer_panel.add_child(footer)
+
+	var k_ic := GenshinTheme.make_icon_rect("gauge", 16, GenshinTheme.ACCENT_HYDRO)
+	k_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	footer.add_child(k_ic)
 
 	var hint := Label.new()
-	hint.text = "Управление: WASD • Space ERS • E DRS • P Пит-стоп • C Камера"
-	hint.add_theme_font_size_override("font_size", 15)
+	hint.text = "WASD Управление  |  Space ERS  |  E DRS  |  P Пит-стоп  |  C Камера  |  R Возврат на трассу"
+	hint.add_theme_font_size_override("font_size", 14)
 	hint.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+	GenshinTheme.apply_font(hint, GenshinTheme.font_mono())
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(hint)
 
+	var debt_ic := GenshinTheme.make_icon_rect("trophy", 16, GenshinTheme.GOLD_BRIGHT)
+	debt_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	footer.add_child(debt_ic)
+
 	_debt_label = Label.new()
-	_debt_label.add_theme_font_size_override("font_size", 17)
+	_debt_label.add_theme_font_size_override("font_size", 15)
 	_debt_label.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	GenshinTheme.apply_font(_debt_label, GenshinTheme.font_ui_semibold())
 	footer.add_child(_debt_label)
 	_update_debt_label()
 
+	GenshinTheme.animate_panel_enter(glass_rail)
 
-func _add_vn_btn(parent: Control, text: String, primary: bool, cb: Callable) -> Button:
+
+func _add_menu_btn(parent: Control, text: String, primary: bool, icon_name: String, cb: Callable) -> Button:
 	var btn := Button.new()
 	btn.text = text
-	btn.custom_minimum_size = Vector2(460, 48)
+	btn.custom_minimum_size = Vector2(0, 48)
 	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	GenshinTheme.style_button(btn, primary, 20)
+	GenshinTheme.style_button(btn, primary, 17, icon_name, primary)
+	btn.pressed.connect(cb)
+	parent.add_child(btn)
+	return btn
+
+
+func _add_compact_btn(parent: Control, text: String, icon_name: String, cb: Callable) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.custom_minimum_size = Vector2(0, 44)
+	GenshinTheme.style_button(btn, false, 15, icon_name)
 	btn.pressed.connect(cb)
 	parent.add_child(btn)
 	return btn

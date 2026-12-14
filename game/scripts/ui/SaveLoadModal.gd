@@ -1,6 +1,6 @@
 class_name SaveLoadModal
 extends Control
-## Модальное окно сохранения и загрузки (Автосейв + 3 ручных слота).
+## Модальное окно сохранения и загрузки в стиле Modern Anime Glass-Tech.
 
 signal closed
 signal slot_loaded(slot: int)
@@ -22,30 +22,46 @@ func _ready() -> void:
 
 
 func _build_ui() -> void:
-	var dim := ColorRect.new()
-	dim.color = Color(0.03, 0.04, 0.08, 0.80)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
+	GenshinTheme.create_modal_backdrop(self, 0.62)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(820, 620)
-	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 16))
+	panel.custom_minimum_size = Vector2(840, 620)
+	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 20))
 	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 14)
 	panel.add_child(vbox)
 
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 12)
+	vbox.add_child(hdr)
+
+	var ic := GenshinTheme.make_icon_rect("save" if mode == "save" else "folder-open", 22, GenshinTheme.ACCENT_HYDRO)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hdr.add_child(ic)
+
 	var title := Label.new()
-	title.text = "✦  СОХРАНЕНИЕ ПРОГРЕССА  ✦" if mode == "save" else "✦  ЗАГРУЗКА КАРЬЕРЫ  ✦"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 26)
-	title.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
-	vbox.add_child(title)
+	title.text = "СОХРАНЕНИЕ ПРОГРЕССА" if mode == "save" else "ЗАГРУЗКА КАРЬЕРЫ"
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	GenshinTheme.apply_font(title, GenshinTheme.font_display())
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(title)
+
+	var close_x := Button.new()
+	close_x.custom_minimum_size = Vector2(40, 40)
+	GenshinTheme.style_button(close_x, false, 16, "x", true)
+	close_x.pressed.connect(func() -> void:
+		closed.emit()
+		queue_free()
+	)
+	hdr.add_child(close_x)
+
 	vbox.add_child(GenshinTheme.make_divider())
 
 	_slots_box = VBoxContainer.new()
@@ -56,19 +72,22 @@ func _build_ui() -> void:
 	_status_lbl = Label.new()
 	_status_lbl.text = ""
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status_lbl.add_theme_font_size_override("font_size", 16)
-	_status_lbl.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	_status_lbl.add_theme_font_size_override("font_size", 15)
+	_status_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
+	GenshinTheme.apply_font(_status_lbl, GenshinTheme.font_ui_semibold())
 	vbox.add_child(_status_lbl)
 
 	var close_btn := Button.new()
 	close_btn.text = "Закрыть"
-	close_btn.custom_minimum_size = Vector2(0, 48)
-	GenshinTheme.style_button(close_btn, false, 18)
+	close_btn.custom_minimum_size = Vector2(0, 46)
+	GenshinTheme.style_button(close_btn, false, 17, "x", true)
 	close_btn.pressed.connect(func() -> void:
 		closed.emit()
 		queue_free()
 	)
 	vbox.add_child(close_btn)
+
+	GenshinTheme.animate_panel_enter(panel)
 
 
 func _refresh_slots() -> void:
@@ -81,16 +100,8 @@ func _refresh_slots() -> void:
 		var exists := bool(s.get("exists", false))
 
 		var card := PanelContainer.new()
-		var csb := StyleBoxFlat.new()
-		csb.bg_color = Color(0.15, 0.19, 0.30, 0.90)
-		csb.border_color = GenshinTheme.GOLD if exists else GenshinTheme.GOLD_DIM
-		csb.set_border_width_all(1)
-		csb.set_corner_radius_all(10)
-		csb.content_margin_left = 18
-		csb.content_margin_right = 18
-		csb.content_margin_top = 12
-		csb.content_margin_bottom = 12
-		card.add_theme_stylebox_override("panel", csb)
+		var border_col := GenshinTheme.BORDER_GLASS_BRIGHT if exists else GenshinTheme.BORDER_GLASS
+		card.add_theme_stylebox_override("panel", GenshinTheme.make_glass_card(14, exists, border_col))
 		_slots_box.add_child(card)
 
 		var row := HBoxContainer.new()
@@ -99,27 +110,41 @@ func _refresh_slots() -> void:
 
 		var info_col := VBoxContainer.new()
 		info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info_col.add_theme_constant_override("separation", 4)
 		row.add_child(info_col)
+
+		var head_row := HBoxContainer.new()
+		head_row.add_theme_constant_override("separation", 10)
+		info_col.add_child(head_row)
 
 		var head := Label.new()
 		head.text = str(s["slot_label"])
 		head.add_theme_font_size_override("font_size", 18)
-		head.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
-		info_col.add_child(head)
+		head.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if exists else GenshinTheme.TEXT_MUTED)
+		GenshinTheme.apply_font(head, GenshinTheme.font_ui_bold())
+		head_row.add_child(head)
+
+		if exists:
+			var ts_lbl := Label.new()
+			ts_lbl.text = str(s.get("saved_at", ""))
+			ts_lbl.add_theme_font_size_override("font_size", 13)
+			ts_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+			GenshinTheme.apply_font(ts_lbl, GenshinTheme.font_mono())
+			ts_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			head_row.add_child(ts_lbl)
 
 		var desc := Label.new()
 		if exists:
-			desc.text = "%s  •  Этап %d/%d (%s)\nШоколадок: %d  •  %s" % [
+			desc.text = "%s  |  Этап %d/%d (%s)  |  Шоколадок: %d" % [
 				str(s.get("team_name", "")),
 				int(s.get("round_number", 1)),
 				int(s.get("total_rounds", 9)),
 				str(s.get("weekend_phase", "")),
 				int(s.get("chocolate_debt", 0)),
-				str(s.get("saved_at", "")),
 			]
 			desc.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
 		else:
-			desc.text = "Пустая ячейка памяти"
+			desc.text = "Свободная ячейка памяти"
 			desc.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
 		desc.add_theme_font_size_override("font_size", 14)
 		info_col.add_child(desc)
@@ -127,29 +152,29 @@ func _refresh_slots() -> void:
 		if mode == "save":
 			var save_btn := Button.new()
 			save_btn.text = "Записать"
-			save_btn.custom_minimum_size = Vector2(130, 44)
-			save_btn.disabled = (slot_idx == 0) # Слот 0 зарезервирован под автосейв
-			GenshinTheme.style_button(save_btn, true, 16)
+			save_btn.custom_minimum_size = Vector2(142, 44)
+			save_btn.disabled = (slot_idx == 0)
+			GenshinTheme.style_button(save_btn, true, 15, "save")
 			save_btn.pressed.connect(func() -> void:
 				if SaveManager.save_to_slot(slot_idx):
-					_status_lbl.text = "Сохранено в %s!" % str(s["slot_label"])
+					_status_lbl.text = "Сохранено в %s" % str(s["slot_label"])
 					_refresh_slots()
 			)
 			row.add_child(save_btn)
 		else:
 			var load_btn := Button.new()
 			load_btn.text = "Загрузить"
-			load_btn.custom_minimum_size = Vector2(130, 44)
+			load_btn.custom_minimum_size = Vector2(142, 44)
 			load_btn.disabled = not exists
-			GenshinTheme.style_button(load_btn, true, 16)
+			GenshinTheme.style_button(load_btn, true, 15, "folder-open")
 			load_btn.pressed.connect(func() -> void: _load_and_route(slot_idx))
 			row.add_child(load_btn)
 
 		if exists and slot_idx > 0:
 			var del_btn := Button.new()
 			del_btn.text = "Удалить"
-			del_btn.custom_minimum_size = Vector2(100, 44)
-			GenshinTheme.style_button(del_btn, false, 15)
+			del_btn.custom_minimum_size = Vector2(124, 44)
+			GenshinTheme.style_danger_button(del_btn, 14, "trash-2")
 			del_btn.pressed.connect(func() -> void:
 				SaveManager.delete_save(SaveManager.get_slot_path(slot_idx))
 				_refresh_slots()

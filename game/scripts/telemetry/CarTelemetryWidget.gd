@@ -1,12 +1,10 @@
 class_name CarTelemetryWidget
 extends Control
-## Векторная F1-инфографика повреждений (5 узлов) и состояния 4 шин через _draw().
+## Векторная F1-инфографика повреждений (5 узлов) и состояния 4 шин в стеклянном стиле.
 
 const COLOR_OK := Color("#22C55E")
 const COLOR_WARN := Color("#FACC15")
-const COLOR_CRIT := Color("#EF4444")
-const COLOR_BG := Color(0.06, 0.08, 0.12, 0.46)
-const COLOR_BORDER := Color(0.32, 0.38, 0.48, 0.45)
+const COLOR_CRIT := Color("#F05252")
 
 var damage_states: Dictionary = {
 	"front_wing_left": "ok",
@@ -26,10 +24,12 @@ var tire_wear: Array[float] = [100.0, 100.0, 100.0, 100.0]
 var tire_compound: String = "medium"
 
 var _flash_timers: Dictionary = {}
+var _panel_style: StyleBoxFlat
 
 
 func _init() -> void:
-	custom_minimum_size = Vector2(240, 260)
+	custom_minimum_size = Vector2(246, 260)
+	_panel_style = GenshinTheme.make_hud_panel(14, GenshinTheme.BORDER_GLASS_BRIGHT)
 
 
 func bind_damage_system(ds: DamageSystem) -> void:
@@ -93,7 +93,7 @@ func _tire_color(pct: float) -> Color:
 func _compound_badge() -> Dictionary:
 	match tire_compound:
 		"soft":
-			return {"letter": "S", "color": Color("#EF4444")}
+			return {"letter": "S", "color": Color("#F05252")}
 		"hard":
 			return {"letter": "H", "color": Color("#F1F5F9")}
 		"inter":
@@ -105,21 +105,20 @@ func _draw() -> void:
 	var w := size.x
 	var h := size.y
 	var cx := w * 0.5
-	var cy := h * 0.52
+	var cy := h * 0.53
 
-	# Карточка-подложка
-	draw_rect(Rect2(Vector2.ZERO, size), COLOR_BG, true)
-	draw_rect(Rect2(Vector2.ZERO, size), COLOR_BORDER, false, 2.0)
+	draw_style_box(_panel_style, Rect2(Vector2.ZERO, size))
 
-	var font := ThemeDB.fallback_font
-	draw_string(font, Vector2(14, 22), "ТЕЛЕМЕТРИЯ БОЛИДА", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.82, 0.87, 0.94))
+	var title_font := GenshinTheme.font_ui_bold()
+	var mono_font := GenshinTheme.font_mono_bold()
+	draw_string(title_font, Vector2(14, 22), "ТЕЛЕМЕТРИЯ БОЛИДА", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GenshinTheme.TEXT_LIGHT)
 
 	# Бейдж состава шин в правом верхнем углу
 	var badge := _compound_badge()
-	draw_circle(Vector2(w - 24, 18), 11.0, badge["color"])
-	draw_string(font, Vector2(w - 29, 23), str(badge["letter"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.06, 0.08, 0.12))
+	draw_circle(Vector2(w - 22, 18), 11.0, badge["color"])
+	draw_string(mono_font, Vector2(w - 26, 23), str(badge["letter"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#06111E"))
 
-	# 1. Левое и правое переднее крыло (верх схемы)
+	# 1. Переднее крыло (левое и правое)
 	var fw_l := PackedVector2Array([
 		Vector2(cx - 56, cy - 72),
 		Vector2(cx - 4, cy - 82),
@@ -136,7 +135,7 @@ func _draw() -> void:
 	])
 	draw_colored_polygon(fw_r, _state_color("front_wing_right"))
 
-	# 2. Нос и шасси / подвеска (верхняя часть корпуса + поперечные рычаги)
+	# 2. Нос и подвеска
 	var susp_col := _state_color("suspension")
 	draw_line(Vector2(cx - 44, cy - 42), Vector2(cx + 44, cy - 42), susp_col, 4.0)
 	draw_line(Vector2(cx - 44, cy + 44), Vector2(cx + 44, cy + 44), susp_col, 4.0)
@@ -148,7 +147,7 @@ func _draw() -> void:
 	])
 	draw_colored_polygon(nose_poly, susp_col)
 
-	# 3. Силовая установка / понтоны (центр)
+	# 3. Силовая установка
 	var pu_poly := PackedVector2Array([
 		Vector2(cx - 24, cy - 14),
 		Vector2(cx + 24, cy - 14),
@@ -158,13 +157,13 @@ func _draw() -> void:
 	draw_colored_polygon(pu_poly, _state_color("power_unit"))
 
 	# Кокпит-контур
-	draw_rect(Rect2(cx - 8, cy - 10, 16, 26), Color(0.08, 0.1, 0.14), true)
+	draw_rect(Rect2(cx - 8, cy - 10, 16, 26), Color(0.06, 0.09, 0.14), true)
 
 	# 4. Заднее крыло
 	var rw_rect := Rect2(cx - 38, cy + 64, 76, 15)
 	draw_rect(rw_rect, _state_color("rear_wing"), true)
 
-	# 5. Четыре колеса по углам + проценты износа
+	# 5. Четыре колеса + процент ресурса
 	var wheel_offsets: Array[Vector2] = [
 		Vector2(cx - 56, cy - 52),
 		Vector2(cx + 38, cy - 52),
@@ -175,9 +174,9 @@ func _draw() -> void:
 		var wp := wheel_offsets[i]
 		var pct := float(tire_wear[i]) if i < tire_wear.size() else 100.0
 		var t_col := _tire_color(pct)
-		draw_rect(Rect2(wp, Vector2(18, 28)), Color(0.12, 0.14, 0.18), true)
-		draw_rect(Rect2(wp, Vector2(18, 28)), t_col, false, 2.5)
+		draw_rect(Rect2(wp, Vector2(18, 28)), Color(0.08, 0.11, 0.17), true)
+		draw_rect(Rect2(wp, Vector2(18, 28)), t_col, false, 2.0)
 		var fill_h := 24.0 * clampf(pct / 100.0, 0.0, 1.0)
 		draw_rect(Rect2(wp.x + 3, wp.y + 26.0 - fill_h, 12, fill_h), Color(t_col.r, t_col.g, t_col.b, 0.55), true)
-		var txt_x := wp.x - 34 if (i % 2 == 0) else wp.x + 22
-		draw_string(font, Vector2(txt_x, wp.y + 19), "%d%%" % int(round(pct)), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, t_col)
+		var txt_x := wp.x - 38 if (i % 2 == 0) else wp.x + 22
+		draw_string(mono_font, Vector2(txt_x, wp.y + 19), "%d%%" % int(round(pct)), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, t_col)

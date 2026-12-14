@@ -13,6 +13,7 @@
       {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
       {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Дай угадаю: когда ты вырываешься вперёд, трибуны хором поют «ТУТУТУТУ»?"},
       {"type": "portrait", "slot": "right", "char_id": "kinich", "name": "Кинич", "emotion": "tense"},
+      {"type": "jingle", "track": "tutututu_meme"},
       {"type": "say", "speaker": "Кинич", "speaker_slot": "right", "text": "Это официальный гимн пит-уолла. Играет каждый раз, когда я впереди. То есть почти всегда."},
       {"type": "say", "speaker": "Кинич", "speaker_slot": "right", "text": "[МЕМ-СЛОТ #8] Если услышишь этот мотив в зеркалах — прижимайся к апексу и молись за заднее крыло."},
       {"type": "branch_by_team", "cases": {"red_boar": "home_redboar"}, "default": "xilonen_clue"}

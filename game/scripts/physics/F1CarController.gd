@@ -9,6 +9,15 @@ signal camera_mode_changed(mode_name: String)
 enum CameraMode { CHASE, T_CAM, BUMPER }
 
 const CAMERA_NAMES: Array[String] = ["Chase", "T-Cam", "Bumper"]
+const DRS_MANUAL_MULT: float = 1.11
+const DRS_CASUAL_MULT: float = 1.085
+const DRS_AUTO_DELAY_SEC: float = 0.38
+const ERS_MANUAL_SPEED_MULT: float = 1.06
+const ERS_MANUAL_ACCEL_MULT: float = 1.28
+const ERS_CASUAL_SPEED_MULT: float = 1.04
+const ERS_CASUAL_ACCEL_MULT: float = 1.18
+const ERS_AUTO_ON_PCT: float = 0.60
+const ERS_AUTO_OFF_PCT: float = 0.25
 
 var damage_system: DamageSystem
 var tire_system: TireSystem
@@ -35,6 +44,7 @@ var in_pit_stop: bool = false
 # Помощники
 var assist_tc: bool = true
 var assist_abs: bool = true
+var assist_casual_mode: bool = false
 
 # Состояние вождения и телеметрия
 var speed_kmh: float = 0.0
@@ -53,7 +63,15 @@ var track_fwd_speed: float = 0.0
 
 var _steer_smoothed: float = 0.0
 var _controls_locked: bool = false
+var _prev_drs_active: bool = false
+var _prev_pit_limiter: bool = false
+var _drs_auto_timer: float = 0.0
+var _auto_ers_latched: bool = false
 var engine_audio: F1EngineAudio
+
+
+func _exit_tree() -> void:
+	_silence_car_loops()
 
 
 func _ready() -> void:
@@ -111,6 +129,9 @@ func configure_from_team(team: Dictionary, upgrades: Dictionary, assists: Dictio
 
 	assist_tc = bool(assists.get("tc", true))
 	assist_abs = bool(assists.get("abs", true))
+	assist_casual_mode = bool(assists.get("casual_mode", false))
+	_drs_auto_timer = 0.0
+	_auto_ers_latched = false
 
 	if car_visual != null:
 		car_visual.apply_team_colors(team.get("colors", {}))
@@ -131,11 +152,62 @@ func get_camera_mode_name() -> String:
 	return CAMERA_NAMES[camera_mode]
 
 
+func apply_assists_dict(assists: Dictionary) -> void:
+	assist_tc = bool(assists.get("tc", true))
+	assist_abs = bool(assists.get("abs", true))
+	var next_casual := bool(assists.get("casual_mode", false))
+	if next_casual != assist_casual_mode:
+		assist_casual_mode = next_casual
+		_drs_auto_timer = 0.0
+		_auto_ers_latched = false
+		drs_active = false
+		ers_active = false
+
+
+func compute_assist_multipliers(p_drs_active: bool, p_ers_active: bool, p_casual: bool) -> Dictionary:
+	var spd_mult := 1.0
+	var acc_mult := 1.0
+	if p_drs_active:
+		spd_mult *= (DRS_CASUAL_MULT if p_casual else DRS_MANUAL_MULT)
+	if p_ers_active:
+		spd_mult *= (ERS_CASUAL_SPEED_MULT if p_casual else ERS_MANUAL_SPEED_MULT)
+		acc_mult *= (ERS_CASUAL_ACCEL_MULT if p_casual else ERS_MANUAL_ACCEL_MULT)
+	return {"top_speed_mult": spd_mult, "accel_mult": acc_mult}
+
+
+func step_casual_systems_for_test(
+	delta: float,
+	p_drs_avail: bool,
+	p_fwd_speed: float,
+	p_throttle: float,
+	p_brake: float,
+	p_steer: float
+) -> void:
+	drs_available = p_drs_avail
+	if assist_casual_mode:
+		if p_drs_avail and p_fwd_speed > 28.0 and p_brake <= 0.15 and absf(p_steer) < 0.28:
+			_drs_auto_timer += delta
+			drs_active = _drs_auto_timer >= DRS_AUTO_DELAY_SEC
+		else:
+			_drs_auto_timer = 0.0
+			drs_active = false
+		var straight_push := p_throttle > 0.85 and p_brake < 0.05 and p_fwd_speed > 28.0 and absf(p_steer) < 0.22 and not pit_limiter_active
+		var charge_pct := ers_charge / maxf(1.0, base_ers_capacity)
+		if straight_push and charge_pct >= ERS_AUTO_ON_PCT:
+			_auto_ers_latched = true
+		if not straight_push or charge_pct <= ERS_AUTO_OFF_PCT:
+			_auto_ers_latched = false
+		ers_active = _auto_ers_latched and ers_charge > 1.0
+	if ers_active:
+		ers_charge = maxf(0.0, ers_charge - 22.0 * delta)
+
+
 func _physics_process(delta: float) -> void:
 	if _controls_locked or in_pit_stop:
 		velocity = velocity.move_toward(Vector3.ZERO, 28.0 * delta)
 		move_and_slide()
 		_update_telemetry(0.0)
+		_silence_car_loops()
 		return
 
 	if Input.is_action_just_pressed("camera_switch"):
@@ -158,19 +230,39 @@ func _physics_process(delta: float) -> void:
 	var lat_speed := velocity.dot(right)
 	var abs_speed := absf(fwd_speed)
 
-	# Проверка зоны DRS (с учётом круга, дождя и интервала гонки)
+	# Проверка зоны DRS и логика Казуал-режима (Вариант A)
 	drs_available = false
 	if track_builder != null and drs_allowed_by_race and track_wetness < 0.35:
 		var prog := track_builder.get_progress_at(global_position)
 		drs_available = track_builder.is_in_drs_zone(prog) and bool(dmg_mods["drs_allowed"])
 
-	if Input.is_action_just_pressed("drs_toggle") and drs_available and fwd_speed > 25.0:
-		drs_active = not drs_active
-	if not drs_available or brake_val > 0.15 or fwd_speed < 20.0:
-		drs_active = false
+	if assist_casual_mode:
+		if drs_available and fwd_speed > 28.0 and brake_val <= 0.15 and absf(_steer_smoothed) < 0.28:
+			_drs_auto_timer += delta
+			drs_active = _drs_auto_timer >= DRS_AUTO_DELAY_SEC
+		else:
+			_drs_auto_timer = 0.0
+			drs_active = false
+	else:
+		_drs_auto_timer = 0.0
+		if Input.is_action_just_pressed("drs_toggle") and drs_available and fwd_speed > 25.0:
+			drs_active = not drs_active
+		if not drs_available or brake_val > 0.15 or fwd_speed < 20.0:
+			drs_active = false
 
-	# Батарея ERS (MGU-K: сильная зарядка на торможении и рекуперация при отпускании газа)
-	ers_active = Input.is_action_pressed("ers_boost") and ers_charge > 1.0 and throttle_val > 0.2
+	# Батарея ERS (ручной Overtake vs консервативный Auto-ERS в Казуал-режиме)
+	if assist_casual_mode:
+		var straight_push := throttle_val > 0.85 and brake_val < 0.05 and fwd_speed > 28.0 and absf(_steer_smoothed) < 0.22 and not pit_limiter_active
+		var charge_pct := ers_charge / maxf(1.0, base_ers_capacity)
+		if straight_push and charge_pct >= ERS_AUTO_ON_PCT:
+			_auto_ers_latched = true
+		if not straight_push or charge_pct <= ERS_AUTO_OFF_PCT:
+			_auto_ers_latched = false
+		ers_active = _auto_ers_latched and ers_charge > 1.0
+	else:
+		_auto_ers_latched = false
+		ers_active = Input.is_action_pressed("ers_boost") and ers_charge > 1.0 and throttle_val > 0.2
+
 	if ers_active:
 		ers_charge = maxf(0.0, ers_charge - 22.0 * delta)
 	elif brake_val > 0.1 and abs_speed > 8.0:
@@ -181,9 +273,9 @@ func _physics_process(delta: float) -> void:
 	# Максимальная скорость и разгон
 	var top_speed := base_top_speed * float(dmg_mods["top_speed_mult"]) * tire_system.get_speed_multiplier()
 	if drs_active:
-		top_speed *= 1.11
+		top_speed *= (DRS_CASUAL_MULT if assist_casual_mode else DRS_MANUAL_MULT)
 	if ers_active:
-		top_speed *= 1.06
+		top_speed *= (ERS_CASUAL_SPEED_MULT if assist_casual_mode else ERS_MANUAL_SPEED_MULT)
 	if slipstream_active:
 		top_speed *= 1.05
 	if pit_limiter_active:
@@ -191,7 +283,7 @@ func _physics_process(delta: float) -> void:
 
 	var accel_force := base_accel * float(dmg_mods["accel_mult"]) * clampf(tire_grip, 0.32, 1.1)
 	if ers_active:
-		accel_force *= 1.28
+		accel_force *= (ERS_CASUAL_ACCEL_MULT if assist_casual_mode else ERS_MANUAL_ACCEL_MULT)
 	if slipstream_active:
 		accel_force *= 1.06
 
@@ -276,9 +368,51 @@ func _physics_process(delta: float) -> void:
 	_update_telemetry(fwd_speed)
 	if engine_audio != null:
 		engine_audio.update_engine(delta, rpm_ratio, throttle_val, brake_val, gear, ers_active, speed_kmh)
+	_update_car_sfx(abs_speed, lat_speed)
 	if car_visual != null:
 		car_visual.update_visuals(delta, fwd_speed, _steer_smoothed, brake_val > 0.1 and fwd_speed > 1.5, drs_active)
 	_update_camera(delta, fwd_speed)
+
+
+func _silence_car_loops() -> void:
+	var am := get_node_or_null("/root/AudioManager")
+	if am == null:
+		return
+	for ch: String in ["tire_screech", "wind_rush", "curb_rumble", "ers_boost"]:
+		am.call("stop_loop_sfx", ch)
+
+
+func _update_car_sfx(abs_speed: float, lat_speed: float) -> void:
+	var am := get_node_or_null("/root/AudioManager")
+	if am == null:
+		return
+	if drs_active != _prev_drs_active:
+		_prev_drs_active = drs_active
+		am.call("play_sfx", "res://assets/audio/sfx/drs_open.wav" if drs_active else "res://assets/audio/sfx/drs_close.wav", -4.0)
+	if pit_limiter_active and not _prev_pit_limiter:
+		am.call("play_sfx", "res://assets/audio/sfx/pit_limiter_beep.wav", -4.0)
+	_prev_pit_limiter = pit_limiter_active
+
+	var slip_mag := clampf((absf(lat_speed) - 3.0) / 10.0, 0.0, 0.75)
+	if brake_val > 0.72 and not assist_abs and abs_speed > 20.0:
+		slip_mag = maxf(slip_mag, 0.55)
+	slip_mag *= (1.0 - track_wetness * 0.65)
+	am.call("update_loop_sfx", "tire_screech", "res://assets/audio/sfx/tire_screech.wav", slip_mag * 0.72, clampf(0.92 + abs_speed / 160.0, 0.88, 1.15))
+
+	var wind_lvl := clampf((speed_kmh - 170.0) / 170.0, 0.0, 1.0) * (0.42 if camera_mode == CameraMode.CHASE else 0.58)
+	am.call("update_loop_sfx", "wind_rush", "res://assets/audio/sfx/wind_rush.wav", wind_lvl, clampf(0.85 + wind_lvl * 0.45, 0.85, 1.22))
+
+	var curb_lvl := 0.0
+	if track_builder != null and abs_speed > 10.0 and not pit_limiter_active:
+		var lat_off := absf(track_builder.get_lateral_offset_at(global_position))
+		var half_w := track_builder.get_half_road_width()
+		if lat_off >= half_w - 0.6 and not track_builder.is_on_pit_lane(global_position):
+			var off_factor := clampf((lat_off - (half_w - 0.6)) / 3.0, 0.25, 1.0)
+			curb_lvl = off_factor * clampf(abs_speed / 55.0, 0.15, 0.78)
+	am.call("update_loop_sfx", "curb_rumble", "res://assets/audio/sfx/curb_rumble.wav", curb_lvl, clampf(0.80 + abs_speed / 120.0, 0.80, 1.25))
+
+	var ers_lvl := 0.42 if ers_active else 0.0
+	am.call("update_loop_sfx", "ers_boost", "res://assets/audio/sfx/ers_boost.wav", ers_lvl, clampf(0.95 + speed_kmh / 420.0, 0.95, 1.35))
 
 
 func _handle_collisions(pre_speed: float) -> void:
@@ -299,7 +433,8 @@ func _handle_collisions(pre_speed: float) -> void:
 				impact_occurred.emit(hit_node, damage_system.get_state(hit_node), approach)
 				var am := get_node_or_null("/root/AudioManager")
 				if am != null:
-					am.call("play_sfx", "res://assets/audio/sfx/crash_light.wav")
+					var crash_path := "res://assets/audio/sfx/crash_heavy.wav" if approach >= 22.0 else "res://assets/audio/sfx/crash_light.wav"
+					am.call("play_sfx", crash_path, 0.0, randf_range(0.94, 1.06))
 			# Упругий отскок от стены чтобы не прилипать
 			velocity = velocity.slide(norm) * 0.78 + norm * 2.5
 			break
@@ -359,3 +494,4 @@ func _snap_camera_immediately() -> void:
 	if camera == null:
 		return
 	_update_camera(1.0, 0.0)
+	camera.reset_physics_interpolation()

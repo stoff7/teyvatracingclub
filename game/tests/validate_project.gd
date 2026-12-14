@@ -348,6 +348,29 @@ func _test_race_gameplay_fixes() -> void:
 	Input.action_release("brake")
 	var brake_gain := float(car.get("ers_charge")) - 40.0
 	_assert(coast_gain > 1.5 and brake_gain > coast_gain * 1.8, "Player ERS charges on coast (+%.1f) and stronger on brake (+%.1f)" % [coast_gain, brake_gain])
+
+	# Проверка Казуал-режима (Вариант A: задержка Авто-DRS + гистерезис Auto-ERS + уступка ручному Pro)
+	car.call("apply_assists_dict", {"tc": true, "abs": true, "casual_mode": true})
+	car.set("ers_charge", 80.0)
+	car.call("step_casual_systems_for_test", 0.20, true, 60.0, 1.0, 0.0, 0.0)
+	var drs_early := bool(car.get("drs_active"))
+	var ers_straight_on := bool(car.get("ers_active"))
+	car.call("step_casual_systems_for_test", 0.25, true, 60.0, 1.0, 0.0, 0.0)
+	var drs_after_delay := bool(car.get("drs_active"))
+	car.set("ers_charge", 24.0)
+	car.call("step_casual_systems_for_test", 0.05, true, 60.0, 1.0, 0.0, 0.0)
+	var ers_off_low := not bool(car.get("ers_active"))
+	var cas_m: Dictionary = car.call("compute_assist_multipliers", true, true, true)
+	var pro_m: Dictionary = car.call("compute_assist_multipliers", true, true, false)
+	_assert(
+		(not drs_early)
+		and drs_after_delay
+		and ers_straight_on
+		and ers_off_low
+		and float(pro_m["top_speed_mult"]) > float(cas_m["top_speed_mult"]) + 0.03
+		and float(pro_m["accel_mult"]) > float(cas_m["accel_mult"]) + 0.08,
+		"Casual Mode (Option A) auto-engages DRS/ERS cleanly while keeping manual Pro faster"
+	)
 	car.free()
 
 	# 2. Боты сбрасывают скорость перед шпильками на Фонтейне
@@ -794,12 +817,17 @@ func _test_settings_roundtrip() -> void:
 	save_mgr.call("delete_save", tmp_set)
 	audio_mgr.set("music_volume", 0.35)
 	gs.set("text_speed", 1)
+	var gs_assists: Dictionary = gs.get("assists")
+	var prev_casual := bool(gs_assists.get("casual_mode", false))
+	gs_assists["casual_mode"] = true
 	_assert(bool(save_mgr.call("save_settings", tmp_set)), "SaveManager writes settings file")
 	audio_mgr.set("music_volume", 0.9)
 	gs.set("text_speed", 3)
+	gs_assists["casual_mode"] = false
 	_assert(bool(save_mgr.call("load_settings", tmp_set)), "SaveManager loads settings file")
 	_assert(absf(float(audio_mgr.get("music_volume")) - 0.35) < 0.01, "Settings restores music_volume")
-	_assert(int(gs.get("text_speed")) == 1, "Settings restores text_speed")
+	_assert(int(gs.get("text_speed")) == 1 and bool((gs.get("assists") as Dictionary).get("casual_mode", false)), "Settings restores text_speed and casual_mode")
+	gs_assists["casual_mode"] = prev_casual
 	save_mgr.call("delete_save", tmp_set)
 
 
@@ -1042,6 +1070,25 @@ func _test_phase_4d_visuals_and_hitboxes() -> void:
 	tb.free()
 
 	# 4. Синтезированный / многослойный пакет F1 SFX
+	_assert(FileAccess.file_exists("res://assets/shaders/glass_blur.gdshader"), "Glass blur shader exists")
+	for font_name: String in [
+		"Manrope-Light.ttf",
+		"Manrope-Regular.ttf",
+		"Manrope-SemiBold.ttf",
+		"Manrope-Bold.ttf",
+		"Exo2-SemiBold.ttf",
+		"Exo2-Bold.ttf",
+		"JetBrainsMono-Medium.ttf",
+		"JetBrainsMono-Bold.ttf",
+	]:
+		_assert(FileAccess.file_exists("res://assets/fonts/%s" % font_name), "Modern Cyrillic font exists: %s" % font_name)
+
+	for icon_name: String in [
+		"play", "settings", "users", "trophy", "wrench", "save", "wifi", "copy", "check", "x", "log-out", "sparkles", "arrow-left", "arrow-right", "chevron-right"
+	]:
+		var ic_path := "res://assets/2d/ui/icons/%s.svg" % icon_name
+		_assert(FileAccess.file_exists(ic_path), "Lucide SVG icon exists: %s" % icon_name)
+
 	for sfx_name: String in [
 		"engine_idle.wav",
 		"engine_mid.wav",
@@ -1052,12 +1099,59 @@ func _test_phase_4d_visuals_and_hitboxes() -> void:
 		"start_beep.wav",
 		"start_go.wav",
 		"pit_wheelgun.wav",
+		"pit_limiter_beep.wav",
+		"pit_jack_release.wav",
 		"radio_beep_in.wav",
+		"radio_beep_out.wav",
 		"crash_light.wav",
 		"crash_heavy.wav",
 		"chocolate_deal.wav",
+		"tire_screech.wav",
+		"rain_loop.wav",
+		"wind_rush.wav",
+		"curb_rumble.wav",
+		"ers_boost.wav",
+		"drs_open.wav",
+		"drs_close.wav",
+		"lap_complete.wav",
+		"fastest_lap.wav",
+		"penalty_gavel.wav",
+		"crowd_cheer.wav",
+		"whoosh_overtake.wav",
+		"damage_alarm.wav",
+		"ui_click.wav",
+		"ui_hover.wav",
+		"vn_text_blip.wav",
+		"lobby_join.wav",
 	]:
-		_assert(FileAccess.file_exists("res://assets/audio/sfx/%s" % sfx_name), "Synthesized F1 SFX exists: %s" % sfx_name)
+		_assert(FileAccess.file_exists("res://assets/audio/sfx/%s" % sfx_name), "F1/UI SFX exists: %s" % sfx_name)
+
+	for mus_name: String in [
+		"menu_theme.ogg",
+		"vn_paddock.ogg",
+		"vn_tension.ogg",
+		"race_01.ogg",
+		"race_02.ogg",
+		"race_03.ogg",
+		"podium_fanfare.ogg",
+		"tutututu_meme.ogg",
+		"tamam_full.ogg",
+		"tamam_meme.ogg",
+	]:
+		_assert(FileAccess.file_exists("res://assets/audio/music/%s" % mus_name), "Soundtrack OGG exists: %s" % mus_name)
+
+	var am: Node = root.get_node_or_null("AudioManager")
+	var pool_sz := (am.get("_sfx_pool") as Array).size() if am != null else 0
+	_assert(
+		am != null
+		and am.has_method("play_jingle")
+		and am.has_method("stop_jingle")
+		and am.has_method("update_loop_sfx")
+		and am.has_method("stop_all_loops")
+		and am.has_method("play_ui_click")
+		and pool_sz >= 6,
+		"AudioManager provides polyphonic SFX pool (%d), jingle ducking, and loop channels" % pool_sz
+	)
 
 	# 5. Многослойная аудиосистема двигателя F1EngineAudio на F1CarController
 	var eng_cls: GDScript = load("res://scripts/physics/F1EngineAudio.gd")
@@ -1149,9 +1243,9 @@ func _test_multiplayer_systems() -> void:
 	proxy.call("configure", {"peer_id": 2, "driver_id": "mp_peer_2", "name": "GuestA", "code": "GUE", "team_id": "liyue_jade", "compound": "soft", "is_bot": false, "slot": 1}, gs.call("get_team", "liyue_jade"))
 	proxy.call("push_snapshot", {"pos": Vector3(0.0, 0.1, 0.0), "rot_y": 0.0, "speed": 50.0, "steer": 0.1, "braking": false, "drs": false, "compound": "soft", "progress": 0.1, "total_progress": 0.1, "lap": 1}, 1.0)
 	proxy.call("push_snapshot", {"pos": Vector3(0.0, 0.1, -10.0), "rot_y": 0.0, "speed": 50.0, "steer": 0.1, "braking": false, "drs": false, "compound": "hard", "progress": 0.12, "total_progress": 0.12, "lap": 1}, 1.2)
-	proxy.call("step_proxy", 0.016, 1.19) # render_t = 1.10 -> midpoint z = -5.0
+	proxy.call("step_proxy", 0.016, 1.24) # render_t = 1.10 -> midpoint z = -5.0
 	_assert(absf(proxy.global_position.z - (-5.0)) < 0.25 and str(proxy.get("compound")) == "hard", "RemoteCarProxy interpolates midpoint smoothly and updates tire compound")
-	proxy.call("step_proxy", 0.016, 1.80) # render_t = 1.71 -> capped extrap 0.15s from z=-10 at 50m/s => z = -17.5
+	proxy.call("step_proxy", 0.016, 1.80) # render_t = 1.66 -> capped extrap 0.15s from z=-10 at 50m/s => z = -17.5
 	_assert(absf(proxy.global_position.z - (-17.5)) < 0.5, "RemoteCarProxy caps extrapolation at 150ms (z=%.2f)" % proxy.global_position.z)
 	proxy.call("push_snapshot", {"pos": Vector3(100.0, 0.1, 100.0), "rot_y": 0.0, "speed": 40.0}, 2.0)
 	_assert(proxy.global_position.distance_to(Vector3(100.0, 0.1, 100.0)) < 0.2, "RemoteCarProxy snaps immediately on large teleport")
