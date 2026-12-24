@@ -33,6 +33,7 @@ const TEXT_DARK := Color("#0B1120")
 
 static var _font_cache: Dictionary = {}
 static var _icon_cache: Dictionary = {}
+static var _logo_cache: Dictionary = {}
 static var _blur_shader: Shader = null
 
 
@@ -110,6 +111,28 @@ static func make_icon_rect(icon_name: String, sz: int = 18, tint: Color = TEXT_L
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tr.custom_minimum_size = Vector2(sz, sz)
 	tr.modulate = tint
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return tr
+
+
+static func get_team_logo(team_id: String) -> Texture2D:
+	if team_id == "":
+		return null
+	if _logo_cache.has(team_id):
+		return _logo_cache[team_id] as Texture2D
+	var path := "res://assets/2d/logos/%s.png" % team_id
+	var tex := _load_texture_safe(path)
+	if tex != null:
+		_logo_cache[team_id] = tex
+	return tex
+
+
+static func make_team_logo_rect(team_id: String, sz: int = 48) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.texture = get_team_logo(team_id)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.custom_minimum_size = Vector2(sz, sz)
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return tr
 

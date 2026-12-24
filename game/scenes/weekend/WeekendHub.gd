@@ -299,12 +299,19 @@ func _add_team_meta_bar() -> void:
 	row.add_theme_constant_override("separation", 10)
 	_phase_box.add_child(row)
 
-	var colors: Dictionary = _team.get("colors", {})
-	var dot := ColorRect.new()
-	dot.custom_minimum_size = Vector2(10, 10)
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	dot.color = Color(str(colors.get("primary", "#22C7F0")))
-	row.add_child(dot)
+	var tid := str(_team.get("id", GameState.selected_team_id))
+	var logo_tex := GenshinTheme.get_team_logo(tid)
+	if logo_tex != null:
+		var logo := GenshinTheme.make_team_logo_rect(tid, 30)
+		logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(logo)
+	else:
+		var colors: Dictionary = _team.get("colors", {})
+		var dot := ColorRect.new()
+		dot.custom_minimum_size = Vector2(10, 10)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dot.color = Color(str(colors.get("primary", "#22C7F0")))
+		row.add_child(dot)
 
 	var team_lbl := Label.new()
 	team_lbl.text = "%s  |  %s" % [str(_team.get("name", "Команда")), GameState.player_name]
@@ -815,6 +822,11 @@ func _open_standings() -> void:
 		bar.custom_minimum_size = Vector2(6, 20)
 		bar.color = Color(str(tcols.get("primary", "#22C7F0")))
 		row.add_child(bar)
+
+		if GenshinTheme.get_team_logo(tid) != null:
+			var s_logo := GenshinTheme.make_team_logo_rect(tid, 24)
+			s_logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row.add_child(s_logo)
 
 		var name_lbl := Label.new()
 		name_lbl.text = "%s (%s)" % [str(td["name"]), str(td["nation"])]

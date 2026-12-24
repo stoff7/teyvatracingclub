@@ -135,10 +135,12 @@ func _draw() -> void:
 	])
 	draw_colored_polygon(fw_r, _state_color("front_wing_right"))
 
-	# 2. Нос и подвеска
+	# 2. Нос, ось и днище (подвеска и шасси)
 	var susp_col := _state_color("suspension")
 	draw_line(Vector2(cx - 44, cy - 42), Vector2(cx + 44, cy - 42), susp_col, 4.0)
 	draw_line(Vector2(cx - 44, cy + 44), Vector2(cx + 44, cy + 44), susp_col, 4.0)
+	draw_line(Vector2(cx - 28, cy - 16), Vector2(cx - 25, cy + 56), Color(susp_col.r, susp_col.g, susp_col.b, 0.72), 3.0)
+	draw_line(Vector2(cx + 28, cy - 16), Vector2(cx + 25, cy + 56), Color(susp_col.r, susp_col.g, susp_col.b, 0.72), 3.0)
 	var nose_poly := PackedVector2Array([
 		Vector2(cx - 9, cy - 76),
 		Vector2(cx + 9, cy - 76),

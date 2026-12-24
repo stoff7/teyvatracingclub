@@ -335,7 +335,7 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 			if car_visual != null:
 				car_visual.set_tire_compound(next_comp)
 			if pit_repair_wings and damage_system != null:
-				damage_system.repair_wings()
+				damage_system.repair_all()
 			pit_repair_wings = false
 		return
 
@@ -353,9 +353,9 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 
 	waiting_in_pit_queue = false
 
-	# Решение о пит-стопе: дождь, возврат на слики, критичные крылья, износ < 28% или плановый пит
+	# Решение о пит-стопе: дождь, возврат на слики, критичные повреждения, износ < 28% или плановый пит
 	if not qualifying_mode and current_lap >= 1 and current_lap < _target_laps:
-		if needs_wing_repair():
+		if needs_wing_repair() or (damage_system != null and damage_system.has_significant_damage()):
 			pit_requested = true
 			pit_repair_wings = true
 		elif not pit_requested:
@@ -511,9 +511,9 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 		var pit_dist_m := absf(fposmod(progress - pit_t + 0.5, 1.0) - 0.5) * track_len
 		if pit_dist_m < 5.5 or track_builder.is_in_team_pit_box(global_position, team_id):
 			in_pit_stop = true
-			if has_any_wing_damage():
+			if has_any_wing_damage() or (damage_system != null and damage_system.has_any_damage()):
 				pit_repair_wings = true
-			pit_timer = randf_range(2.6, 3.2) + (4.0 if pit_repair_wings else 0.0)
+			pit_timer = randf_range(2.6, 3.2) + (3.0 if pit_repair_wings else 0.0)
 			current_speed = 0.0
 			return
 

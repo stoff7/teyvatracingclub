@@ -217,11 +217,16 @@ func _build_ui() -> void:
 		var stats: Dictionary = td.get("stats", {})
 
 		var tbtn := Button.new()
-		tbtn.custom_minimum_size = Vector2(0, 40)
+		tbtn.custom_minimum_size = Vector2(0, 42)
 		tbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		tbtn.text = "%s  •  SPD %d  |  DF %d" % [str(td.get("name", tid)), int(stats.get("speed", 7)), int(stats.get("downforce", 7))]
 		tbtn.set_meta("team_primary", primary)
 		GenshinTheme.style_button(tbtn, false, 14)
+		var t_logo := GenshinTheme.get_team_logo(tid)
+		if t_logo != null:
+			tbtn.icon = t_logo
+			tbtn.add_theme_constant_override("icon_max_width", 26)
+			tbtn.add_theme_constant_override("h_separation", 10)
 		tbtn.pressed.connect(func() -> void: _on_select_team(tid))
 		team_list.add_child(tbtn)
 		_team_buttons[tid] = tbtn
@@ -492,6 +497,14 @@ func _build_in_room_panel(parent: Control) -> void:
 		bar.color = Color("#475569")
 		hbox.add_child(bar)
 
+		var slot_logo := TextureRect.new()
+		slot_logo.custom_minimum_size = Vector2(22, 22)
+		slot_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		slot_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		slot_logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		slot_logo.visible = false
+		hbox.add_child(slot_logo)
+
 		var name_lbl := Label.new()
 		name_lbl.custom_minimum_size = Vector2(180, 0)
 		name_lbl.add_theme_font_size_override("font_size", 15)
@@ -528,6 +541,7 @@ func _build_in_room_panel(parent: Control) -> void:
 		_slot_rows.append({
 			"slot": slot_lbl,
 			"bar": bar,
+			"logo": slot_logo,
 			"name": name_lbl,
 			"team": team_lbl,
 			"comp": comp_lbl,
@@ -807,6 +821,7 @@ func _refresh_lobby_view() -> void:
 		var r: Dictionary = _slot_rows[i]
 		var slot_lbl: Label = r["slot"]
 		var bar: ColorRect = r["bar"]
+		var slot_logo: TextureRect = r["logo"]
 		var name_lbl: Label = r["name"]
 		var team_lbl: Label = r["team"]
 		var comp_lbl: Label = r["comp"]
@@ -821,6 +836,7 @@ func _refresh_lobby_view() -> void:
 			if not is_p_host and not p_ready:
 				all_guests_ready = false
 			var td := GameState.get_team(str(p.get("team_id", "barbatos_williams")))
+			var p_tid := str(td.get("id", "barbatos_williams"))
 			var cols: Dictionary = td.get("colors", {})
 			var p_col := Color.from_string(str(cols.get("primary", "#38BDF8")), Color.CYAN)
 			var comp := str(p.get("compound", "medium"))
@@ -828,6 +844,8 @@ func _refresh_lobby_view() -> void:
 			slot_lbl.text = "P%d %s" % [i + 1, "ХОСТ" if is_p_host else ""]
 			slot_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO if is_p_host else GenshinTheme.TEXT_LIGHT)
 			bar.color = p_col
+			slot_logo.texture = GenshinTheme.get_team_logo(p_tid)
+			slot_logo.visible = slot_logo.texture != null
 			name_lbl.text = str(p.get("name", "Пилот")) + (" (Вы)" if is_me else "")
 			name_lbl.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_me else GenshinTheme.TEXT_LIGHT)
 			team_lbl.text = str(td.get("name", ""))
@@ -842,6 +860,7 @@ func _refresh_lobby_view() -> void:
 			slot_lbl.text = "P%d" % (i + 1)
 			slot_lbl.add_theme_color_override("font_color", Color("#64748B"))
 			bar.color = Color("#334155")
+			slot_logo.visible = false
 			name_lbl.text = "Свободно"
 			name_lbl.add_theme_color_override("font_color", Color("#64748B"))
 			team_lbl.text = "Место займёт ИИ-бот"

@@ -267,6 +267,19 @@ func _test_damage_system() -> void:
 
 	ds.repair_wings()
 	_assert(ds.get_state("rear_wing") == "ok" and ds.get_state("front_wing_right") == "ok", "repair_wings restores wings to ok")
+
+	# Проверка повышенной прочности оси/днища (suspension) и полного ремонта (repair_all)
+	ds.reset_all()
+	var light_graze := ds.apply_impact(Vector3(1.0, 0.0, 0.0), 10.0, true)
+	_assert(light_graze == "" and is_equal_approx(ds.get_hp("suspension"), 100.0), "Light side graze (<12.5 m/s) leaves axle/floor undamaged")
+	ds.apply_impact(Vector3(-0.6, 0.0, 0.8).normalized(), 32.0, true)
+	var wing_hp := ds.get_hp("front_wing_right")
+	ds.apply_impact(Vector3(1.0, 0.0, 0.0), 32.0, true)
+	var susp_hp := ds.get_hp("suspension")
+	_assert(susp_hp > wing_hp and susp_hp > 80.0, "Axle/floor suspension absorbs 32 m/s impact much better than front wing (susp=%.1f > wing=%.1f)" % [susp_hp, wing_hp])
+	ds.apply_impact(Vector3(0.0, 0.0, 1.0), 42.0, true)
+	ds.repair_all()
+	_assert(not ds.has_any_damage() and ds.get_state("suspension") == "ok" and ds.get_state("power_unit") == "ok", "repair_all restores all 5 car nodes (wings, engine, axle/floor) to 100%")
 	ds.free()
 
 
@@ -917,6 +930,20 @@ func _test_scenes_load() -> void:
 	sm.free()
 	slm.free()
 
+	var ts_packed := load("res://scenes/menu/TeamSelect.tscn") as PackedScene
+	if ts_packed != null:
+		var prev_team := str(root.get_node("GameState").get("selected_team_id"))
+		var ts_inst := ts_packed.instantiate() as Control
+		root.add_child(ts_inst)
+		var holders: Variant = ts_inst.get("_car_holders")
+		_assert(holders is Array and (holders as Array).size() == 9, "TeamSelect builds 3D car drum with 9 F1 cars")
+		ts_inst.call("_step_team", 1)
+		ts_inst.call("_process", 0.1)
+		_assert(str(ts_inst.get("_current_bg_path")).begins_with("res://assets/2d/backgrounds/track_"), "TeamSelect switches regional track backdrop dynamically")
+		root.remove_child(ts_inst)
+		ts_inst.free()
+		root.get_node("GameState").set("selected_team_id", prev_team)
+
 
 func _test_cutscenes_and_finale() -> void:
 	var dir_script := load("res://scripts/cutscenes/RaceCutsceneDirector.gd") as GDScript
@@ -1088,6 +1115,34 @@ func _test_phase_4d_visuals_and_hitboxes() -> void:
 	]:
 		var ic_path := "res://assets/2d/ui/icons/%s.svg" % icon_name
 		_assert(FileAccess.file_exists(ic_path), "Lucide SVG icon exists: %s" % icon_name)
+
+	for logo_tid: String in [
+		"barbatos_williams", "liyue_jade", "narukami_electro", "akademiya_green",
+		"deshret_papaya", "fontaine_arrows", "red_boar", "fatui_haas", "nodkrai_gp"
+	]:
+		var lg_path := "res://assets/2d/logos/%s.png" % logo_tid
+		_assert(FileAccess.file_exists(lg_path), "Team logo PNG exists: %s" % logo_tid)
+	_assert(GenshinTheme.get_team_logo("barbatos_williams") != null, "GenshinTheme.get_team_logo loads team emblem cleanly")
+
+	for bg_tid: String in [
+		"mondstadt", "liyue", "inazuma", "sumeru_forest", "sumeru_desert",
+		"fontaine", "natlan", "nodkrai", "snezhnaya"
+	]:
+		_assert(FileAccess.file_exists("res://assets/2d/backgrounds/track_%s.png" % bg_tid), "Track background PNG exists: track_%s" % bg_tid)
+
+	for p0_cid: String in ["yurio", "ningguang", "varka", "furina", "neuvillette", "zhongli"]:
+		for emo: String in ["neutral", "happy", "tense"]:
+			_assert(FileAccess.file_exists("res://assets/2d/portraits/%s/%s.png" % [p0_cid, emo]), "P0 portrait exists: %s/%s" % [p0_cid, emo])
+
+	for p1_pair: Array in [
+		["nahida", "neutral"], ["alhaitham", "neutral"], ["kaveh", "tense"],
+		["cyno", "neutral"], ["tighnari", "tense"], ["mavuika", "happy"],
+		["kinich", "tense"], ["tartaglia", "happy"], ["pantalone", "tense"],
+		["venti", "happy"], ["diluc", "tense"], ["kaeya", "happy"],
+		["wriothesley", "happy"], ["raiden", "neutral"], ["ayato", "happy"],
+		["yaemiko", "happy"], ["shamachurl", "neutral"],
+	]:
+		_assert(FileAccess.file_exists("res://assets/2d/portraits/%s/%s.png" % [p1_pair[0], p1_pair[1]]), "P1 portrait exists: %s/%s" % [p1_pair[0], p1_pair[1]])
 
 	for sfx_name: String in [
 		"engine_idle.wav",

@@ -51,7 +51,8 @@ var _fastest_lap_code: String = ""
 # Пит-стоп игрока
 var _pit_requested: bool = false
 var _pit_target_compound: String = "hard"
-var _pit_repair_wings: bool = false
+var _pit_repair_all: bool = false
+var _pit_key5_was_down: bool = false
 var _pit_stop_timer: float = 0.0
 var _pit_stop_total: float = 2.8
 var _pit_stops_count: int = 0
@@ -678,7 +679,7 @@ func _build_hud() -> void:
 	pit_box.add_child(_pit_status_lbl)
 
 	var pit_hint := Label.new()
-	pit_hint.text = "[1] Soft  [2] Medium  [3] Hard\n[4] Inter (Дождь)\n[5] Ремонт крыльев (+4с)\nСверни под арку PIT IN в свой бокс!"
+	pit_hint.text = "[1] Soft  [2] Medium  [3] Hard\n[4] Inter (Дождь)\n[5] Полный ремонт (+3с)\nСверни под арку PIT IN в свой бокс!"
 	pit_hint.add_theme_font_size_override("font_size", 14)
 	pit_hint.add_theme_color_override("font_color", Color("#E2E8F0"))
 	pit_box.add_child(pit_hint)
@@ -1170,6 +1171,8 @@ func _handle_pit_input() -> void:
 		_pit_panel.visible = _pit_requested
 		_track.highlight_player_pit_box(_config.player_team_id, _pit_requested)
 		if _pit_requested:
+			if _car.damage_system.has_any_damage():
+				_pit_repair_all = true
 			_update_pit_panel_text()
 			_show_radio("ПИТ-УОЛЛ", "Боксы готовы! Выбери шины [1..4] и сверни направо под арку PIT IN.", 3.8)
 
@@ -1186,14 +1189,18 @@ func _handle_pit_input() -> void:
 		elif Input.is_key_pressed(KEY_4):
 			_pit_target_compound = "inter"
 			_update_pit_panel_text()
-		elif Input.is_key_pressed(KEY_5):
-			_pit_repair_wings = true
+		var key5_down := Input.is_key_pressed(KEY_5)
+		if key5_down and not _pit_key5_was_down:
+			_pit_repair_all = not _pit_repair_all
 			_update_pit_panel_text()
+		_pit_key5_was_down = key5_down
+	else:
+		_pit_key5_was_down = false
 
 
 func _update_pit_panel_text() -> void:
-	var wing_txt := "ДА (+4с)" if _pit_repair_wings else "Нет"
-	_pit_status_lbl.text = "ПИТ ЗАПРОШЕН • Шины: %s\nРемонт крыльев: %s" % [_pit_target_compound.to_upper(), wing_txt]
+	var repair_txt := "ДА (+3с)" if _pit_repair_all else "Нет"
+	_pit_status_lbl.text = "ПИТ ЗАПРОШЕН • Шины: %s\nПолный ремонт болида: %s" % [_pit_target_compound.to_upper(), repair_txt]
 
 
 func _update_player_pit_stop(delta: float) -> void:
@@ -1213,14 +1220,18 @@ func _update_player_pit_stop(delta: float) -> void:
 			_car.tire_system.change_compound(_pit_target_compound)
 			if _car.car_visual != null:
 				_car.car_visual.set_tire_compound(_pit_target_compound)
-			if _pit_repair_wings:
-				_car.damage_system.repair_wings()
-				_pit_repair_wings = false
+			var did_repair := _pit_repair_all
+			if _pit_repair_all:
+				_car.damage_system.repair_all()
+				_pit_repair_all = false
 			_pit_stops_count += 1
 			AudioManager.play_sfx("res://assets/audio/sfx/pit_jack_release.wav", -2.0)
 			if _cutscene != null:
 				_cutscene.stop_cutscene(false)
-			_show_radio("ПИТ-УОЛЛ", "Готово, выезжай через PIT EXIT! Новые %s на трассе." % _pit_target_compound.to_upper(), 3.4)
+			if did_repair:
+				_show_radio("ПИТ-УОЛЛ", "Полный ремонт болида завершён! Новые %s на трассе." % _pit_target_compound.to_upper(), 3.4)
+			else:
+				_show_radio("ПИТ-УОЛЛ", "Готово, выезжай через PIT EXIT! Новые %s на трассе." % _pit_target_compound.to_upper(), 3.4)
 		return
 
 	var on_pit := _track.is_on_pit_lane(_car.global_position)
@@ -1237,8 +1248,10 @@ func _update_player_pit_stop(delta: float) -> void:
 				_pit_status_lbl.text = "БОКС ЗАНЯТ НАПАРНИКОМ — ОЖИДАНИЕ"
 				_car.velocity = _car.velocity.move_toward(Vector3.ZERO, 45.0 * delta)
 				return
+			if _car.damage_system.has_significant_damage():
+				_pit_repair_all = true
 			_car.in_pit_stop = true
-			_pit_stop_total = 2.8 + (4.0 if _pit_repair_wings else 0.0)
+			_pit_stop_total = 2.8 + (3.0 if _pit_repair_all else 0.0)
 			_pit_stop_timer = _pit_stop_total
 			_pit_progress_panel.visible = true
 			AudioManager.play_sfx("res://assets/audio/sfx/pit_wheelgun.wav")

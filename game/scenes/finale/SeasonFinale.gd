@@ -76,9 +76,20 @@ func _build_ui() -> void:
 	hdr_panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 18))
 	outer.add_child(hdr_panel)
 
+	var hdr_row := HBoxContainer.new()
+	hdr_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	hdr_row.add_theme_constant_override("separation", 16)
+	hdr_panel.add_child(hdr_row)
+
+	var p_tid := GameState.selected_team_id
+	if GenshinTheme.get_team_logo(p_tid) != null:
+		var p_logo := GenshinTheme.make_team_logo_rect(p_tid, 46)
+		p_logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hdr_row.add_child(p_logo)
+
 	var hdr_box := VBoxContainer.new()
 	hdr_box.add_theme_constant_override("separation", 4)
-	hdr_panel.add_child(hdr_box)
+	hdr_row.add_child(hdr_box)
 
 	var title := Label.new()
 	title.text = "ФИНАЛ СЕЗОНА TEYVAT RACING CLUB"
@@ -182,6 +193,12 @@ func _build_drivers_card() -> PanelContainer:
 		bar.color = e.get("color", Color.WHITE) as Color
 		row.add_child(bar)
 
+		var c_tid := str(e.get("team_id", ""))
+		if GenshinTheme.get_team_logo(c_tid) != null:
+			var c_logo := GenshinTheme.make_team_logo_rect(c_tid, 22)
+			c_logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row.add_child(c_logo)
+
 		var nm := Label.new()
 		nm.text = "%s (%s)" % [str(e.get("name", "")), str(e.get("team_name", ""))]
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -238,6 +255,12 @@ func _build_constructors_card() -> PanelContainer:
 		bar.custom_minimum_size = Vector2(5, 18)
 		bar.color = e.get("color", Color.WHITE) as Color
 		row.add_child(bar)
+
+		var c_tid := str(e.get("team_id", ""))
+		if GenshinTheme.get_team_logo(c_tid) != null:
+			var c_logo := GenshinTheme.make_team_logo_rect(c_tid, 22)
+			c_logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row.add_child(c_logo)
 
 		var nm := Label.new()
 		nm.text = str(e.get("name", ""))

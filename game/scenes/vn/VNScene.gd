@@ -361,7 +361,11 @@ func _set_portrait(slot_name: String, char_id: String, char_name: String, emotio
 		return
 
 	slot.visible = true
-	var tex := AssetResolver.load_texture_or_null("res://assets/2d/portraits/%s/%s.png" % [char_id, emotion])
+	var tex: Texture2D = null
+	for cand: String in [emotion, "neutral", "happy", "tense"]:
+		tex = AssetResolver.load_texture_or_null("res://assets/2d/portraits/%s/%s.png" % [char_id, cand])
+		if tex != null:
+			break
 	if tex != null:
 		var tr := TextureRect.new()
 		tr.texture = tex
