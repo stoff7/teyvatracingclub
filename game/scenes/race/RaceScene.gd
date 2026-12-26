@@ -67,6 +67,8 @@ var _minimap_widget: MinimapWidget
 var _timing_tower: F1TimingTower
 var _session_hint_text: String = ""
 var _lap_label_text: String = ""
+var _last_cam_mode_ru: String = "сзади"
+var _prev_looking_back_ui: bool = false
 var _drs_panel: PanelContainer
 var _drs_label: Label
 var _slipstream_label: Label
@@ -300,6 +302,25 @@ func _exit_tree() -> void:
 
 func _apply_graphics_settings() -> void:
 	GraphicsSettings.apply_to_scene(_env, _sun, _track, _car.camera if _car != null else null)
+	if _env != null and _env.sky != null and _track != null:
+		var cfg_t: Dictionary = _track.track_config
+		var use_hdri := bool(GraphicsSettings.get_preset_config().get("use_hdri_sky", true))
+		var hdri_tex: Texture2D = AssetResolver.load_hdri_or_null(_config.track_id, str(cfg_t.get("time_of_day", "day"))) if use_hdri else null
+		if hdri_tex != null:
+			if not (_env.sky.sky_material is PanoramaSkyMaterial):
+				var pano_mat := PanoramaSkyMaterial.new()
+				pano_mat.panorama = hdri_tex
+				_env.sky.sky_material = pano_mat
+		elif not (_env.sky.sky_material is ProceduralSkyMaterial):
+			var sky_mat := ProceduralSkyMaterial.new()
+			sky_mat.sky_top_color = Color.from_string(str(cfg_t.get("sky_top", "#2563EB")), Color(0.15, 0.39, 0.92))
+			sky_mat.sky_horizon_color = Color.from_string(str(cfg_t.get("sky_horizon", "#BAE6FD")), Color(0.73, 0.90, 0.99))
+			var sky_gnd := Color.from_string(str(cfg_t.get("sky_ground_color", cfg_t.get("ground_color", "#3F6212"))), Color(0.25, 0.38, 0.07))
+			sky_mat.ground_horizon_color = sky_gnd
+			sky_mat.ground_bottom_color = sky_gnd.darkened(0.35)
+			sky_mat.sun_angle_max = 8.0
+			sky_mat.sun_curve = 0.12
+			_env.sky.sky_material = sky_mat
 
 
 func _get_race_music_path() -> String:
@@ -337,7 +358,8 @@ func _build_3d_world() -> void:
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	var hdri_tex := AssetResolver.load_hdri_or_null(_config.track_id, str(cfg_t.get("time_of_day", "day")))
+	var use_hdri := bool(GraphicsSettings.get_preset_config().get("use_hdri_sky", true))
+	var hdri_tex: Texture2D = AssetResolver.load_hdri_or_null(_config.track_id, str(cfg_t.get("time_of_day", "day"))) if use_hdri else null
 	if hdri_tex != null:
 		var pano_mat := PanoramaSkyMaterial.new()
 		pano_mat.panorama = hdri_tex
@@ -370,7 +392,7 @@ func _build_3d_world() -> void:
 	_env.fog_enabled = true
 	_env.fog_light_color = Color.from_string(str(cfg_t.get("fog_color", cfg_t.get("sky_horizon", "#BAE6FD"))), Color(0.7, 0.8, 0.9))
 	_env.fog_density = _base_fog_density
-	_env.fog_aerial_perspective = 0.56 if not fog_on else 0.44
+	_env.fog_aerial_perspective = 0.68 if fog_on else 0.72
 
 	var world_env := WorldEnvironment.new()
 	world_env.environment = _env
@@ -905,7 +927,8 @@ func _build_hud() -> void:
 	_driver_cluster.anchor_right = 1.0
 	_driver_cluster.anchor_top = 1.0
 	_driver_cluster.anchor_bottom = 1.0
-	_driver_cluster.offset_left = -466.0
+	_driver_cluster.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_driver_cluster.offset_left = -492.0
 	_driver_cluster.offset_right = -24.0
 	_driver_cluster.offset_top = -160.0
 	_driver_cluster.offset_bottom = -24.0
@@ -998,7 +1021,7 @@ func _build_hud() -> void:
 	_brake_bar = ProgressBar.new()
 	_brake_bar.max_value = 1.0
 	_brake_bar.show_percentage = false
-	_brake_bar.custom_minimum_size = Vector2(56, 8)
+	_brake_bar.custom_minimum_size = Vector2(46, 8)
 	_brake_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_brake_bar.add_theme_stylebox_override("background", TRCTheme.make_progress_bg(2))
 	_brake_bar.add_theme_stylebox_override("fill", TRCTheme.make_progress_fill(TRCTheme.F1_RED, 2))
@@ -1014,7 +1037,7 @@ func _build_hud() -> void:
 	_throttle_bar = ProgressBar.new()
 	_throttle_bar.max_value = 1.0
 	_throttle_bar.show_percentage = false
-	_throttle_bar.custom_minimum_size = Vector2(56, 8)
+	_throttle_bar.custom_minimum_size = Vector2(46, 8)
 	_throttle_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_throttle_bar.add_theme_stylebox_override("background", TRCTheme.make_progress_bg(2))
 	_throttle_bar.add_theme_stylebox_override("fill", TRCTheme.make_progress_fill(TRCTheme.FLAG_GREEN, 2))
@@ -1030,7 +1053,7 @@ func _build_hud() -> void:
 	_ers_bar = ProgressBar.new()
 	_ers_bar.max_value = 100.0
 	_ers_bar.show_percentage = false
-	_ers_bar.custom_minimum_size = Vector2(64, 8)
+	_ers_bar.custom_minimum_size = Vector2(52, 8)
 	_ers_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_ers_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_ers_bar.add_theme_stylebox_override("background", TRCTheme.make_progress_bg(2))
@@ -1038,7 +1061,7 @@ func _build_hud() -> void:
 	bar_row.add_child(_ers_bar)
 
 	_cam_label = Label.new()
-	_cam_label.text = "Камера: сзади [C]"
+	_cam_label.text = "[C] сзади · [Q] назад"
 	_cam_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_cam_label.add_theme_font_size_override("font_size", 12)
 	_cam_label.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
@@ -1946,6 +1969,14 @@ func _update_hud_values(delta: float) -> void:
 	_throttle_bar.value = _car.throttle_val
 	_brake_bar.value = _car.brake_val
 	_telemetry_widget.update_tires(_car.tire_system.wear, _car.tire_system.compound)
+	if _car.looking_back != _prev_looking_back_ui and _cam_label != null:
+		_prev_looking_back_ui = _car.looking_back
+		if _car.looking_back:
+			_cam_label.text = "◀ ВИД НАЗАД"
+			_cam_label.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+		else:
+			_cam_label.text = "[C] %s · [Q] назад" % _last_cam_mode_ru
+			_cam_label.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
 
 	var w_text := ""
 	var w_col := TRCTheme.TEXT_MUTED
@@ -2142,7 +2173,13 @@ func _on_camera_changed(mode_name: String) -> void:
 			ru_name = "капот"
 		"tv", "orbit":
 			ru_name = "обзор"
-	_cam_label.text = "Камера: %s [C]" % ru_name
+	_last_cam_mode_ru = ru_name
+	if _car != null and _car.looking_back:
+		_cam_label.text = "◀ ВИД НАЗАД"
+		_cam_label.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	else:
+		_cam_label.text = "[C] %s · [Q] назад" % ru_name
+		_cam_label.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
 
 
 func _show_radio(

@@ -26,6 +26,11 @@ const PRESETS: Dictionary = {
 		"aurora_enabled": false,
 		"camera_far": 900.0,
 		"max_3d_audio_cars": 3,
+		"landmark_detail": "essential",
+		"landmark_cull_dist": 460.0,
+		"landmark_shadows": false,
+		"animated_landmarks": false,
+		"use_hdri_sky": false,
 	},
 	"medium": {
 		"label": "Среднее",
@@ -45,6 +50,11 @@ const PRESETS: Dictionary = {
 		"aurora_enabled": true,
 		"camera_far": 1400.0,
 		"max_3d_audio_cars": 6,
+		"landmark_detail": "standard",
+		"landmark_cull_dist": 780.0,
+		"landmark_shadows": false,
+		"animated_landmarks": true,
+		"use_hdri_sky": true,
 	},
 	"high": {
 		"label": "Высокое",
@@ -64,6 +74,11 @@ const PRESETS: Dictionary = {
 		"aurora_enabled": true,
 		"camera_far": 1800.0,
 		"max_3d_audio_cars": 10,
+		"landmark_detail": "full",
+		"landmark_cull_dist": 1250.0,
+		"landmark_shadows": true,
+		"animated_landmarks": true,
+		"use_hdri_sky": true,
 	},
 	"ultra": {
 		"label": "Ультра",
@@ -83,6 +98,11 @@ const PRESETS: Dictionary = {
 		"aurora_enabled": true,
 		"camera_far": 2200.0,
 		"max_3d_audio_cars": 10,
+		"landmark_detail": "full",
+		"landmark_cull_dist": 1700.0,
+		"landmark_shadows": true,
+		"animated_landmarks": true,
+		"use_hdri_sky": true,
 	},
 }
 

@@ -36,6 +36,7 @@ func _run_all() -> void:
 	_test_mp_chat_and_prank()
 	_test_blender_3d_assets_and_ui_s5()
 	_test_windows_compat_quali_soft_and_ai_balance()
+	_test_camera_dynamics_and_track_landmarks()
 	_test_scenes_load()
 
 	if _failures > 0:
@@ -176,11 +177,14 @@ func _test_track_json_and_builder() -> void:
 
 		# Проверка биом-декора и безопасной дистанции до полотна
 		var scenery := tb.get_node_or_null("GeneratedTrack/BiomeScenery")
-		_assert(scenery != null and scenery.get_child_count() >= 10, "%s has BiomeScenery with >= 10 props" % tid)
+		var min_scenery := 8 if tb.get_node_or_null("GeneratedTrack/CustomWorld") != null else 10
+		_assert(scenery != null and scenery.get_child_count() >= min_scenery, "%s has BiomeScenery with >= %d props" % [tid, min_scenery])
 		if scenery != null:
 			var props_clear := true
 			for prop: Node in scenery.get_children():
 				if not (prop is Node3D):
+					continue
+				if prop.has_meta("overhead_arch"):
 					continue
 				var p3 := (prop as Node3D).position
 				var closest := tb.path_node.curve.get_closest_point(p3)
@@ -230,7 +234,10 @@ func _test_track_json_and_builder() -> void:
 										break
 				if not decor_clear:
 					break
-		_assert(has_mountains and has_clouds and tree_count >= 40, "%s OffTrackDecor has HorizonMountains, CloudLayer & >=40 trees (got %d)" % [tid, tree_count])
+		if tb.get_node_or_null("GeneratedTrack/CustomWorld") != null:
+			_assert(not has_clouds, "%s CustomWorld skips primitive 3D CloudLayer over HDRI sky" % tid)
+		else:
+			_assert(has_mountains and has_clouds and tree_count >= 40, "%s OffTrackDecor has HorizonMountains, CloudLayer & >=40 trees (got %d)" % [tid, tree_count])
 		_assert(decor_clear, "%s all OffTrackDecor trees/rocks/hills clear of road (%s)" % [tid, bad_decor])
 
 		if sm != null:
@@ -1174,7 +1181,8 @@ func _test_phase_4d_visuals_and_hitboxes() -> void:
 	var road_mat := road_mi.material_override as StandardMaterial3D if road_mi != null else null
 	_assert(road_mat != null and road_mat.albedo_texture != null, "TrackBuilder RoadMesh has procedural PBR albedo_texture")
 	var crowd := tb.get_node_or_null("GeneratedTrack/BiomeScenery/MainGrandstand/SpectatorCrowd")
-	_assert(crowd is MultiMeshInstance3D, "MainGrandstand contains MultiMeshInstance3D SpectatorCrowd")
+	var has_cw := tb.get_node_or_null("GeneratedTrack/CustomWorld") != null
+	_assert(crowd is MultiMeshInstance3D or has_cw, "MainGrandstand contains SpectatorCrowd or CustomWorld grandstands")
 	var vip_win := tb.get_node_or_null("GeneratedTrack/PitGarage_barbatos_williams/VIPWindows")
 	_assert(vip_win != null, "PitGarage has 2nd-floor VIPWindows")
 	root.remove_child(tb)
@@ -1373,9 +1381,11 @@ func _test_graphics_settings() -> void:
 	var low_tree_ok := true
 	var saw_tree := false
 	var offtrack := tb.get_node_or_null("GeneratedTrack/OffTrackDecor")
-	if offtrack != null:
-		for ch: Node in offtrack.get_children():
-			if ch is MultiMeshInstance3D and String(ch.name).begins_with("TreeTrunks_"):
+	var scatter_low := tb.get_node_or_null("GeneratedTrack/CustomWorld/WorldScatter")
+	var check_parent: Node = scatter_low if scatter_low != null else offtrack
+	if check_parent != null:
+		for ch: Node in check_parent.get_children():
+			if ch is MultiMeshInstance3D and (String(ch.name).begins_with("TreeTrunks_") or String(ch.name).begins_with("WorldScatter_")):
 				var mmi := ch as MultiMeshInstance3D
 				if mmi.multimesh != null and mmi.multimesh.instance_count > 3:
 					saw_tree = true
@@ -1393,19 +1403,19 @@ func _test_graphics_settings() -> void:
 	gfx.call("set_preset", "high", false)
 	gfx.call("apply_to_scene", env, sun, tb, cam)
 	var high_tree_ok := true
-	if offtrack != null:
-		for ch: Node in offtrack.get_children():
-			if ch is MultiMeshInstance3D and String(ch.name).begins_with("TreeTrunks_"):
+	if check_parent != null:
+		for ch: Node in check_parent.get_children():
+			if ch is MultiMeshInstance3D and (String(ch.name).begins_with("TreeTrunks_") or String(ch.name).begins_with("WorldScatter_")):
 				var mmi := ch as MultiMeshInstance3D
 				if mmi.multimesh != null and mmi.multimesh.visible_instance_count != -1:
 					high_tree_ok = false
 	_assert(
 		env.glow_enabled and env.ssao_enabled and sun.shadow_enabled
 		and is_equal_approx(cam.far, 1800.0)
-		and (clouds_low == null or clouds_low.visible)
+		and (clouds_low == null or not clouds_low.visible)
 		and (aurora_low == null or aurora_low.visible)
 		and high_tree_ok,
-		"High preset enables glow/ssao/shadows/clouds/aurora, sets far=1800, restores full MultiMesh count"
+		"High preset enables glow/ssao/shadows/aurora, hides primitive CloudLayer under HDRI, sets far=1800, restores full MultiMesh count"
 	)
 
 	root.remove_child(tb)
@@ -2152,3 +2162,164 @@ func _test_windows_compat_quali_soft_and_ai_balance() -> void:
 		)
 		root.remove_child(kinich)
 		kinich.free()
+
+
+func _test_camera_dynamics_and_track_landmarks() -> void:
+	# 1. InputMap: look_back bound to Q/V and gamepad R3
+	_assert(InputMap.has_action("look_back"), "InputMap has 'look_back' action")
+	if InputMap.has_action("look_back"):
+		var has_q := false
+		var has_v := false
+		var has_r3 := false
+		for ev: InputEvent in InputMap.action_get_events("look_back"):
+			if ev is InputEventKey:
+				var kc := (ev as InputEventKey).physical_keycode
+				if kc == KEY_Q:
+					has_q = true
+				elif kc == KEY_V:
+					has_v = true
+			elif ev is InputEventJoypadButton and (ev as InputEventJoypadButton).button_index == JOY_BUTTON_RIGHT_STICK:
+				has_r3 = true
+		_assert(has_q and has_v and has_r3, "look_back bound to KEY_Q, KEY_V, and JOY_BUTTON_RIGHT_STICK")
+
+	# 2. Dynamic cornering camera offsets
+	var off_left := F1CarController.compute_dynamic_camera_offsets(F1CarController.CameraMode.CHASE, 0.8, 60.0, 0.0, 8.0, true, true, true)
+	var off_disabled := F1CarController.compute_dynamic_camera_offsets(F1CarController.CameraMode.CHASE, 0.8, 60.0, 0.0, 8.0, true, true, false)
+	_assert(
+		float(off_left["lat_x"]) > 0.1
+		and float(off_left["apex_x"]) < -0.3
+		and absf(float(off_left["roll_rad"])) > 0.003
+		and absf(float(off_left["roll_rad"])) <= 0.026
+		and float(off_left["fov_bonus"]) > 2.0,
+		"Dynamic Chase camera swings smoothly outside, looks into apex, rolls mildly, and boosts FOV on DRS+ERS"
+	)
+	_assert(
+		is_zero_approx(float(off_disabled["lat_x"]))
+		and is_zero_approx(float(off_disabled["apex_x"]))
+		and is_zero_approx(float(off_disabled["roll_rad"])),
+		"Dynamic camera offsets zero out cleanly when disabled"
+	)
+
+	# 3. Look-back flips camera orientation in all 3 modes
+	var car := F1CarController.new()
+	root.add_child(car)
+	for mode: int in [F1CarController.CameraMode.CHASE, F1CarController.CameraMode.T_CAM, F1CarController.CameraMode.BUMPER]:
+		car.camera_mode = mode
+		car.looking_back = false
+		car.call("_snap_camera_immediately")
+		var fwd_norm := (-car.camera.global_transform.basis.z).normalized()
+		car.looking_back = true
+		car.call("_update_camera", 0.016, 40.0, 0.0, 0.0)
+		var fwd_rear := (-car.camera.global_transform.basis.z).normalized()
+		_assert(fwd_norm.dot(fwd_rear) < -0.5, "look_back flips camera backward in mode %d (dot=%.2f)" % [mode, fwd_norm.dot(fwd_rear)])
+	root.remove_child(car)
+	car.free()
+
+	# 4. All 41 Blender landmark GLBs exist & load via AssetResolver
+	var ar: Node = root.get_node_or_null("AssetResolver")
+	var expected_landmarks: Array[String] = [
+		"f1_start_gantry", "f1_grandstand", "f1_marshal_post", "f1_floodlight_tower",
+		"mondstadt_cathedral_citadel", "mondstadt_windmill", "mondstadt_stone_wall",
+		"liyue_jade_chamber", "liyue_harbor_pavilion", "liyue_pier_gate", "liyue_junk_ship", "liyue_karst_spire", "liyue_lantern_post",
+		"inazuma_tenshukaku", "inazuma_torii_gate", "inazuma_shrine_house", "inazuma_stone_lantern",
+		"sumeru_akademiya_dome", "sumeru_colossal_tree", "sumeru_gazebo", "sumeru_root_arch", "sumeru_waterfall_cliff",
+		"desert_deshret_mausoleum", "desert_great_pyramid", "desert_obelisk", "desert_ruin_arch",
+		"fontaine_palais_mermonia", "fontaine_aqueduct", "fontaine_townhouse", "fontaine_street_lamp",
+		"natlan_canyon_arch", "natlan_tribal_stand", "natlan_painted_mesa", "natlan_obsidian_totem",
+		"nodkrai_lighthouse", "nodkrai_arctic_station", "nodkrai_iceberg", "nodkrai_fjord_cliff",
+		"snezhnaya_cathedral", "snezhnaya_overpass_bridge", "snezhnaya_imperial_hall",
+	]
+	var missing_lm: Array[String] = []
+	for lk: String in expected_landmarks:
+		var sc: PackedScene = ar.call("load_landmark_scene_or_null", lk) as PackedScene if ar != null else null
+		if sc == null:
+			missing_lm.append(lk)
+	_assert(missing_lm.is_empty(), "All %d Blender landmark GLBs import & load via AssetResolver (missing: %s)" % [expected_landmarks.size(), str(missing_lm)])
+
+	# 5. All 9 tracks build cleanly with landmarks & respect GraphicsSettings LOD tiers
+	var gfx: Node = root.get_node_or_null("GraphicsSettings")
+	var all_tracks: Array[String] = ["mondstadt", "liyue", "inazuma", "sumeru_forest", "sumeru_desert", "fontaine", "natlan", "nodkrai", "snezhnaya"]
+	for tid: String in all_tracks:
+		var tb := TrackBuilder.new()
+		root.add_child(tb)
+		tb.build_from_track_id(tid)
+		var sc_root := tb.get_node_or_null("GeneratedTrack/BiomeScenery")
+		var cw_root := tb.get_node_or_null("GeneratedTrack/CustomWorld")
+		if cw_root != null:
+			var core_l := cw_root.get_node_or_null("WorldLayer_core") as Node3D
+			var mid_l := cw_root.get_node_or_null("WorldLayer_mid") as Node3D
+			var det_l := cw_root.get_node_or_null("WorldLayer_detail") as Node3D
+			_assert(core_l != null and mid_l != null and det_l != null, "CustomWorld '%s' loads core/mid/detail GLB layers" % tid)
+			if gfx != null and core_l != null and mid_l != null and det_l != null:
+				tb.apply_graphics_settings(gfx.call("get_preset_config", "low"))
+				_assert(core_l.visible and not mid_l.visible and not det_l.visible, "CustomWorld '%s' shows only core on low preset" % tid)
+				tb.apply_graphics_settings(gfx.call("get_preset_config", "medium"))
+				_assert(core_l.visible and mid_l.visible and not det_l.visible, "CustomWorld '%s' shows core+mid on medium preset" % tid)
+				tb.apply_graphics_settings(gfx.call("get_preset_config", "high"))
+				_assert(core_l.visible and mid_l.visible and det_l.visible, "CustomWorld '%s' shows all 3 layers on high preset" % tid)
+		else:
+			var landmark_count := 0
+			var has_detail := false
+			if sc_root != null:
+				for ch: Node in sc_root.get_children():
+					if ch.has_meta("detail_tier"):
+						landmark_count += 1
+						if str(ch.get_meta("detail_tier")) == "detail":
+							has_detail = true
+			_assert(landmark_count >= 4, "Track '%s' spawns Blender landmarks (%d found)" % [tid, landmark_count])
+			if gfx != null:
+				var low_cfg: Dictionary = gfx.call("get_preset_config", "low")
+				tb.apply_graphics_settings(low_cfg)
+				var detail_hidden := true
+				if sc_root != null and has_detail:
+					for ch: Node in sc_root.get_children():
+						if ch.has_meta("detail_tier") and str(ch.get_meta("detail_tier")) == "detail" and (ch as Node3D).visible:
+							detail_hidden = false
+				_assert(detail_hidden, "Track '%s' hides 'detail' landmarks on low preset" % tid)
+				var high_cfg: Dictionary = gfx.call("get_preset_config", "high")
+				tb.apply_graphics_settings(high_cfg)
+		root.remove_child(tb)
+		tb.free()
+
+	# 6. Hybrid CC0 Poly Haven nature pack (15 species), terrain shader, ALL 9 CustomWorlds & MultiMesh scatter
+	var nature_species: Array[String] = [
+		"pine_tree_01", "fir_tree_01", "island_tree_01", "tree_small_02",
+		"sakura_tree_01", "autumn_tree_01", "jungle_palm_01", "jungle_canopy_01", "snow_pine_01",
+		"shrub_sorrel_01", "boulder_01", "red_boulder_01", "fern_02", "dandelion_01", "wine_barrel_01",
+	]
+	var missing_nature: Array[String] = []
+	for sp: String in nature_species:
+		var np := "res://assets/3d/nature/%s.glb" % sp
+		if not ResourceLoader.exists(np) or not (load(np) is PackedScene):
+			missing_nature.append(sp)
+	_assert(missing_nature.is_empty(), "All %d CC0 Poly Haven nature GLBs exist & load (missing: %s)" % [nature_species.size(), str(missing_nature)])
+
+	_assert(ResourceLoader.exists("res://assets/shaders/terrain_detail.gdshader") and (load("res://assets/shaders/terrain_detail.gdshader") is Shader), "terrain_detail.gdshader loads cleanly")
+
+	for tid: String in all_tracks:
+		var sp_path := "res://data/worlds/%s_scatter.json" % tid
+		var sf := FileAccess.open(sp_path, FileAccess.READ)
+		_assert(sf != null, "%s_scatter.json exists and opens" % tid)
+		if sf != null:
+			var ps: Variant = JSON.parse_string(sf.get_as_text())
+			sf.close()
+			var tot_s := 0
+			if ps is Dictionary:
+				for k: Variant in (ps as Dictionary).keys():
+					var arr: Variant = (ps as Dictionary).get(k, [])
+					if arr is Array:
+						tot_s += (arr as Array).size()
+			_assert(tot_s >= 600, "%s_scatter.json contains >= 600 instances (got %d)" % [tid, tot_s])
+		var tb_w := TrackBuilder.new()
+		root.add_child(tb_w)
+		tb_w.build_from_track_id(tid)
+		var ws_r := tb_w.get_node_or_null("GeneratedTrack/CustomWorld/WorldScatter")
+		_assert(ws_r != null and ws_r.get_child_count() >= 4, "Track '%s' spawns >= 4 GPU-instanced WorldScatter MultiMeshInstance3D nodes (got %d)" % [tid, ws_r.get_child_count() if ws_r != null else 0])
+		root.remove_child(tb_w)
+		tb_w.free()
+
+	var rs_f := FileAccess.open("res://scenes/race/RaceScene.gd", FileAccess.READ)
+	if rs_f != null:
+		var rs_src := rs_f.get_as_text()
+		rs_f.close()
+		_assert(rs_src.contains("GROW_DIRECTION_BEGIN") and not rs_src.contains("Камера: сзади [C] • Назад [Q/V]"), "RaceScene HUD _driver_cluster uses GROW_DIRECTION_BEGIN and compact _cam_label")

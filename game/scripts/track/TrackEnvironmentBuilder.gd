@@ -5,6 +5,27 @@ extends RefCounted
 static var _mesh_cache: Dictionary = {}
 
 
+static func build_f1_trackside_only(
+	track: TrackBuilder,
+	scenery_root: Node3D,
+	offtrack_root: Node3D,
+	wo: float,
+	track_len: float,
+	accent_col: Color,
+	secondary_col: Color
+) -> void:
+	if track == null or track.path_node == null or track.path_node.curve == null:
+		return
+	var bounds := _compute_track_bounds(track.path_node.curve, track_len)
+	var center: Vector2 = bounds["center"]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(abs(track.track_id.hash())) + 7331
+	_build_f1_furniture(track, scenery_root, offtrack_root, wo, track_len, accent_col, secondary_col, false)
+	var time_of_day := str(track.track_config.get("time_of_day", "day"))
+	if time_of_day in ["night", "dusk", "dawn"]:
+		_build_sky_features(offtrack_root, str(track.track_config.get("biome", track.track_id)), track.track_config, center, rng, false)
+
+
 static func build_world_decor(track: TrackBuilder, scenery_root: Node3D, offtrack_root: Node3D) -> void:
 	if track == null or track.path_node == null or track.path_node.curve == null:
 		return
@@ -94,7 +115,8 @@ static func _build_f1_furniture(
 	wo: float,
 	track_len: float,
 	accent_col: Color,
-	secondary_col: Color
+	secondary_col: Color,
+	include_jumbotrons: bool = true
 ) -> void:
 	var tire_xfs: Array[Transform3D] = []
 	var tire_cols: Array[Color] = []
@@ -278,42 +300,47 @@ static func _build_f1_furniture(
 		var xf := res["xf"] as Transform3D
 		if not _is_safe_offtrack(track, xf.origin, wo + 5.0):
 			continue
-		var post := Node3D.new()
-		post.name = "MarshalPost_%d" % mi
-		post.transform = xf
-		track._add_box_part(post, Vector3(2.4, 2.4, 2.4), Vector3(0.0, 1.2, 0.0), post_mat)
-		track._add_box_part(post, Vector3(2.55, 0.95, 1.9), Vector3(0.0, 1.75, 0.0), post_glass_mat)
-		track._add_box_part(post, Vector3(2.8, 0.18, 2.8), Vector3(0.0, 2.55, 0.0), rail_mat)
-		track._add_box_part(post, Vector3(2.9, 0.28, 2.9), Vector3(0.0, 3.85, 0.0), roof_mat)
-		track._add_cyl_part(post, 0.06, 0.08, 1.4, Vector3(-1.05, 3.2, -1.05), rail_mat, 6)
-		track._add_cyl_part(post, 0.06, 0.08, 1.4, Vector3(1.05, 3.2, -1.05), rail_mat, 6)
-		track._add_cyl_part(post, 0.06, 0.08, 1.4, Vector3(-1.05, 3.2, 1.05), rail_mat, 6)
-		track._add_cyl_part(post, 0.06, 0.08, 1.4, Vector3(1.05, 3.2, 1.05), rail_mat, 6)
-		track._add_cyl_part(post, 0.025, 0.035, 1.35, Vector3(0.95, 4.65, 0.85), rail_mat, 6)
-		track._add_box_part(post, Vector3(1.15, 0.65, 0.12), Vector3(0.0, 4.35, 0.0), flag_mat)
-		scenery_root.add_child(post)
+		var post: Node3D = track._spawn_landmark(scenery_root, "f1_marshal_post", xf, Vector3.ONE, "detail", mi, false)
+		if post == null:
+			post = Node3D.new()
+			post.name = "MarshalPost_%d" % mi
+			post.transform = xf
+			track._add_box_part(post, Vector3(2.4, 2.4, 2.4), Vector3(0.0, 1.2, 0.0), post_mat)
+			track._add_box_part(post, Vector3(2.55, 0.95, 1.9), Vector3(0.0, 1.75, 0.0), post_glass_mat)
+			track._add_box_part(post, Vector3(2.8, 0.18, 2.8), Vector3(0.0, 2.55, 0.0), rail_mat)
+			track._add_box_part(post, Vector3(2.9, 0.28, 2.9), Vector3(0.0, 3.85, 0.0), roof_mat)
+			track._add_cyl_part(post, 0.06, 0.08, 1.4, Vector3(-1.05, 3.2, -1.05), rail_mat, 6)
+			track._add_cyl_part(post, 0.06, 0.08, 1.4, Vector3(1.05, 3.2, -1.05), rail_mat, 6)
+			track._add_cyl_part(post, 0.06, 0.08, 1.4, Vector3(-1.05, 3.2, 1.05), rail_mat, 6)
+			track._add_cyl_part(post, 0.06, 0.08, 1.4, Vector3(1.05, 3.2, 1.05), rail_mat, 6)
+			track._add_cyl_part(post, 0.025, 0.035, 1.35, Vector3(0.95, 4.65, 0.85), rail_mat, 6)
+			track._add_box_part(post, Vector3(1.15, 0.65, 0.12), Vector3(0.0, 4.35, 0.0), flag_mat)
+			scenery_root.add_child(post)
+		else:
+			post.name = "MarshalPost_%d" % mi
 
 	# 4b. Трассовые LED-экраны трансляции (Jumbotron)
-	var j_screen_mat := track._make_mat(Color("#0EA5E9"), 0.22, 1.45)
-	var j_frame_mat := track._make_mat(Color("#0F172A"), 0.55)
-	for ji: int in range(3):
-		var jt: float = float([0.21, 0.48, 0.72][ji])
-		var j_side := 1.0 if (ji % 2 == 0) else -1.0
-		var jres := track._try_make_prop_transform(jt, j_side, wo + 12.0, wo + 10.0)
-		if not bool(jres["ok"]):
-			continue
-		var jxf := jres["xf"] as Transform3D
-		if not _is_safe_offtrack(track, jxf.origin, wo + 10.0):
-			continue
-		var jb := Node3D.new()
-		jb.name = "CircuitJumbotron_%d" % ji
-		jb.transform = jxf
-		track._add_cyl_part(jb, 0.45, 0.62, 5.2, Vector3(0.0, 2.6, 0.0), j_frame_mat, 8)
-		track._add_box_part(jb, Vector3(9.4, 5.0, 0.85), Vector3(0.0, 7.2, 0.0), j_frame_mat)
-		track._add_box_part(jb, Vector3(8.6, 4.2, 0.16), Vector3(0.0, 7.2, 0.46), j_screen_mat)
-		track._add_box_part(jb, Vector3(8.6, 4.2, 0.16), Vector3(0.0, 7.2, -0.46), j_screen_mat)
-		track._add_box_part(jb, Vector3(9.8, 0.35, 1.3), Vector3(0.0, 9.85, 0.0), roof_mat)
-		scenery_root.add_child(jb)
+	if include_jumbotrons:
+		var j_screen_mat := TrackMaterialLibrary.get_billboard_material(accent_col, secondary_col)
+		var j_frame_mat := track._make_mat(Color("#0F172A"), 0.55)
+		for ji: int in range(3):
+			var jt: float = float([0.21, 0.48, 0.72][ji])
+			var j_side := 1.0 if (ji % 2 == 0) else -1.0
+			var jres := track._try_make_prop_transform(jt, j_side, wo + 12.0, wo + 10.0)
+			if not bool(jres["ok"]):
+				continue
+			var jxf := jres["xf"] as Transform3D
+			if not _is_safe_offtrack(track, jxf.origin, wo + 10.0):
+				continue
+			var jb := Node3D.new()
+			jb.name = "CircuitJumbotron_%d" % ji
+			jb.transform = jxf
+			track._add_cyl_part(jb, 0.45, 0.62, 5.2, Vector3(0.0, 2.6, 0.0), j_frame_mat, 8)
+			track._add_box_part(jb, Vector3(9.4, 5.0, 0.85), Vector3(0.0, 7.2, 0.0), j_frame_mat)
+			track._add_box_part(jb, Vector3(8.6, 4.2, 0.16), Vector3(0.0, 7.2, 0.46), j_screen_mat)
+			track._add_box_part(jb, Vector3(8.6, 4.2, 0.16), Vector3(0.0, 7.2, -0.46), j_screen_mat)
+			track._add_box_part(jb, Vector3(9.8, 0.35, 1.3), Vector3(0.0, 9.85, 0.0), roof_mat)
+			scenery_root.add_child(jb)
 
 	# 5. Дополнительные зрительские трибуны в зрелищных секторах
 	var stand_mat := track._make_mat(Color("#1E293B"), 0.8)
@@ -889,42 +916,44 @@ static func _build_sky_features(
 	biome: String,
 	cfg: Dictionary,
 	center: Vector2,
-	rng: RandomNumberGenerator
+	rng: RandomNumberGenerator,
+	spawn_clouds: bool = true
 ) -> void:
 	var sky_hor := Color.from_string(str(cfg.get("sky_horizon", "#BAE6FD")), Color("#BAE6FD"))
 	var tod := str(cfg.get("time_of_day", "day"))
-	var cloud_col := Color(0.97, 0.98, 1.0, 0.88)
-	var cloud_emit := 0.25
-	match tod:
-		"sunset":
-			cloud_col = Color("#FED7AA").lerp(sky_hor, 0.45)
-			cloud_emit = 0.45
-		"dusk", "dawn":
-			cloud_col = sky_hor.lightened(0.25)
-			cloud_emit = 0.35
-		"night":
-			cloud_col = Color("#334155")
-			cloud_emit = 0.15
+	if spawn_clouds:
+		var cloud_col := Color(0.97, 0.98, 1.0, 0.88)
+		var cloud_emit := 0.25
+		match tod:
+			"sunset":
+				cloud_col = Color("#FED7AA").lerp(sky_hor, 0.45)
+				cloud_emit = 0.45
+			"dusk", "dawn":
+				cloud_col = sky_hor.lightened(0.25)
+				cloud_emit = 0.35
+			"night":
+				cloud_col = Color("#334155")
+				cloud_emit = 0.15
 
-	var cloud_xfs: Array[Transform3D] = []
-	for _i: int in range(52):
-		var ang := rng.randf_range(0.0, TAU)
-		var rad := rng.randf_range(340.0, 1400.0)
-		var cy := rng.randf_range(280.0, 365.0)
-		var pos := Vector3(center.x + cos(ang) * rad, cy, center.y + sin(ang) * rad)
-		var sc_xz := rng.randf_range(26.0, 56.0)
-		var sc_y := rng.randf_range(10.0, 20.0)
-		var bs := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(sc_xz, sc_y, sc_xz * 0.72))
-		cloud_xfs.append(Transform3D(bs, pos))
+		var cloud_xfs: Array[Transform3D] = []
+		for _i: int in range(52):
+			var ang := rng.randf_range(0.0, TAU)
+			var rad := rng.randf_range(340.0, 1400.0)
+			var cy := rng.randf_range(280.0, 365.0)
+			var pos := Vector3(center.x + cos(ang) * rad, cy, center.y + sin(ang) * rad)
+			var sc_xz := rng.randf_range(26.0, 56.0)
+			var sc_y := rng.randf_range(10.0, 20.0)
+			var bs := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(sc_xz, sc_y, sc_xz * 0.72))
+			cloud_xfs.append(Transform3D(bs, pos))
 
-	var cloud_mat := StandardMaterial3D.new()
-	cloud_mat.albedo_color = Color(cloud_col.r, cloud_col.g, cloud_col.b, 0.86)
-	cloud_mat.emission_enabled = true
-	cloud_mat.emission = cloud_col
-	cloud_mat.emission_energy_multiplier = cloud_emit
-	cloud_mat.roughness = 0.95
-	cloud_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_spawn_simple_multimesh(offtrack_root, "CloudLayer", _get_mesh("cloud_cluster"), cloud_xfs, cloud_mat)
+		var cloud_mat := StandardMaterial3D.new()
+		cloud_mat.albedo_color = Color(cloud_col.r, cloud_col.g, cloud_col.b, 0.86)
+		cloud_mat.emission_enabled = true
+		cloud_mat.emission = cloud_col
+		cloud_mat.emission_energy_multiplier = cloud_emit
+		cloud_mat.roughness = 0.95
+		cloud_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_spawn_simple_multimesh(offtrack_root, "CloudLayer", _get_mesh("cloud_cluster"), cloud_xfs, cloud_mat)
 
 	var sky_root := Node3D.new()
 	sky_root.name = "SkyCelestial"
@@ -974,6 +1003,42 @@ static func _build_sky_features(
 			sky_root.add_child(a_inst)
 
 	# Ночное небо: звёзды и луна для ночных / сумеречных трасс
+	if biome == "inazuma":
+		var bolt_mat := StandardMaterial3D.new()
+		bolt_mat.albedo_color = Color("#E9D5FF")
+		bolt_mat.emission_enabled = true
+		bolt_mat.emission = Color("#A855F7")
+		bolt_mat.emission_energy_multiplier = 3.2
+		bolt_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		for bi: int in range(3):
+			var ba := -0.75 + float(bi) * 0.95
+			var br := 1050.0 + float(bi) * 90.0
+			var base_p := Vector3(center.x + cos(ba) * br, 210.0, center.y + sin(ba) * br)
+			var bolt := Node3D.new()
+			bolt.name = "ElectroBolt_%d" % bi
+			bolt.position = base_p
+			var prev_p := Vector3(0.0, 290.0, 0.0)
+			for si: int in range(6):
+				var next_p := Vector3(
+					rng.randf_range(-28.0, 28.0),
+					290.0 - float(si + 1) * 48.0,
+					rng.randf_range(-18.0, 18.0)
+				)
+				var mid := (prev_p + next_p) * 0.5
+				var seg_v := next_p - prev_p
+				var seg_m := MeshInstance3D.new()
+				var box := BoxMesh.new()
+				box.size = Vector3(4.2 - float(si) * 0.4, seg_v.length(), 4.2 - float(si) * 0.4)
+				seg_m.mesh = box
+				seg_m.position = mid
+				var dir_n := seg_v.normalized()
+				var up_ref := Vector3.RIGHT if absf(dir_n.dot(Vector3.UP)) > 0.95 else Vector3.UP
+				seg_m.basis = Basis.looking_at(dir_n, up_ref) * Basis(Vector3.RIGHT, PI * 0.5)
+				seg_m.material_override = bolt_mat
+				bolt.add_child(seg_m)
+				prev_p = next_p
+			sky_root.add_child(bolt)
+
 	if tod in ["night", "dusk"]:
 		var moon := MeshInstance3D.new()
 		moon.name = "SkyMoon"

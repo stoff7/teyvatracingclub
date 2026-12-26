@@ -1,0 +1,421 @@
+{
+  "textures": [
+    {
+      "folder": "asphalt",
+      "slug": "asphalt_02",
+      "source": "https://polyhaven.com/a/asphalt_02",
+      "authors": [
+        "Rob Tuytel"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "runoff",
+      "slug": "gravel_road",
+      "source": "https://polyhaven.com/a/gravel_road",
+      "authors": [
+        "Amal Kumar"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "ground_mondstadt",
+      "slug": "aerial_grass_rock",
+      "source": "https://polyhaven.com/a/aerial_grass_rock",
+      "authors": [
+        "Rob Tuytel"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "ground_liyue",
+      "slug": "brown_mud_leaves_01",
+      "source": "https://polyhaven.com/a/brown_mud_leaves_01",
+      "authors": [
+        "Rob Tuytel"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "ground_inazuma",
+      "slug": "forest_ground_04",
+      "source": "https://polyhaven.com/a/forest_ground_04",
+      "authors": [
+        "Rob Tuytel",
+        "Rico Cilliers"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "ground_sumeru_forest",
+      "slug": "forest_leaves_02",
+      "source": "https://polyhaven.com/a/forest_leaves_02",
+      "authors": [
+        "Rob Tuytel"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "ground_sumeru_desert",
+      "slug": "sand_01",
+      "source": "https://polyhaven.com/a/sand_01",
+      "authors": [
+        "Rob Tuytel"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "ground_fontaine",
+      "slug": "cobblestone_floor_04",
+      "source": "https://polyhaven.com/a/cobblestone_floor_04",
+      "authors": [
+        "Rob Tuytel"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "ground_natlan",
+      "slug": "red_sand",
+      "source": "https://polyhaven.com/a/red_sand",
+      "authors": [
+        "Rohit Seervi"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "ground_nodkrai",
+      "slug": "rock_ground_02",
+      "source": "https://polyhaven.com/a/rock_ground_02",
+      "authors": [
+        "Rob Tuytel"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "ground_snezhnaya",
+      "slug": "snow_02",
+      "source": "https://polyhaven.com/a/snow_02",
+      "authors": [
+        "Rob Tuytel"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "world_mondstadt_stone_wall",
+      "slug": "castle_wall_slates",
+      "source": "https://polyhaven.com/a/castle_wall_slates",
+      "authors": [
+        "Rob Tuytel"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "world_mondstadt_roof_tiles",
+      "slug": "clay_roof_tiles_02",
+      "source": "https://polyhaven.com/a/clay_roof_tiles_02",
+      "authors": [
+        "Amal Kumar"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "world_mondstadt_wood_planks",
+      "slug": "wood_planks",
+      "source": "https://polyhaven.com/a/wood_planks",
+      "authors": [
+        "Amal Kumar"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "world_mondstadt_plaster",
+      "slug": "plastered_wall",
+      "source": "https://polyhaven.com/a/plastered_wall",
+      "authors": [
+        "Amal Kumar"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "world_mondstadt_cliff_rock",
+      "slug": "rock_face_03",
+      "source": "https://polyhaven.com/a/rock_face_03",
+      "authors": [
+        "Dario Barresi",
+        "Rico Cilliers"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "world_mondstadt_fabric_sail",
+      "slug": "fabric_pattern_07",
+      "source": "https://polyhaven.com/a/fabric_pattern_07",
+      "authors": [
+        "Rob Tuytel"
+      ],
+      "license": "CC0",
+      "slots": [
+        "normal",
+        "roughness"
+      ]
+    },
+    {
+      "folder": "world_mondstadt_concrete_pit",
+      "slug": "concrete_wall_008",
+      "source": "https://polyhaven.com/a/concrete_wall_008",
+      "authors": [
+        "Dario Barresi",
+        "Charlotte Baglioni"
+      ],
+      "license": "CC0",
+      "slots": [
+        "albedo",
+        "normal",
+        "roughness"
+      ]
+    }
+  ],
+  "hdris": [
+    {
+      "file": "day.hdr",
+      "slug": "kloppenheim_06_puresky",
+      "source": "https://polyhaven.com/a/kloppenheim_06_puresky",
+      "authors": [
+        "Greg Zaal",
+        "Jarod Guest"
+      ],
+      "license": "CC0",
+      "bytes": 1173154
+    },
+    {
+      "file": "sunset.hdr",
+      "slug": "kloofendal_48d_partly_cloudy_puresky",
+      "source": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky",
+      "authors": [
+        "Greg Zaal",
+        "Jarod Guest"
+      ],
+      "license": "CC0",
+      "bytes": 1435119
+    },
+    {
+      "file": "overcast.hdr",
+      "slug": "overcast_soil_puresky",
+      "source": "https://polyhaven.com/a/overcast_soil_puresky",
+      "authors": [
+        "Jarod Guest",
+        "Sergej Majboroda"
+      ],
+      "license": "CC0",
+      "bytes": 1195816
+    },
+    {
+      "file": "dusk.hdr",
+      "slug": "evening_road_01_puresky",
+      "source": "https://polyhaven.com/a/evening_road_01_puresky",
+      "authors": [
+        "Jarod Guest",
+        "Sergej Majboroda"
+      ],
+      "license": "CC0",
+      "bytes": 1309268
+    },
+    {
+      "file": "dawn.hdr",
+      "slug": "kiara_1_dawn",
+      "source": "https://polyhaven.com/a/kiara_1_dawn",
+      "authors": [
+        "Greg Zaal"
+      ],
+      "license": "CC0",
+      "bytes": 1475077
+    },
+    {
+      "file": "night.hdr",
+      "slug": "moonless_golf",
+      "source": "https://polyhaven.com/a/moonless_golf",
+      "authors": [
+        "Greg Zaal"
+      ],
+      "license": "CC0",
+      "bytes": 1672754
+    }
+  ],
+  "models_3d": {
+    "shrub_sorrel_01": {
+      "name": "Shrub Sorrel 01",
+      "authors": [
+        "Rico Cilliers"
+      ],
+      "license": "CC0 1.0 (Poly Haven)",
+      "url": "https://polyhaven.com/a/shrub_sorrel_01",
+      "mode": "full_gltf_1k",
+      "raw_bytes": 1186333
+    },
+    "boulder_01": {
+      "name": "Boulder 01",
+      "authors": [
+        "Rico Cilliers"
+      ],
+      "license": "CC0 1.0 (Poly Haven)",
+      "url": "https://polyhaven.com/a/boulder_01",
+      "mode": "full_gltf_1k",
+      "raw_bytes": 5771986
+    },
+    "fern_02": {
+      "name": "Fern 02",
+      "authors": [
+        "Rob Tuytel",
+        "Rico Cilliers"
+      ],
+      "license": "CC0 1.0 (Poly Haven)",
+      "url": "https://polyhaven.com/a/fern_02",
+      "mode": "full_gltf_1k",
+      "raw_bytes": 1146361
+    },
+    "dandelion_01": {
+      "name": "Dandelion 01",
+      "authors": [
+        "Rob Tuytel",
+        "Rico Cilliers"
+      ],
+      "license": "CC0 1.0 (Poly Haven)",
+      "url": "https://polyhaven.com/a/dandelion_01",
+      "mode": "full_gltf_1k",
+      "raw_bytes": 3099944
+    },
+    "wine_barrel_01": {
+      "name": "Wine Barrel 01",
+      "authors": [
+        "James Ray Cock"
+      ],
+      "license": "CC0 1.0 (Poly Haven)",
+      "url": "https://polyhaven.com/a/wine_barrel_01",
+      "mode": "full_gltf_1k",
+      "raw_bytes": 924683
+    },
+    "pine_tree_01": {
+      "name": "Pine Tree 01 (photogrammetry bark & foliage textures)",
+      "authors": [
+        "Rob Tuytel",
+        "Rico Cilliers"
+      ],
+      "license": "CC0 1.0 (Poly Haven)",
+      "url": "https://polyhaven.com/a/pine_tree_01",
+      "mode": "alpha_card_tree_from_cc0_tex",
+      "raw_bytes": 3246187
+    },
+    "fir_tree_01": {
+      "name": "Fir Tree 01 (photogrammetry bark & foliage textures)",
+      "authors": [
+        "Rob Tuytel",
+        "Rico Cilliers"
+      ],
+      "license": "CC0 1.0 (Poly Haven)",
+      "url": "https://polyhaven.com/a/fir_tree_01",
+      "mode": "alpha_card_tree_from_cc0_tex",
+      "raw_bytes": 3032852
+    },
+    "island_tree_01": {
+      "name": "Island Tree 01 (photogrammetry bark & foliage textures)",
+      "authors": [
+        "Rob Tuytel",
+        "Rico Cilliers"
+      ],
+      "license": "CC0 1.0 (Poly Haven)",
+      "url": "https://polyhaven.com/a/island_tree_01",
+      "mode": "alpha_card_tree_from_cc0_tex",
+      "raw_bytes": 2654018
+    },
+    "tree_small_02": {
+      "name": "Tree Small 02 (photogrammetry bark & foliage textures)",
+      "authors": [
+        "Rico Cilliers"
+      ],
+      "license": "CC0 1.0 (Poly Haven)",
+      "url": "https://polyhaven.com/a/tree_small_02",
+      "mode": "alpha_card_tree_from_cc0_tex",
+      "raw_bytes": 3358582
+    }
+  }
+}

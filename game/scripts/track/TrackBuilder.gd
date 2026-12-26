@@ -30,6 +30,10 @@ var _base_asphalt_color: Color = Color(0.15, 0.16, 0.19)
 var curve_only_mode: bool = false
 var _start_light_mats: Array[StandardMaterial3D] = []
 var _team_pit_spots: Dictionary = {}
+var _animated_nodes: Array[Dictionary] = []
+var _animated_landmarks_enabled: bool = true
+var _anim_time: float = 0.0
+var _landmark_scene_cache: Dictionary = {}
 
 static var _cached_asphalt_tex: ImageTexture = null
 static var _cached_checker_tex: ImageTexture = null
@@ -38,6 +42,28 @@ static var _cached_checker_tex: ImageTexture = null
 func _ready() -> void:
 	if _generated_root == null:
 		build_from_track_id(track_id, curve_only_mode)
+
+
+func _process(delta: float) -> void:
+	if Engine.is_editor_hint() or not _animated_landmarks_enabled or _animated_nodes.is_empty():
+		return
+	_anim_time += delta
+	for entry: Dictionary in _animated_nodes:
+		var node: Node3D = entry.get("node") as Node3D
+		if node == null or not is_instance_valid(node):
+			continue
+		var mode := str(entry.get("mode", ""))
+		var speed := float(entry.get("speed", 1.0))
+		match mode:
+			"spin_z":
+				node.rotate_object_local(Vector3.FORWARD, speed * delta)
+			"spin_y":
+				node.rotate_object_local(Vector3.UP, speed * delta)
+			"bob_y":
+				var base_y := float(entry.get("base_y", node.position.y))
+				var amp := float(entry.get("amp", 1.2))
+				var phase := float(entry.get("phase", 0.0))
+				node.position.y = base_y + sin(_anim_time * speed + phase) * amp
 
 
 func build_from_track_id(id: String, curve_only: bool = false) -> void:
@@ -80,7 +106,274 @@ func apply_graphics_settings(cfg: Dictionary) -> void:
 	var crowd_density := clampf(float(cfg.get("crowd_density", 1.0)), 0.0, 1.0)
 	var clouds_mode := str(cfg.get("clouds_mode", "full"))
 	var aurora_enabled := bool(cfg.get("aurora_enabled", true))
-	_apply_graphics_recursive(_generated_root, foliage_density, crowd_density, clouds_mode, aurora_enabled)
+	var landmark_detail := str(cfg.get("landmark_detail", "full"))
+	var landmark_cull_dist := maxf(180.0, float(cfg.get("landmark_cull_dist", 1250.0)))
+	var landmark_shadows := bool(cfg.get("landmark_shadows", true))
+	_animated_landmarks_enabled = bool(cfg.get("animated_landmarks", true))
+	var use_hdri := bool(cfg.get("use_hdri_sky", true))
+	_apply_graphics_recursive(_generated_root, foliage_density, crowd_density, clouds_mode, aurora_enabled, landmark_detail, landmark_cull_dist, landmark_shadows, use_hdri)
+
+
+func _load_world_layer(tid: String, layer_name: String) -> PackedScene:
+	var ar := get_node_or_null("/root/AssetResolver")
+	if ar != null and ar.has_method("load_world_layer_or_null"):
+		var s: PackedScene = ar.call("load_world_layer_or_null", tid, layer_name) as PackedScene
+		if s != null:
+			return s
+	var p := "res://assets/3d/worlds/%s_%s.glb" % [tid, layer_name]
+	if ResourceLoader.exists(p):
+		var res: Variant = load(p)
+		if res is PackedScene:
+			return res as PackedScene
+	return null
+
+
+func _has_custom_world(tid: String) -> bool:
+	return ResourceLoader.exists("res://assets/3d/worlds/%s_core.glb" % tid)
+
+
+func _build_custom_world_scenery(scenery_root: Node3D, offtrack_root: Node3D) -> void:
+	# Hide flat procedural ground visual while keeping Ground physics WorldBoundaryShape3D intact
+	var gnd_mesh := get_node_or_null("GeneratedTrack/Ground/GroundMesh") as MeshInstance3D
+	if gnd_mesh != null:
+		gnd_mesh.visible = false
+
+	var cw_root := Node3D.new()
+	cw_root.name = "CustomWorld"
+	_generated_root.add_child(cw_root)
+
+	for layer_name: String in ["core", "mid", "detail"]:
+		var packed := _load_world_layer(track_id, layer_name)
+		if packed == null:
+			continue
+		var inst := packed.instantiate() as Node3D
+		if inst == null:
+			continue
+		inst.name = "WorldLayer_%s" % layer_name
+		inst.set_meta("world_layer", layer_name)
+		cw_root.add_child(inst)
+		# Register animated windmill blades, spinning cores/astrolabes/lighthouses & floating Jade Chamber
+		var b_idx := 0
+		for bn: Node in inst.find_children("Blades_*", "Node3D", true, false):
+			var bn3 := bn as Node3D
+			if bn3 != null and not bn3.name.begins_with("BladesWood_") and not bn3.name.begins_with("BladesSail_"):
+				_animated_nodes.append({
+					"node": bn3,
+					"mode": "spin_z",
+					"speed": 0.55 + float(b_idx % 3) * 0.12,
+					"base_y": bn3.position.y,
+					"amp": 0.0,
+					"phase": float(b_idx) * 0.8,
+				})
+				b_idx += 1
+		for sn: Node in inst.find_children("Spin_*", "Node3D", true, false):
+			var sn3 := sn as Node3D
+			if sn3 != null and sn3.get_child_count() > 0:
+				_animated_nodes.append({
+					"node": sn3,
+					"mode": "spin_y",
+					"speed": 0.45,
+					"base_y": sn3.position.y,
+					"amp": 0.0,
+					"phase": 0.0,
+				})
+		for bobn: Node in inst.find_children("Bob_*", "Node3D", true, false):
+			var bob3 := bobn as Node3D
+			if bob3 != null and bob3.get_child_count() > 0:
+				_animated_nodes.append({
+					"node": bob3,
+					"mode": "bob_y",
+					"speed": 0.85,
+					"base_y": bob3.position.y,
+					"amp": 1.8,
+					"phase": 0.0,
+				})
+
+	# Apply dual-scale anti-tiling shader to custom world terrain meshes
+	_apply_terrain_shader_recursive(cw_root)
+	# Spawn GPU-instanced CC0 Poly Haven nature & prop scatter if present
+	_build_custom_world_scatter(cw_root, track_id)
+
+	# Keep F1 racing trackside furniture (braking boards, corner tire stacks, billboards)
+	var accent_col := Color.from_string(str(track_config.get("curb_primary", "#14B8A6")), Color("#14B8A6"))
+	var secondary_col := Color.from_string(str(track_config.get("curb_secondary", "#F8FAFC")), Color("#F8FAFC"))
+	TrackEnvironmentBuilder.build_f1_trackside_only(self, scenery_root, offtrack_root, _wall_offset, _baked_length, accent_col, secondary_col)
+
+
+func _apply_terrain_shader_recursive(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		var nm := String(mi.name)
+		var is_grass := nm.contains("MW_Grass")
+		var is_cliff := nm.contains("MW_Cliff")
+		if (is_grass or is_cliff) and ResourceLoader.exists("res://assets/shaders/terrain_detail.gdshader"):
+			var sh: Shader = load("res://assets/shaders/terrain_detail.gdshader") as Shader
+			if sh != null and mi.mesh != null and mi.mesh.get_surface_count() > 0:
+				var base_mat: Material = mi.get_active_material(0)
+				if base_mat is StandardMaterial3D:
+					var std := base_mat as StandardMaterial3D
+					if std.albedo_texture != null:
+						var sm := ShaderMaterial.new()
+						sm.shader = sh
+						sm.set_shader_parameter("albedo_tex", std.albedo_texture)
+						sm.set_shader_parameter("albedo_tint", std.albedo_color)
+						sm.set_shader_parameter("uv_scale_near", 1.0)
+						sm.set_shader_parameter("uv_scale_far", 0.23 if is_grass else 0.27)
+						sm.set_shader_parameter("normal_strength", 0.85 if is_grass else 1.15)
+						sm.set_shader_parameter("roughness_val", std.roughness)
+						sm.set_shader_parameter("macro_variation", 0.20 if is_grass else 0.16)
+						if std.normal_texture != null:
+							sm.set_shader_parameter("normal_tex", std.normal_texture)
+							sm.set_shader_parameter("has_normal", true)
+						else:
+							sm.set_shader_parameter("has_normal", false)
+						if std.roughness_texture != null:
+							sm.set_shader_parameter("roughness_tex", std.roughness_texture)
+							sm.set_shader_parameter("has_roughness", true)
+						else:
+							sm.set_shader_parameter("has_roughness", false)
+						mi.material_override = sm
+	for ch: Node in node.get_children():
+		_apply_terrain_shader_recursive(ch)
+
+
+func _find_first_mesh_instance(node: Node) -> MeshInstance3D:
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		return node as MeshInstance3D
+	for ch: Node in node.get_children():
+		var found := _find_first_mesh_instance(ch)
+		if found != null:
+			return found
+	return null
+
+
+func _is_foliage_species(key: String) -> bool:
+	return key in [
+		"pine_tree_01", "fir_tree_01", "island_tree_01", "tree_small_02",
+		"sakura_tree_01", "autumn_tree_01", "jungle_palm_01", "jungle_canopy_01", "snow_pine_01",
+		"shrub_sorrel_01", "fern_02", "dandelion_01",
+	]
+
+
+func _is_small_scatter_species(key: String) -> bool:
+	return key in ["shrub_sorrel_01", "fern_02", "dandelion_01", "wine_barrel_01"]
+
+
+func _build_custom_world_scatter(parent: Node3D, tid: String) -> void:
+	var scatter_path := "res://data/worlds/%s_scatter.json" % tid
+	if not FileAccess.file_exists(scatter_path):
+		return
+	var f := FileAccess.open(scatter_path, FileAccess.READ)
+	if f == null:
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not (parsed is Dictionary):
+		return
+	var data: Dictionary = parsed
+	var scatter_root := Node3D.new()
+	scatter_root.name = "WorldScatter"
+	parent.add_child(scatter_root)
+
+	for species_v: Variant in data.keys():
+		var key := str(species_v)
+		var items_v: Variant = data.get(species_v, [])
+		if not (items_v is Array):
+			continue
+		var items: Array = items_v
+		if items.is_empty():
+			continue
+		var glb_path := "res://assets/3d/nature/%s.glb" % key
+		if not ResourceLoader.exists(glb_path):
+			continue
+		var packed := load(glb_path) as PackedScene
+		if packed == null:
+			continue
+		var tmp := packed.instantiate()
+		var mi_src := _find_first_mesh_instance(tmp)
+		var mesh_res: Mesh = null
+		if mi_src != null and mi_src.mesh != null:
+			mesh_res = mi_src.mesh.duplicate(false) as Mesh
+			var is_foliage := _is_foliage_species(key)
+			for si: int in range(mesh_res.get_surface_count()):
+				var surf_mat: Material = mi_src.get_active_material(si)
+				if surf_mat == null:
+					surf_mat = mesh_res.surface_get_material(si)
+				if surf_mat is StandardMaterial3D:
+					var dup_mat := (surf_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+					var m_low := String(dup_mat.resource_name).to_lower()
+					var has_alpha_mat := (
+						dup_mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
+						or m_low.contains("leaf")
+						or m_low.contains("leaves")
+						or m_low.contains("twig")
+						or m_low.contains("needle")
+						or m_low.contains("foliage")
+						or m_low.contains("fern")
+						or m_low.contains("dandelion")
+						or m_low.contains("flower")
+						or m_low.contains("shrub")
+						or m_low.contains("petal")
+						or m_low.contains("grass")
+						or (is_foliage and m_low != "" and not m_low.contains("bark") and not m_low.contains("trunk") and not m_low.contains("stem") and not m_low.contains("wood"))
+					)
+					if has_alpha_mat:
+						dup_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+						dup_mat.alpha_scissor_threshold = 0.42
+						dup_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+					mesh_res.surface_set_material(si, dup_mat)
+		tmp.free()
+		if mesh_res == null:
+			continue
+
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh_res
+		mm.instance_count = items.size()
+		for i: int in range(items.size()):
+			var entry_v: Variant = items[i]
+			if not (entry_v is Array):
+				continue
+			var e: Array = entry_v
+			if e.size() < 5:
+				continue
+			var pos := Vector3(float(e[0]), float(e[1]), float(e[2]))
+			var yaw := float(e[3])
+			var sc := float(e[4])
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), pos))
+
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "WorldScatter_%s" % key
+		mmi.multimesh = mm
+		mmi.set_meta("scatter_species", key)
+		mmi.set_meta("scatter_small", _is_small_scatter_species(key))
+		mmi.visibility_range_end = 240.0 if _is_small_scatter_species(key) else 950.0
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if _is_small_scatter_species(key) else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		scatter_root.add_child(mmi)
+
+
+func _apply_world_layer_lod(cw_node: Node3D, landmark_detail: String, landmark_shadows: bool) -> void:
+	var layer_name := str(cw_node.get_meta("world_layer", "core"))
+	var vis := true
+	if landmark_detail == "essential":
+		vis = (layer_name == "core")
+	elif landmark_detail == "standard":
+		vis = (layer_name == "core" or layer_name == "mid")
+	else:
+		vis = true
+	cw_node.visible = vis
+	if vis:
+		_set_world_layer_shadows(cw_node, landmark_shadows and layer_name != "detail")
+
+
+func _set_world_layer_shadows(node: Node, allow_shadow: bool) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		var is_terrain := String(mi.name).contains("MW_Grass") or String(mi.name).contains("MW_Cliff") or String(mi.name).contains("MW_Water") or String(mi.name).contains("MW_Lava")
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (allow_shadow and not is_terrain) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for ch: Node in node.get_children():
+		_set_world_layer_shadows(ch, allow_shadow)
 
 
 func _apply_graphics_recursive(
@@ -88,15 +381,40 @@ func _apply_graphics_recursive(
 	foliage_density: float,
 	crowd_density: float,
 	clouds_mode: String,
-	aurora_enabled: bool
+	aurora_enabled: bool,
+	landmark_detail: String = "full",
+	landmark_cull_dist: float = 1250.0,
+	landmark_shadows: bool = true,
+	use_hdri: bool = true
 ) -> void:
+	if node is Node3D and node.has_meta("world_layer"):
+		_apply_world_layer_lod(node as Node3D, landmark_detail, landmark_shadows)
+		return
+	if node is Node3D and node.has_meta("detail_tier"):
+		var tier := str(node.get_meta("detail_tier"))
+		var tier_idx := int(node.get_meta("detail_idx", 0))
+		var vis := true
+		match landmark_detail:
+			"essential":
+				if tier == "detail":
+					vis = false
+				elif tier == "major" and (tier_idx % 2 == 1):
+					vis = false
+			"standard":
+				if tier == "detail" and (tier_idx % 2 == 1):
+					vis = false
+		(node as Node3D).visible = vis
+		if vis:
+			var allow_sh := landmark_shadows and bool(node.get_meta("allow_shadow", false))
+			var cull_mult := 1.75 if tier == "hero" else (1.0 if tier == "major" else 0.55)
+			_apply_landmark_mesh_lod(node, landmark_cull_dist * cull_mult, allow_sh)
 	if node is MultiMeshInstance3D:
 		var mmi := node as MultiMeshInstance3D
 		if mmi.multimesh != null:
 			var total := mmi.multimesh.instance_count
 			var n_name := String(node.name)
 			if n_name == "CloudLayer":
-				if clouds_mode == "off":
+				if clouds_mode == "off" or use_hdri:
 					mmi.visible = false
 					mmi.multimesh.visible_instance_count = 0
 				elif clouds_mode == "simple":
@@ -105,6 +423,14 @@ func _apply_graphics_recursive(
 				else:
 					mmi.visible = true
 					mmi.multimesh.visible_instance_count = -1
+			elif n_name.begins_with("WorldScatter_"):
+				var is_small := bool(mmi.get_meta("scatter_small", false))
+				if foliage_density >= 0.999:
+					mmi.multimesh.visible_instance_count = -1
+				else:
+					mmi.multimesh.visible_instance_count = maxi(1, int(round(float(total) * foliage_density))) if total > 0 else 0
+				mmi.visibility_range_end = minf(landmark_cull_dist * 0.35, 240.0) if is_small else minf(landmark_cull_dist, 950.0)
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (landmark_shadows and not is_small) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			elif (
 				n_name.begins_with("TreeTrunks_")
 				or n_name.begins_with("TreeCanopies_")
@@ -124,10 +450,79 @@ func _apply_graphics_recursive(
 		if node is Node3D:
 			(node as Node3D).visible = aurora_enabled
 	for child: Node in node.get_children():
-		_apply_graphics_recursive(child, foliage_density, crowd_density, clouds_mode, aurora_enabled)
+		_apply_graphics_recursive(child, foliage_density, crowd_density, clouds_mode, aurora_enabled, landmark_detail, landmark_cull_dist, landmark_shadows, use_hdri)
+
+
+func _apply_landmark_mesh_lod(node: Node, cull_end: float, allow_shadow: bool) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.visibility_range_end = cull_end
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if allow_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for ch: Node in node.get_children():
+		_apply_landmark_mesh_lod(ch, cull_end, allow_shadow)
+
+
+func _load_landmark_scene(key: String) -> PackedScene:
+	if key == "":
+		return null
+	if _landmark_scene_cache.has(key):
+		return _landmark_scene_cache[key] as PackedScene
+	var ar := get_node_or_null("/root/AssetResolver")
+	if ar != null and ar.has_method("load_landmark_scene_or_null"):
+		var s: PackedScene = ar.call("load_landmark_scene_or_null", key) as PackedScene
+		if s != null:
+			_landmark_scene_cache[key] = s
+			return s
+	var p := "res://assets/3d/landmarks/%s.glb" % key
+	if ResourceLoader.exists(p):
+		var res: Variant = load(p)
+		if res is PackedScene:
+			_landmark_scene_cache[key] = res as PackedScene
+			return res as PackedScene
+	return null
+
+
+func _spawn_landmark(
+	parent: Node3D,
+	key: String,
+	xf: Transform3D,
+	scale_v: Vector3 = Vector3.ONE,
+	detail_tier: String = "major",
+	tier_idx: int = 0,
+	allow_shadow: bool = false,
+	anim_spec: Dictionary = {}
+) -> Node3D:
+	var packed := _load_landmark_scene(key)
+	if packed == null:
+		return null
+	var inst := packed.instantiate() as Node3D
+	if inst == null:
+		return null
+	inst.name = "%s_%d" % [key, tier_idx]
+	inst.transform = Transform3D(xf.basis.scaled(scale_v), xf.origin)
+	inst.set_meta("detail_tier", detail_tier)
+	inst.set_meta("detail_idx", tier_idx)
+	inst.set_meta("allow_shadow", allow_shadow)
+	parent.add_child(inst)
+
+	if not anim_spec.is_empty():
+		var target_node_name := str(anim_spec.get("child", ""))
+		var anim_target: Node3D = inst if target_node_name == "" else (inst.find_child(target_node_name, true, false) as Node3D)
+		if anim_target != null:
+			var entry := {
+				"node": anim_target,
+				"mode": str(anim_spec.get("mode", "spin_y")),
+				"speed": float(anim_spec.get("speed", 0.6)),
+				"base_y": anim_target.position.y,
+				"amp": float(anim_spec.get("amp", 1.2)),
+				"phase": float(tier_idx) * 1.1,
+			}
+			_animated_nodes.append(entry)
+	return inst
 
 
 func _clear_generated() -> void:
+	_animated_nodes.clear()
 	if _generated_root != null and is_instance_valid(_generated_root):
 		_generated_root.queue_free()
 	var old := get_node_or_null("GeneratedTrack")
@@ -941,33 +1336,35 @@ func _build_start_gantry() -> void:
 		_add_box_part(gbox, Vector3(0.16, 0.015, 2.2), Vector3(1.05, 0.0, -1.2), grid_line_mat)
 		_generated_root.add_child(gbox)
 
-	# Опоры и перекладина стартовой арки с фермами и вывеской
+	# Опоры и перекладина стартовой арки с фермами и вывеской (Blender f1_start_gantry.glb + fallback)
 	var accent_col := Color.from_string(str(track_config.get("curb_primary", "#DC2626")), Color.RED)
 	var pillar_mat := _make_mat(Color(0.12, 0.14, 0.18), 0.58)
 	var concrete_mat := _make_mat(Color(0.36, 0.39, 0.44), 0.88)
 	var gantry_accent_mat := _make_mat(accent_col, 0.30, 0.85)
-	for sx: float in [-1.0, 1.0]:
-		var px := (_wall_offset + 0.5) * sx
-		_add_box_part(gantry, Vector3(1.55, 0.85, 1.55), Vector3(px, 0.42, 0), concrete_mat)
-		var p_mesh := BoxMesh.new()
-		p_mesh.size = Vector3(1.0, 7.6, 1.0)
-		var p_inst := MeshInstance3D.new()
-		p_inst.mesh = p_mesh
-		p_inst.position = Vector3(px, 3.8, 0)
-		p_inst.material_override = pillar_mat
-		gantry.add_child(p_inst)
-		_add_box_part(gantry, Vector3(0.28, 6.2, 0.28), Vector3(px - sx * 0.65, 4.2, 0.0), pillar_mat)
+	var gantry_glb := _spawn_landmark(gantry, "f1_start_gantry", Transform3D.IDENTITY, Vector3.ONE, "hero", 0, false)
+	if gantry_glb == null:
+		for sx: float in [-1.0, 1.0]:
+			var px := (_wall_offset + 0.5) * sx
+			_add_box_part(gantry, Vector3(1.55, 0.85, 1.55), Vector3(px, 0.42, 0), concrete_mat)
+			var p_mesh := BoxMesh.new()
+			p_mesh.size = Vector3(1.0, 7.6, 1.0)
+			var p_inst := MeshInstance3D.new()
+			p_inst.mesh = p_mesh
+			p_inst.position = Vector3(px, 3.8, 0)
+			p_inst.material_override = pillar_mat
+			gantry.add_child(p_inst)
+			_add_box_part(gantry, Vector3(0.28, 6.2, 0.28), Vector3(px - sx * 0.65, 4.2, 0.0), pillar_mat)
 
-	var bar_w := (_wall_offset + 1.0) * 2.0
-	var bar_mesh := BoxMesh.new()
-	bar_mesh.size = Vector3(bar_w, 1.55, 1.35)
-	var bar_inst := MeshInstance3D.new()
-	bar_inst.mesh = bar_mesh
-	bar_inst.position = Vector3(0, 7.25, 0)
-	bar_inst.material_override = pillar_mat
-	gantry.add_child(bar_inst)
-	_add_box_part(gantry, Vector3(bar_w + 0.3, 0.22, 1.55), Vector3(0, 8.12, 0), gantry_accent_mat)
-	_add_box_part(gantry, Vector3(bar_w + 0.3, 0.14, 1.45), Vector3(0, 6.44, 0), gantry_accent_mat)
+		var bar_w := (_wall_offset + 1.0) * 2.0
+		var bar_mesh := BoxMesh.new()
+		bar_mesh.size = Vector3(bar_w, 1.55, 1.35)
+		var bar_inst := MeshInstance3D.new()
+		bar_inst.mesh = bar_mesh
+		bar_inst.position = Vector3(0, 7.25, 0)
+		bar_inst.material_override = pillar_mat
+		gantry.add_child(bar_inst)
+		_add_box_part(gantry, Vector3(bar_w + 0.3, 0.22, 1.55), Vector3(0, 8.12, 0), gantry_accent_mat)
+		_add_box_part(gantry, Vector3(bar_w + 0.3, 0.14, 1.45), Vector3(0, 6.44, 0), gantry_accent_mat)
 
 	var sf_lbl := Label3D.new()
 	sf_lbl.text = "TEYVAT GP • START / FINISH"
@@ -1099,6 +1496,15 @@ func _build_scenery_props() -> void:
 	scenery_root.name = "BiomeScenery"
 	_generated_root.add_child(scenery_root)
 
+	if _has_custom_world(track_id):
+		var offtrack_cw := Node3D.new()
+		offtrack_cw.name = "OffTrackDecor"
+		_generated_root.add_child(offtrack_cw)
+		_build_custom_world_scenery(scenery_root, offtrack_cw)
+		if bool(track_config.get("has_floodlights", false)):
+			_build_floodlights(scenery_root)
+		return
+
 	# Главная многоярусная трибуна слева от стартовой прямой + MultiMesh толпа зрителей
 	var stand_xf := get_transform_at_progress(0.02)
 	var stand := Node3D.new()
@@ -1112,13 +1518,15 @@ func _build_scenery_props() -> void:
 	var accent_col := Color.from_string(str(track_config.get("curb_primary", "#DC2626")), Color.RED)
 	var accent_mat := _make_mat(accent_col, 0.55)
 
-	for tier: int in range(5):
-		var tx := -float(tier) * 1.65 + 3.2
-		var th := 1.4 + float(tier) * 1.35
-		_add_box_part(stand, Vector3(1.8, th, 68.0), Vector3(tx, th * 0.5, 0.0), stand_mat)
-	for tz: float in [-30.0, -10.0, 10.0, 30.0]:
-		_add_box_part(stand, Vector3(0.55, 8.6, 0.55), Vector3(-4.2, 4.3, tz), truss_mat)
-	_add_box_part(stand, Vector3(12.2, 0.75, 70.0), Vector3(0.2, 8.6, 0.0), accent_mat)
+	var gs_glb := _spawn_landmark(stand, "f1_grandstand", Transform3D.IDENTITY, Vector3.ONE, "hero", 0, true)
+	if gs_glb == null:
+		for tier: int in range(5):
+			var tx := -float(tier) * 1.65 + 3.2
+			var th := 1.4 + float(tier) * 1.35
+			_add_box_part(stand, Vector3(1.8, th, 68.0), Vector3(tx, th * 0.5, 0.0), stand_mat)
+		for tz: float in [-30.0, -10.0, 10.0, 30.0]:
+			_add_box_part(stand, Vector3(0.55, 8.6, 0.55), Vector3(-4.2, 4.3, tz), truss_mat)
+		_add_box_part(stand, Vector3(12.2, 0.75, 70.0), Vector3(0.2, 8.6, 0.0), accent_mat)
 
 	var crowd_mm := MultiMesh.new()
 	crowd_mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -1183,7 +1591,41 @@ func _build_scenery_props() -> void:
 	TrackEnvironmentBuilder.build_world_decor(self, scenery_root, offtrack_root)
 
 
+func _face_track_xf(res: Dictionary) -> Transform3D:
+	var xf := res["xf"] as Transform3D
+	var side := float(res.get("side", 1.0))
+	return Transform3D(xf.basis.rotated(Vector3.UP, side * PI * 0.5), xf.origin)
+
+
 func _build_biome_mondstadt(root: Node3D) -> void:
+	# Hero sightlines matching track_mondstadt.png: Barbatos Cathedral citadel across lake + 5-sail windmills + stone walls
+	var hero_xf := get_transform_at_progress(0.18)
+	hero_xf.origin += hero_xf.basis.x * (-_wall_offset - 88.0)
+	hero_xf.origin.y = 0.0
+	_spawn_landmark(root, "mondstadt_cathedral_citadel", hero_xf, Vector3(1.85, 1.85, 1.85), "hero", 0, false)
+
+	var placed_any := false
+	for i: int in range(12):
+		var t := fposmod(0.08 + float(i) * 0.075, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 15.0 + float((i * 7) % 14)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
+		if not bool(res["ok"]):
+			continue
+		var xf := _face_track_xf(res)
+		if i % 2 == 0:
+			var wm := _spawn_landmark(root, "mondstadt_windmill", xf, Vector3.ONE * (0.95 + float(i % 3) * 0.14), "major", i, true, {"child": "Blades", "mode": "spin_z", "speed": 0.65})
+			if wm != null:
+				placed_any = true
+				continue
+		else:
+			var sw := _spawn_landmark(root, "mondstadt_stone_wall", xf, Vector3.ONE, "detail", i, false)
+			if sw != null:
+				placed_any = true
+				continue
+	if placed_any:
+		return
+
 	var trunk_mat := TrackMaterialLibrary.get_bark_material(Color(0.42, 0.28, 0.16))
 	var crown_mat := TrackMaterialLibrary.get_foliage_material(false, Color(0.18, 0.52, 0.20))
 	var stone_mat := TrackMaterialLibrary.get_building_wall_material(Color(0.86, 0.84, 0.78), false)
@@ -1212,6 +1654,35 @@ func _build_biome_mondstadt(root: Node3D) -> void:
 
 
 func _build_biome_liyue(root: Node3D) -> void:
+	# Floating Jade Chamber high in sunset sky visible from start straight
+	var jc_xf := get_transform_at_progress(0.16)
+	jc_xf.origin += jc_xf.basis.x * (-_wall_offset - 92.0)
+	jc_xf.origin.y = 48.0
+	_spawn_landmark(root, "liyue_jade_chamber", jc_xf, Vector3(1.9, 1.9, 1.9), "hero", 0, false, {"mode": "bob_y", "speed": 0.7, "amp": 2.4})
+
+	var placed_any := false
+	for i: int in range(16):
+		var t := fposmod(0.07 + float(i) * 0.058, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 14.5 + float((i * 5) % 14)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
+		if not bool(res["ok"]):
+			continue
+		var xf := _face_track_xf(res)
+		var node: Node3D = null
+		if i % 4 == 0:
+			node = _spawn_landmark(root, "liyue_harbor_pavilion", xf, Vector3.ONE * 1.12, "major", i, true)
+		elif i % 4 == 1:
+			node = _spawn_landmark(root, "liyue_pier_gate", xf, Vector3.ONE * 1.05, "major", i, false)
+		elif i % 4 == 2:
+			node = _spawn_landmark(root, "liyue_karst_spire", xf, Vector3.ONE * (0.9 + float(i % 3) * 0.25), "major", i, false)
+		else:
+			node = _spawn_landmark(root, "liyue_lantern_post", xf, Vector3.ONE, "detail", i, false)
+		if node != null:
+			placed_any = true
+	if placed_any:
+		return
+
 	var pillar_mat := TrackMaterialLibrary.get_building_wall_material(Color(0.72, 0.16, 0.14), true, Color("#FDE68A"))
 	var gold_roof_mat := TrackMaterialLibrary.get_roof_material(Color(0.88, 0.66, 0.18))
 	var rock_mat := TrackMaterialLibrary.get_rock_material(Color(0.56, 0.43, 0.28), true, false)
@@ -1240,6 +1711,33 @@ func _build_biome_liyue(root: Node3D) -> void:
 
 
 func _build_biome_inazuma(root: Node3D) -> void:
+	# Tenshukaku castle keep overlooking the start straight
+	var ten_xf := get_transform_at_progress(0.17)
+	ten_xf.origin += ten_xf.basis.x * (-_wall_offset - 78.0)
+	ten_xf.origin.y = 0.0
+	_spawn_landmark(root, "inazuma_tenshukaku", ten_xf, Vector3(1.85, 1.85, 1.85), "hero", 0, false)
+
+	var placed_any := false
+	for i: int in range(16):
+		var t := fposmod(0.06 + float(i) * 0.058, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 13.0 + float((i * 6) % 12)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.0)
+		if not bool(res["ok"]):
+			continue
+		var xf := _face_track_xf(res)
+		var node: Node3D = null
+		if i % 3 == 0:
+			node = _spawn_landmark(root, "inazuma_torii_gate", xf, Vector3.ONE * 1.15, "major", i, true)
+		elif i % 3 == 1:
+			node = _spawn_landmark(root, "inazuma_shrine_house", xf, Vector3.ONE * 1.1, "major", i, true)
+		else:
+			node = _spawn_landmark(root, "inazuma_stone_lantern", xf, Vector3.ONE * 1.2, "detail", i, false)
+		if node != null:
+			placed_any = true
+	if placed_any:
+		return
+
 	var trunk_mat := TrackMaterialLibrary.get_bark_material(Color(0.24, 0.16, 0.20))
 	var sakura_mat := TrackMaterialLibrary.get_foliage_material(false, Color(0.96, 0.62, 0.78))
 	var torii_mat := _make_mat(Color(0.84, 0.14, 0.16), 0.55)
@@ -1274,6 +1772,42 @@ func _build_biome_inazuma(root: Node3D) -> void:
 
 
 func _build_biome_sumeru_forest(root: Node3D) -> void:
+	# Akademiya domed palace with rotating golden ArmillarySphere
+	var ak_xf := get_transform_at_progress(0.16)
+	ak_xf.origin += ak_xf.basis.x * (-_wall_offset - 80.0)
+	ak_xf.origin.y = 0.0
+	_spawn_landmark(root, "sumeru_akademiya_dome", ak_xf, Vector3(1.75, 1.75, 1.75), "hero", 0, false, {"child": "ArmillarySphere", "mode": "spin_y", "speed": 0.45})
+
+	# Track-spanning braided giant-root arches (clear span >= 28 m, clear height >= 10.5 m)
+	for ai: int in range(2):
+		var at: float = 0.24 if ai == 0 else 0.62
+		var axf := get_transform_at_progress(at)
+		axf.origin.y = 0.0
+		var arch_n := _spawn_landmark(root, "sumeru_root_arch", axf, Vector3(1.08, 1.05, 1.08), "hero", ai + 1, false)
+		if arch_n != null:
+			arch_n.set_meta("overhead_arch", true)
+
+	var placed_any := false
+	for i: int in range(14):
+		var t := fposmod(0.07 + float(i) * 0.065, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 15.0 + float((i * 5) % 13)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
+		if not bool(res["ok"]):
+			continue
+		var xf := res["xf"] as Transform3D
+		var node: Node3D = null
+		if i % 3 == 0:
+			node = _spawn_landmark(root, "sumeru_colossal_tree", xf, Vector3.ONE * 1.15, "major", i, false)
+		elif i % 3 == 1:
+			node = _spawn_landmark(root, "sumeru_gazebo", xf, Vector3.ONE * 1.12, "major", i, true)
+		else:
+			node = _spawn_landmark(root, "sumeru_waterfall_cliff", xf, Vector3.ONE * 1.1, "detail", i, false)
+		if node != null:
+			placed_any = true
+	if placed_any:
+		return
+
 	var trunk_mat := TrackMaterialLibrary.get_bark_material(Color(0.32, 0.24, 0.16))
 	var canopy_mat := TrackMaterialLibrary.get_foliage_material(false, Color(0.12, 0.48, 0.26))
 	var shroom_stem := _make_mat(Color(0.84, 0.92, 0.82), 0.75)
@@ -1298,6 +1832,33 @@ func _build_biome_sumeru_forest(root: Node3D) -> void:
 
 
 func _build_biome_sumeru_desert(root: Node3D) -> void:
+	# Deshret Mausoleum with rotating cyan CoreCrystal
+	var dm_xf := get_transform_at_progress(0.18)
+	dm_xf.origin += dm_xf.basis.x * (-_wall_offset - 92.0)
+	dm_xf.origin.y = 0.0
+	_spawn_landmark(root, "desert_deshret_mausoleum", dm_xf, Vector3(1.85, 1.85, 1.85), "hero", 0, false, {"child": "CoreCrystal", "mode": "spin_y", "speed": 0.9})
+
+	var placed_any := false
+	for i: int in range(14):
+		var t := fposmod(0.07 + float(i) * 0.066, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 16.0 + float((i * 6) % 16)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 7.5)
+		if not bool(res["ok"]):
+			continue
+		var xf := res["xf"] as Transform3D
+		var node: Node3D = null
+		if i % 3 == 0:
+			node = _spawn_landmark(root, "desert_great_pyramid", xf, Vector3.ONE * 1.15, "major", i, false)
+		elif i % 3 == 1:
+			node = _spawn_landmark(root, "desert_obelisk", xf, Vector3.ONE * 1.15, "major", i, true)
+		else:
+			node = _spawn_landmark(root, "desert_ruin_arch", xf, Vector3.ONE * 1.15, "detail", i, false)
+		if node != null:
+			placed_any = true
+	if placed_any:
+		return
+
 	var sand_stone := TrackMaterialLibrary.get_rock_material(Color(0.76, 0.60, 0.36), true, false)
 	var gold_tip := _make_mat(Color(0.98, 0.78, 0.25), 0.35, 2.0)
 	var palm_trunk := TrackMaterialLibrary.get_bark_material(Color(0.45, 0.31, 0.18))
@@ -1325,6 +1886,33 @@ func _build_biome_sumeru_desert(root: Node3D) -> void:
 
 
 func _build_biome_fontaine(root: Node3D) -> void:
+	# Palais Mermonia with patina copper dome & twin waterfalls
+	var pm_xf := get_transform_at_progress(0.16)
+	pm_xf.origin += pm_xf.basis.x * (-_wall_offset - 74.0)
+	pm_xf.origin.y = 0.0
+	_spawn_landmark(root, "fontaine_palais_mermonia", pm_xf, Vector3(1.65, 1.65, 1.65), "hero", 0, false)
+
+	var placed_any := false
+	for i: int in range(18):
+		var t := fposmod(0.06 + float(i) * 0.052, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 12.5 + float((i * 4) % 10)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.0)
+		if not bool(res["ok"]):
+			continue
+		var xf := _face_track_xf(res)
+		var node: Node3D = null
+		if i % 4 == 0:
+			node = _spawn_landmark(root, "fontaine_aqueduct", xf, Vector3.ONE * 1.15, "major", i, false)
+		elif i % 2 == 0:
+			node = _spawn_landmark(root, "fontaine_townhouse", xf, Vector3.ONE * (0.95 + float(i % 3) * 0.14), "major", i, true)
+		else:
+			node = _spawn_landmark(root, "fontaine_street_lamp", xf, Vector3.ONE * 1.1, "detail", i, false)
+		if node != null:
+			placed_any = true
+	if placed_any:
+		return
+
 	var wall_mat := TrackMaterialLibrary.get_building_wall_material(Color(0.88, 0.86, 0.80), true, Color("#BAE6FD"))
 	var roof_mat := TrackMaterialLibrary.get_roof_material(Color(0.18, 0.34, 0.58))
 	var brass_mat := _make_mat(Color(0.84, 0.68, 0.28), 0.35)
@@ -1351,6 +1939,36 @@ func _build_biome_fontaine(root: Node3D) -> void:
 
 
 func _build_biome_natlan(root: Node3D) -> void:
+	# Track-spanning stratified red-rock canyon arches (clear width >= 28 m, clear height >= 10.5 m)
+	for ai: int in range(2):
+		var at: float = 0.22 if ai == 0 else 0.64
+		var axf := get_transform_at_progress(at)
+		axf.origin.y = 0.0
+		var arch_n := _spawn_landmark(root, "natlan_canyon_arch", axf, Vector3(1.1, 1.08, 1.1), "hero", ai, false)
+		if arch_n != null:
+			arch_n.set_meta("overhead_arch", true)
+
+	var placed_any := false
+	for i: int in range(14):
+		var t := fposmod(0.07 + float(i) * 0.066, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 15.0 + float((i * 6) % 14)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
+		if not bool(res["ok"]):
+			continue
+		var xf := _face_track_xf(res)
+		var node: Node3D = null
+		if i % 3 == 0:
+			node = _spawn_landmark(root, "natlan_tribal_stand", xf, Vector3.ONE, "major", i, true)
+		elif i % 3 == 1:
+			node = _spawn_landmark(root, "natlan_painted_mesa", xf, Vector3.ONE * (0.95 + float(i % 3) * 0.2), "major", i, false)
+		else:
+			node = _spawn_landmark(root, "natlan_obsidian_totem", xf, Vector3.ONE * 1.1, "detail", i, false)
+		if node != null:
+			placed_any = true
+	if placed_any:
+		return
+
 	var mesa_mat := TrackMaterialLibrary.get_rock_material(Color(0.58, 0.22, 0.14), true, false)
 	var obsidian_mat := TrackMaterialLibrary.get_rock_material(Color(0.14, 0.12, 0.18), true, false)
 	var flame_mat := _make_mat(Color(0.98, 0.45, 0.10), 0.3, 2.5)
@@ -1373,6 +1991,33 @@ func _build_biome_natlan(root: Node3D) -> void:
 
 
 func _build_biome_nodkrai(root: Node3D) -> void:
+	# Arctic research station overlooking start straight + rotating beacon lighthouses
+	var st_xf := get_transform_at_progress(0.18)
+	st_xf.origin += st_xf.basis.x * (-_wall_offset - 62.0)
+	st_xf.origin.y = 0.0
+	_spawn_landmark(root, "nodkrai_arctic_station", st_xf, Vector3(1.65, 1.65, 1.65), "hero", 0, false)
+
+	var placed_any := false
+	for i: int in range(14):
+		var t := fposmod(0.06 + float(i) * 0.066, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 15.0 + float((i * 5) % 14)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
+		if not bool(res["ok"]):
+			continue
+		var xf := res["xf"] as Transform3D
+		var node: Node3D = null
+		if i % 4 == 0:
+			node = _spawn_landmark(root, "nodkrai_lighthouse", xf, Vector3.ONE * 1.15, "major", i, false, {"child": "BeaconBeam", "mode": "spin_y", "speed": 0.9})
+		elif i % 2 == 0:
+			node = _spawn_landmark(root, "nodkrai_fjord_cliff", xf, Vector3.ONE * (0.9 + float(i % 3) * 0.2), "major", i, false)
+		else:
+			node = _spawn_landmark(root, "nodkrai_iceberg", xf, Vector3.ONE * 0.95, "detail", i, false)
+		if node != null:
+			placed_any = true
+	if placed_any:
+		return
+
 	var rock_mat := TrackMaterialLibrary.get_rock_material(Color(0.24, 0.28, 0.34), true, false)
 	var steel_mat := TrackMaterialLibrary.get_building_wall_material(Color(0.52, 0.58, 0.66), true, Color("#38BDF8"))
 	var beacon_mat := _make_mat(Color(0.22, 0.78, 0.98), 0.3, 2.4)
@@ -1399,6 +2044,36 @@ func _build_biome_nodkrai(root: Node3D) -> void:
 
 
 func _build_biome_snezhnaya(root: Node3D) -> void:
+	# Zapolyarny Cathedral with multicolored onion domes under the aurora
+	var cat_xf := get_transform_at_progress(0.16)
+	cat_xf.origin += cat_xf.basis.x * (-_wall_offset - 76.0)
+	cat_xf.origin.y = 0.0
+	_spawn_landmark(root, "snezhnaya_cathedral", cat_xf, Vector3(1.85, 1.85, 1.85), "hero", 0, false)
+
+	# Track-spanning enclosed steel overpass bridges
+	for ai: int in range(2):
+		var at: float = 0.26 if ai == 0 else 0.68
+		var axf := get_transform_at_progress(at)
+		axf.origin.y = 0.0
+		var arch_n := _spawn_landmark(root, "snezhnaya_overpass_bridge", axf, Vector3(1.06, 1.05, 1.06), "hero", ai + 1, false)
+		if arch_n != null:
+			arch_n.set_meta("overhead_arch", true)
+
+	var placed_any := false
+	for i: int in range(12):
+		var t := fposmod(0.06 + float(i) * 0.078, 1.0)
+		var side := -1.0 if (i % 2 == 0) else 1.0
+		var lat := _wall_offset + 15.0 + float((i * 5) % 14)
+		var res := _try_make_prop_transform(t, side, lat, _wall_offset + 6.5)
+		if not bool(res["ok"]):
+			continue
+		var xf := _face_track_xf(res)
+		var node := _spawn_landmark(root, "snezhnaya_imperial_hall", xf, Vector3.ONE * (1.0 + float(i % 2) * 0.2), "major", i, true)
+		if node != null:
+			placed_any = true
+	if placed_any:
+		return
+
 	var snow_pine := TrackMaterialLibrary.get_foliage_material(false, Color(0.84, 0.92, 0.98))
 	var dark_trunk := TrackMaterialLibrary.get_bark_material(Color(0.26, 0.20, 0.18))
 	var palace_mat := TrackMaterialLibrary.get_building_wall_material(Color(0.86, 0.90, 0.96), true, Color("#FEF08A"))
@@ -1425,45 +2100,61 @@ func _build_biome_snezhnaya(root: Node3D) -> void:
 
 
 func _build_nation_skyline(root: Node3D, biome: String) -> void:
+	var skyline_key := ""
+	var skyline_scale := 1.6
+	match biome:
+		"mondstadt":
+			skyline_key = "mondstadt_cathedral_citadel"
+			skyline_scale = 1.45
+		"liyue":
+			skyline_key = "liyue_karst_spire"
+			skyline_scale = 1.75
+		"inazuma":
+			skyline_key = "inazuma_tenshukaku"
+			skyline_scale = 1.4
+		"sumeru_forest":
+			skyline_key = "sumeru_colossal_tree"
+			skyline_scale = 1.45
+		"sumeru_desert":
+			skyline_key = "desert_great_pyramid"
+			skyline_scale = 1.65
+		"fontaine":
+			skyline_key = "fontaine_aqueduct"
+			skyline_scale = 1.7
+		"natlan":
+			skyline_key = "natlan_painted_mesa"
+			skyline_scale = 1.75
+		"nodkrai":
+			skyline_key = "nodkrai_fjord_cliff"
+			skyline_scale = 1.6
+		"snezhnaya":
+			skyline_key = "snezhnaya_imperial_hall"
+			skyline_scale = 1.6
+
 	for idx: int in range(5):
 		var t := fposmod(0.14 + float(idx) * 0.17, 1.0)
 		var side := -1.0 if (idx % 2 == 0) else 1.0
 		var res := _try_make_prop_transform(t, side, _wall_offset + 58.0, _wall_offset + 34.0)
 		if not bool(res["ok"]):
 			continue
+		var xf := res["xf"] as Transform3D
+		if skyline_key != "":
+			var sky_node := _spawn_landmark(root, skyline_key, xf, Vector3.ONE * skyline_scale, "major", 100 + idx, false)
+			if sky_node != null:
+				continue
 		var landmark := Node3D.new()
-		landmark.transform = res["xf"] as Transform3D
-		match biome:
-			"mondstadt":
-				_add_cyl_part(landmark, 1.5, 22.0, 48.0, Vector3(0.0, 24.0, 0.0), _make_mat(Color(0.45, 0.54, 0.62), 0.92), 6)
-				_add_cyl_part(landmark, 0.4, 9.0, 16.0, Vector3(0.0, 46.0, 0.0), _make_mat(Color(0.92, 0.95, 0.99), 0.7), 6)
-			"liyue":
-				_add_cyl_part(landmark, 5.5, 11.0, 52.0, Vector3(0.0, 26.0, 0.0), _make_mat(Color(0.54, 0.40, 0.24), 0.92), 6)
-				_add_box_part(landmark, Vector3(12.0, 3.0, 12.0), Vector3(0.0, 53.0, 0.0), _make_mat(Color(0.90, 0.68, 0.22), 0.45))
-			"inazuma":
-				_add_box_part(landmark, Vector3(16.0, 28.0, 16.0), Vector3(0.0, 14.0, 0.0), _make_mat(Color(0.24, 0.18, 0.34), 0.78))
-				_add_cyl_part(landmark, 2.0, 13.0, 14.0, Vector3(0.0, 34.0, 0.0), _make_mat(Color(0.66, 0.36, 0.95), 0.35, 1.2), 4)
-			"sumeru_forest":
-				_add_cyl_part(landmark, 5.0, 8.5, 42.0, Vector3(0.0, 21.0, 0.0), _make_mat(Color(0.28, 0.22, 0.14), 0.92), 8)
-				_add_sphere_part(landmark, 18.0, Vector3(0.0, 46.0, 0.0), _make_mat(Color(0.10, 0.46, 0.26), 0.82))
-			"sumeru_desert":
-				_add_cyl_part(landmark, 1.0, 28.0, 38.0, Vector3(0.0, 19.0, 0.0), _make_mat(Color(0.76, 0.58, 0.34), 0.92), 4)
-				_add_cyl_part(landmark, 0.2, 4.0, 8.0, Vector3(0.0, 44.0, 0.0), _make_mat(Color(0.98, 0.78, 0.24), 0.3, 2.2), 4)
-			"fontaine":
-				_add_box_part(landmark, Vector3(18.0, 26.0, 18.0), Vector3(0.0, 13.0, 0.0), _make_mat(Color(0.86, 0.85, 0.80), 0.78))
-				_add_sphere_part(landmark, 11.0, Vector3(0.0, 28.0, 0.0), _make_mat(Color(0.22, 0.48, 0.78), 0.45))
-			"natlan":
-				_add_cyl_part(landmark, 8.0, 26.0, 44.0, Vector3(0.0, 22.0, 0.0), _make_mat(Color(0.42, 0.16, 0.12), 0.94), 6)
-				_add_sphere_part(landmark, 5.5, Vector3(0.0, 44.0, 0.0), _make_mat(Color(0.98, 0.42, 0.10), 0.25, 2.2))
-			"nodkrai":
-				_add_cyl_part(landmark, 1.0, 12.0, 46.0, Vector3(0.0, 23.0, 0.0), _make_mat(Color(0.28, 0.34, 0.42), 0.85), 5)
-				_add_sphere_part(landmark, 3.2, Vector3(0.0, 48.0, 0.0), _make_mat(Color(0.32, 0.84, 0.99), 0.25, 2.4))
-			"snezhnaya":
-				_add_box_part(landmark, Vector3(16.0, 32.0, 16.0), Vector3(0.0, 16.0, 0.0), _make_mat(Color(0.84, 0.90, 0.96), 0.65))
-				_add_cyl_part(landmark, 0.4, 7.0, 18.0, Vector3(0.0, 41.0, 0.0), _make_mat(Color(0.75, 0.14, 0.20), 0.55), 6)
-			_:
-				_add_cyl_part(landmark, 2.0, 20.0, 40.0, Vector3(0.0, 20.0, 0.0), _make_mat(Color(0.42, 0.50, 0.58), 0.9), 6)
+		landmark.transform = xf
+		_add_cyl_part(landmark, 2.0, 20.0, 40.0, Vector3(0.0, 20.0, 0.0), _make_mat(Color(0.42, 0.50, 0.58), 0.9), 6)
 		root.add_child(landmark)
+
+	# Water-borne junk ships in Liyue harbor
+	if biome == "liyue":
+		for ji: int in range(3):
+			var jt := 0.25 + float(ji) * 0.22
+			var jxf := get_transform_at_progress(jt)
+			jxf.origin += jxf.basis.x * (-_wall_offset - 125.0 - float(ji) * 24.0)
+			jxf.origin.y = 0.0
+			_spawn_landmark(root, "liyue_junk_ship", jxf, Vector3(1.5, 1.5, 1.5), "detail", ji, false, {"mode": "bob_y", "speed": 0.9, "amp": 0.35})
 
 
 func _build_floodlights(root: Node3D) -> void:
@@ -1476,10 +2167,14 @@ func _build_floodlights(root: Node3D) -> void:
 		var res := _try_make_prop_transform(t, side, _wall_offset + 4.5, _wall_offset + 3.0)
 		if not bool(res["ok"]):
 			continue
-		var mast := Node3D.new()
-		mast.transform = res["xf"] as Transform3D
-		_add_cyl_part(mast, 0.22, 0.32, 13.0, Vector3(0.0, 6.5, 0.0), pole_mat)
-		_add_box_part(mast, Vector3(2.6, 0.8, 1.2), Vector3(0.0, 13.0, 0.0), bulb_mat)
+		var xf := res["xf"] as Transform3D
+		var mast := _spawn_landmark(root, "f1_floodlight_tower", xf, Vector3.ONE, "major", i, false)
+		if mast == null:
+			mast = Node3D.new()
+			mast.transform = xf
+			_add_cyl_part(mast, 0.22, 0.32, 13.0, Vector3(0.0, 6.5, 0.0), pole_mat)
+			_add_box_part(mast, Vector3(2.6, 0.8, 1.2), Vector3(0.0, 13.0, 0.0), bulb_mat)
+			root.add_child(mast)
 		if i % 2 == 0 and omni_count < 6:
 			var light := OmniLight3D.new()
 			light.position = Vector3(0.0, 11.5, 0.0)
@@ -1489,7 +2184,6 @@ func _build_floodlights(root: Node3D) -> void:
 			light.shadow_enabled = false
 			mast.add_child(light)
 			omni_count += 1
-		root.add_child(mast)
 
 
 func get_track_length() -> float:

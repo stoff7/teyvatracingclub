@@ -370,6 +370,7 @@ func _build_controls_tab(parent: Control) -> VBoxContainer:
 		["E", "Открыть / закрыть DRS"],
 		["P", "Запрос пит-стопа"],
 		["C", "Переключить камеру"],
+		["Q / V", "Взгляд назад (удерживать)"],
 		["R", "Вернуть болид на трассу"],
 		["Esc", "Пауза заезда"],
 	]
@@ -393,7 +394,7 @@ func _build_controls_tab(parent: Control) -> VBoxContainer:
 		kr.add_child(d_lbl)
 
 	var pad_lbl := Label.new()
-	pad_lbl.text = "Геймпад: RT/LT — газ и тормоз • Левый стик — руль • RB — ERS • Y — DRS • LB — пит-стоп • B — камера • Start — пауза."
+	pad_lbl.text = "Геймпад: RT/LT — газ и тормоз • Левый стик — руль • RB — ERS • Y — DRS • LB — пит-стоп • B — камера • R3 — взгляд назад • Start — пауза."
 	pad_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pad_lbl.add_theme_font_size_override("font_size", 13)
 	pad_lbl.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
@@ -477,6 +478,13 @@ func _build_assists_tab(parent: Control) -> VBoxContainer:
 	_abs_check.button_pressed = bool(GameState.assists.get("abs", true))
 	_abs_check.toggled.connect(func(on: bool) -> void: GameState.assists["abs"] = on)
 	checks_row.add_child(_abs_check)
+
+	var dyn_cam_check := CheckButton.new()
+	dyn_cam_check.text = "Динамическая камера в поворотах"
+	dyn_cam_check.add_theme_font_size_override("font_size", 15)
+	dyn_cam_check.button_pressed = bool(GameState.assists.get("dynamic_camera", true))
+	dyn_cam_check.toggled.connect(func(on: bool) -> void: GameState.assists["dynamic_camera"] = on)
+	sec.add_child(dyn_cam_check)
 
 	return page
 

@@ -80,6 +80,8 @@ var in_pit_stop: bool = false
 var assist_tc: bool = true
 var assist_abs: bool = true
 var assist_casual_mode: bool = false
+var assist_dynamic_camera: bool = true
+var looking_back: bool = false
 
 # Состояние вождения и телеметрия
 var speed_kmh: float = 0.0
@@ -110,6 +112,13 @@ var _prev_pit_limiter: bool = false
 var _gravel_rumble_cooldown: float = 0.0
 var _drs_auto_timer: float = 0.0
 var _auto_ers_latched: bool = false
+var _prev_looking_back: bool = false
+var _cam_lat_offset: float = 0.0
+var _cam_apex_x: float = 0.0
+var _cam_long_offset: float = 0.0
+var _cam_roll_rad: float = 0.0
+var _cam_long_accel_smooth: float = 0.0
+var _prev_fwd_speed: float = 0.0
 var engine_audio: F1EngineAudio
 
 
@@ -291,6 +300,7 @@ func configure_from_team(team: Dictionary, upgrades: Dictionary, assists: Dictio
 	assist_tc = bool(assists.get("tc", true))
 	assist_abs = bool(assists.get("abs", true))
 	assist_casual_mode = bool(assists.get("casual_mode", false))
+	assist_dynamic_camera = bool(assists.get("dynamic_camera", true))
 	_drs_auto_timer = 0.0
 	_auto_ers_latched = false
 
@@ -316,6 +326,7 @@ func get_camera_mode_name() -> String:
 func apply_assists_dict(assists: Dictionary) -> void:
 	assist_tc = bool(assists.get("tc", true))
 	assist_abs = bool(assists.get("abs", true))
+	assist_dynamic_camera = bool(assists.get("dynamic_camera", true))
 	var next_casual := bool(assists.get("casual_mode", false))
 	if next_casual != assist_casual_mode:
 		assist_casual_mode = next_casual
@@ -365,6 +376,7 @@ func step_casual_systems_for_test(
 
 func _physics_process(delta: float) -> void:
 	if _controls_locked or in_pit_stop:
+		looking_back = false
 		velocity = velocity.move_toward(Vector3.ZERO, 28.0 * delta)
 		move_and_slide()
 		_update_telemetry(0.0)
@@ -373,6 +385,7 @@ func _physics_process(delta: float) -> void:
 
 	if not input_blocked_by_ui and Input.is_action_just_pressed("camera_switch"):
 		cycle_camera()
+	looking_back = (not input_blocked_by_ui) and Input.is_action_pressed("look_back")
 
 	var steer_raw := 0.0
 	if input_blocked_by_ui:
@@ -593,7 +606,10 @@ func _physics_process(delta: float) -> void:
 	_update_car_sfx(abs_speed, lat_speed)
 	if car_visual != null:
 		car_visual.update_visuals(delta, fwd_speed, _steer_smoothed, brake_val > 0.1 and fwd_speed > 1.5, drs_active)
-	_update_camera(delta, fwd_speed)
+	var raw_long_accel := clampf((fwd_speed - _prev_fwd_speed) / maxf(delta, 0.001), -38.0, 38.0)
+	_prev_fwd_speed = fwd_speed
+	_cam_long_accel_smooth = lerpf(_cam_long_accel_smooth, raw_long_accel, 1.0 - exp(-3.2 * delta))
+	_update_camera(delta, fwd_speed, lat_speed, _cam_long_accel_smooth)
 
 
 func _silence_car_loops() -> void:
@@ -696,9 +712,82 @@ func _update_telemetry(fwd_speed: float) -> void:
 		rpm_ratio = clampf(floor_rpm + ((speed_kmh - band_min) / span) * (1.0 - floor_rpm), floor_rpm, 1.0)
 
 
-func _update_camera(delta: float, fwd_speed: float) -> void:
+static func compute_dynamic_camera_offsets(
+	mode: int,
+	steer_smoothed: float,
+	fwd_speed: float,
+	lat_speed: float,
+	long_accel: float,
+	drs_on: bool,
+	ers_on: bool,
+	enabled: bool
+) -> Dictionary:
+	if not enabled:
+		return {
+			"lat_x": 0.0,
+			"apex_x": 0.0,
+			"long_z": 0.0,
+			"roll_rad": 0.0,
+			"fov_bonus": 0.0,
+		}
+	var abs_speed := absf(fwd_speed)
+	var speed_factor := clampf(abs_speed / 30.0, 0.0, 1.0)
+	var turn_signal := clampf(steer_smoothed + clampf(-lat_speed / 16.0, -0.4, 0.4), -1.25, 1.25)
+	match mode:
+		CameraMode.CHASE:
+			return {
+				"lat_x": clampf(turn_signal * 0.34 * speed_factor, -0.42, 0.42),
+				"apex_x": clampf(-turn_signal * 0.92 * speed_factor, -1.15, 1.15),
+				"long_z": clampf(long_accel * 0.008, -0.22, 0.28) + (0.12 if ers_on else 0.0),
+				"roll_rad": clampf(-turn_signal * 0.020 * speed_factor, -0.024, 0.024),
+				"fov_bonus": (1.2 if drs_on else 0.0) + (1.8 if ers_on else 0.0),
+			}
+		CameraMode.T_CAM:
+			return {
+				"lat_x": 0.0,
+				"apex_x": clampf(-turn_signal * 0.48 * speed_factor, -0.60, 0.60),
+				"long_z": 0.0,
+				"roll_rad": clampf(-turn_signal * 0.010 * speed_factor, -0.012, 0.012),
+				"fov_bonus": clampf(abs_speed / 90.0 * 5.0, 0.0, 5.0) + (1.0 if ers_on else 0.0),
+			}
+		CameraMode.BUMPER:
+			return {
+				"lat_x": 0.0,
+				"apex_x": clampf(-turn_signal * 0.32 * speed_factor, -0.40, 0.40),
+				"long_z": 0.0,
+				"roll_rad": clampf(-turn_signal * 0.008 * speed_factor, -0.009, 0.009),
+				"fov_bonus": clampf(abs_speed / 90.0 * 5.0, 0.0, 5.0) + (1.0 if ers_on else 0.0),
+			}
+	return {"lat_x": 0.0, "apex_x": 0.0, "long_z": 0.0, "roll_rad": 0.0, "fov_bonus": 0.0}
+
+
+func _update_camera(delta: float, fwd_speed: float, lat_speed: float = 0.0, long_accel: float = 0.0) -> void:
 	if camera == null:
 		return
+	var flipped := looking_back != _prev_looking_back
+	_prev_looking_back = looking_back
+
+	if looking_back:
+		var r_pos := Vector3(0.0, 2.35, -5.8)
+		var r_look := Vector3(0.0, 0.95, 16.0)
+		var r_fov := 72.0
+		match camera_mode:
+			CameraMode.T_CAM:
+				r_pos = Vector3(0.0, 1.38, -0.30)
+				r_look = Vector3(0.0, 0.90, 20.0)
+				r_fov = 76.0
+			CameraMode.BUMPER:
+				r_pos = Vector3(0.0, 0.85, 2.55)
+				r_look = Vector3(0.0, 0.65, 20.0)
+				r_fov = 78.0
+		var rt := 1.0 if (flipped or delta >= 0.99) else (1.0 - exp(-18.0 * delta))
+		camera.position = camera.position.lerp(r_pos, rt)
+		camera.look_at(to_global(r_look), Vector3.UP)
+		camera.fov = lerpf(camera.fov, r_fov, rt)
+		if flipped:
+			camera.reset_physics_interpolation()
+		return
+
 	var target_pos := Vector3.ZERO
 	var target_look := Vector3.ZERO
 	var target_fov := 68.0
@@ -717,15 +806,33 @@ func _update_camera(delta: float, fwd_speed: float) -> void:
 			target_look = Vector3(0.0, 0.55, -20.0)
 			target_fov = 78.0
 
-	var t := 1.0 if delta >= 0.99 else (1.0 - exp(-14.0 * delta))
+	var dyn := compute_dynamic_camera_offsets(camera_mode, _steer_smoothed, fwd_speed, lat_speed, long_accel, drs_active, ers_active, assist_dynamic_camera)
+	var dt := 1.0 if (flipped or delta >= 0.99) else (1.0 - exp(-3.2 * delta))
+	var rt_roll := 1.0 if (flipped or delta >= 0.99) else (1.0 - exp(-2.6 * delta))
+	_cam_lat_offset = lerpf(_cam_lat_offset, float(dyn["lat_x"]), dt)
+	_cam_apex_x = lerpf(_cam_apex_x, float(dyn["apex_x"]), dt)
+	_cam_long_offset = lerpf(_cam_long_offset, float(dyn["long_z"]), dt)
+	_cam_roll_rad = lerpf(_cam_roll_rad, float(dyn["roll_rad"]), rt_roll)
+
+	target_pos.x += _cam_lat_offset
+	target_pos.z += _cam_long_offset
+	target_look.x += _cam_apex_x
+	target_fov = clampf(target_fov + float(dyn["fov_bonus"]), 64.0, 90.0)
+
+	var t := 1.0 if (flipped or delta >= 0.99) else (1.0 - exp(-10.0 * delta))
 	camera.position = camera.position.lerp(target_pos, t)
 	camera.look_at(to_global(target_look), Vector3.UP)
-	var fov_t := 1.0 if delta >= 0.99 else (1.0 - exp(-6.0 * delta))
+	if absf(_cam_roll_rad) > 0.0005:
+		camera.rotate_object_local(Vector3.FORWARD, _cam_roll_rad)
+	var fov_t := 1.0 if (flipped or delta >= 0.99) else (1.0 - exp(-6.0 * delta))
 	camera.fov = lerpf(camera.fov, target_fov, fov_t)
+	if flipped:
+		camera.reset_physics_interpolation()
 
 
 func _snap_camera_immediately() -> void:
 	if camera == null:
 		return
-	_update_camera(1.0, 0.0)
+	_prev_looking_back = looking_back
+	_update_camera(1.0, 0.0, 0.0, 0.0)
 	camera.reset_physics_interpolation()

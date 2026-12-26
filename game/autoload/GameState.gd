@@ -11,6 +11,7 @@ var assists: Dictionary = {
 	"tc": true,
 	"abs": true,
 	"casual_mode": false,
+	"dynamic_camera": true,
 }
 var chocolate_debt: int = 0
 var chocolate_log: Array = []
@@ -60,6 +61,7 @@ func _register_input_actions() -> void:
 		"drs_toggle": [KEY_E],
 		"pit_request": [KEY_P],
 		"camera_switch": [KEY_C],
+		"look_back": [KEY_Q, KEY_V],
 		"pause_toggle": [KEY_ESCAPE],
 		"reset_car": [KEY_R],
 	}
@@ -99,6 +101,7 @@ func _register_input_actions() -> void:
 		"drs_toggle": [JOY_BUTTON_Y],
 		"pit_request": [JOY_BUTTON_LEFT_SHOULDER],
 		"camera_switch": [JOY_BUTTON_B],
+		"look_back": [JOY_BUTTON_RIGHT_STICK],
 		"pause_toggle": [JOY_BUTTON_START],
 		"reset_car": [JOY_BUTTON_BACK],
 	}

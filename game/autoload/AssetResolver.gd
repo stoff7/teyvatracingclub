@@ -22,6 +22,37 @@ func load_car_scene_or_null() -> PackedScene:
 
 
 var _prop_mesh_cache: Dictionary = {}
+var _landmark_scene_cache: Dictionary = {}
+var _world_layer_cache: Dictionary = {}
+
+
+func load_world_layer_or_null(track_id: String, layer_name: String) -> PackedScene:
+	if track_id == "" or layer_name == "":
+		return null
+	var k := "%s_%s" % [track_id, layer_name]
+	if _world_layer_cache.has(k):
+		return _world_layer_cache[k] as PackedScene
+	var p := "res://assets/3d/worlds/%s_%s.glb" % [track_id, layer_name]
+	if ResourceLoader.exists(p):
+		var res: Variant = load(p)
+		if res is PackedScene:
+			_world_layer_cache[k] = res as PackedScene
+			return res as PackedScene
+	return null
+
+
+func load_landmark_scene_or_null(landmark_key: String) -> PackedScene:
+	if landmark_key == "":
+		return null
+	if _landmark_scene_cache.has(landmark_key):
+		return _landmark_scene_cache[landmark_key] as PackedScene
+	var p := "res://assets/3d/landmarks/%s.glb" % landmark_key
+	if ResourceLoader.exists(p):
+		var res: Variant = load(p)
+		if res is PackedScene:
+			_landmark_scene_cache[landmark_key] = res as PackedScene
+			return res as PackedScene
+	return null
 
 
 func load_prop_mesh_or_null(prop_key: String) -> Mesh:

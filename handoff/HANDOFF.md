@@ -50,21 +50,51 @@
     - **Ребаланс ИИ (`AIDriver.gd`):** сжата формула `base_speed` (`73.6 + speed*0.62 + downforce*0.28`), обновлены множители сложности (`rookie: 0.90`, `racer: 1.02`, `tutututu: 1.07`), бонус Кинича (`red_boar`) снижен с `+0.03` до `+0.008`, выровнены национальные профили (при сохранении `Williams straight > Fontaine corner`).
     - Проверки добавлены в `validate_project.gd`: разброс Q1 на `racer` **`1.09s`** (цель `< 2.50s`, ~13s на 12 кругах), скорость Кинича на `tutututu` **`89.13`** < игрок с DRS+ERS **`99.57`**.
   - **E5 (Сюжет без мемов), E7 (детализация и `TONE_MAPPER_AGX`), UX/логи (`LogManager.gd`, `SceneRouter.gd`, шоурум `TeamSelect.gd`).**
-- **Windows-сборка (2026-12-26 23:17):**
-  - Свежий релизный экспорт с `GL Compatibility`, UI-редизайном `S0–S5`, Blender 3D-ассетами, Soft в квалификации и ребалансом ИИ:
-    - Установщик (NSIS MUI2, LZMA): `build/TeyvatRacingClub-Setup.exe` (**`95M`**, `99 603 705` байт, SHA-256 `068a0243930388101162a80fd1296cf5cccba160699f064d91c6aca3c1c4d26c`) — установка без прав администратора в `%LOCALAPPDATA%\Teyvat Racing Club`, ярлыки на рабочем столе и в «Пуск», деинсталлятор сохраняет `%APPDATA%\Godot\app_userdata\Teyvat Racing Club`.
-    - Портативный архив: `build/TeyvatRacingClub-Windows-x64.zip` (**`104M`**, `unzip -t` OK).
-    - Исполняемый файл: `build/windows/TeyvatRacingClub.exe` (**`170M`**, PE32+ x86-64).
+- **Динамическая камера, взгляд назад и переработка всех 9 трасс (2026-12-27):**
+  - **Динамическая камера (`F1CarController.compute_dynamic_camera_offsets`):** tail-swing наружу поворота, доворот взгляда в апекс (look-to-apex), лёгкий крен (`±2.5°`), продольный G-сдвиг на разгоне/торможении и бонус FOV при DRS/ERS. Переключатель «Динамическая камера в поворотах» в `SettingsModal.gd` (`GameState.assists["dynamic_camera"] = true`, синхронизируется на лету в `apply_assists_dict`).
+  - **Взгляд назад (`look_back`):** бинды **`Q` / `V`** + **`R3`** (`JOY_BUTTON_RIGHT_STICK`). Мгновенный переброс камеры назад с `reset_physics_interpolation()` во всех 3 режимах (`Chase`, `T-Cam`, `Bumper`), индикатор `◀ ВИД НАЗАД` в `RaceScene.gd`.
+  - **CC0 PBR и HDRI (Poly Haven API, `tools/assets/fetch_cc0_assets.py`):** 11 комплектов 512×512 PBR-текстур (`2.1 MB`: `asphalt`, `runoff`, все 9 биомов) + 6 1K HDRI-небосводов (`7.9 MB`: `day`, `sunset`, `overcast`, `dusk`, `dawn`, `night`). Внесены в `CREDITS.md` и `tools/assets/cc0_manifest.json`.
+  - **13 органических деревьев/скал (`tools/blender/build_foliage_props.py`, `276 KB`):** корни-подпорки, ветвистые стволы, ярусные площадки сакуры, зубчатые ярусы елей, изогнутые перья пальм, слоистые валуны и плоские облака (визуально проверено `/tmp/trc_foliage_preview.png`).
+  - **41 многоматериальный 3D-ориентир (`tools/blender/build_track_landmarks.py`, `1.2 MB`):** по референсам всех 9 `track_*.png` (Собор Барбатоса + 5-лопастные мельницы, парящий Нефритовый дворец + джонки, замок Тэнсюкаку + Тории + 3D-молнии, Академия с вращающейся сферой + арки корней, Мавзолей Дешрета с кристаллом, Дворец Мермония с водопадами + акведук, арки каньона + крылатые трибуны Натлана, полярная станция + маяки с лучом + айсберги Нод-Края, Заполярный собор с луковичными куполами + мосты Снежной, F1 стартовая арка / трибуна / будки маршалов / мачты света).
+  - **Оптимизация `GraphicsSettings`:** теги `detail_tier` (`hero` / `major` / `detail`), `visibility_range_end`, `cast_shadow`, `animated_landmarks` и `use_hdri_sky` (на `low` — `ProceduralSkyMaterial` и скрыты `detail`-объекты). Поребрики в 7 `game/data/tracks/*.json` синхронизированы с референсами.
+  - **Цельная UV-текстурированная 3D-карта Мондштадта (`tools/blender/build_world_mondstadt.py`, пилот 3D-сима):**
+    - Собирается в Blender 5.2 точно по кубическому сплайну `game/data/tracks/mondstadt.json` и референсу `track_mondstadt.png`, встроены 8 CC0 PBR-текстур Poly Haven (`castle_wall_slates`, `clay_roof_tiles_02`, `wood_planks`, `plastered_wall`, `rock_face_03`, `fabric_pattern_07`, `concrete_wall_008`, `aerial_grass_rock`).
+    - 3 LOD-слоя (`160 690 tris` суммарно, `55` mesh-объектов, `14.1 MB`):
+      - `mondstadt_core.glb` (`42 870 tris`, `3.6 MB`): рельеф 1.8×1.8 км, озеро Сидер, обрыв Звездопада, горное кольцо 360°, крепость-остров и собор Барбатоса, 2-этажный пит-комплекс, 3 деревянные трибуны, 4 hero-мельницы с вращающимися `Blades_*`.
+      - `mondstadt_mid.glb` (`66 436 tris`, `5.9 MB`): 4 доп. мельницы, непрерывные каменные стенки вдоль поворотов, 64 флага, 16 коттеджей на холмах, 420 деревьев.
+      - `mondstadt_detail.glb` (`51 384 tris`, `4.6 MB`): ещё 300 деревьев, 240 кустов, 120 валунов, 240 луговых цветов и парусники на озере.
+    - Подключено через `AssetResolver.load_world_layer_or_null()` и `TrackBuilder._build_custom_world_scenery()` (`Low` = `core`, `Medium` = `core + mid`, `High/Ultra` = `core + mid + detail`).
+  - **Мягкая динамическая камера (`F1CarController.gd`):** отфильтровано продольное ускорение (`rate 3.2`), снижены амплитуды (`lat_x ±0.42`, `apex_x ±1.15`, `roll ±1.38°`), плавная инерция `2.6–3.2` вместо `8.5` — без рывков на клавиатуре `A/D`.
+  - **Апгрейд окружения Мондштадта v2 и фикс HUD (2026-12-27):**
+    - **HUD (`RaceScene.gd`):** `_driver_cluster.grow_horizontal = Control.GROW_DIRECTION_BEGIN`, ширина `468px` (`offset_left = -492.0`), компактные шкалы `ТОРМ/ГАЗ/ERS` и подпись камеры `"[C] сзади · [Q] назад"` — ничего не выезжает за правый край экрана.
+    - **Облака и Jumbotron (`TrackEnvironmentBuilder.gd`, `TrackBuilder.gd`):** процедурные 3D-облака `CloudLayer` скрыты при активном HDRI-небе (`use_hdri_sky == true`); убраны пустые голубые экраны Jumbotron в `CustomWorld` Мондштадта (на остальных трассах используется `TrackMaterialLibrary.get_billboard_material`).
+    - **Анти-тайлинг шейдер и атмосфера (`game/assets/shaders/terrain_detail.gdshader`, `mondstadt.json`):** GL-Compatibility-безопасный шейдер двойного масштаба (ближний + повёрнутый макро-UV + мировая вариация) применён к `MW_Grass` и `MW_Cliff`; включена лёгкая воздушная дымка (`fog_enabled: true`, `fog_color: "#C8E3F8"`, `fog_density: 0.00055`, `fog_aerial_perspective: 0.68`).
+    - **Фахверковые деревни и собор (`tools/blender/build_world_mondstadt.py`):** удалены старые low-poly икосферные деревья/кусты/валуны; построены настоящие **фахверковые дома Тюдоров** (цоколь, дубовые балки, двускатные крыши с выносом, ставни, крыльцо, дымоходы) + 2 усадьбы в 5 кластерах; приподнят и увеличен собор Барбатоса (`base_z = 11.5`, масштаб `1.22×`) с арочным каменным мостом через озеро Сидер; экспортирован `game/data/worlds/mondstadt_scatter.json` (**`1 283`** инстанса, 9 видов).
+    - **Гибридный CC0 Poly Haven пакет природы (`game/assets/3d/nature/*.glb`, `5.86 МБ`):**
+      - 5 полноценных 3D-моделей (`tools/assets/fetch_polyhaven_models.py`, `tools/blender/prepare_nature_pack.py`): `shrub_sorrel_01`, `boulder_01`, `fern_02`, `dandelion_01`, `wine_barrel_01`.
+      - 4 ветвистых alpha-card дерева с реальными фотограмметрическими текстурами коры и листвы Poly Haven: `pine_tree_01`, `fir_tree_01`, `island_tree_01`, `tree_small_02` (визуально проверены `/tmp/nature_pack_preview.png`).
+      - Подключены через GPU-инстансинг **`MultiMeshInstance3D`** (`WorldScatter_*` в `TrackBuilder.gd`) с alpha-scissor (`0.42`, `CULL_DISABLED`), тенями и LOD по `GraphicsSettings`.
+    - **Обновлена документация:** `CREDITS.md` и `tools/assets/cc0_manifest.json` (`models_3d`).
+  - **Все 9 полноценных 3D-миров + 15 видов природы CC0 Poly Haven (2026-12-27):**
+    - Общий Blender-кит `tools/blender/world_kit.py`, расширенный пакет природы `tools/blender/build_biome_nature.py` + `tools/assets/make_biome_tree_tex.py` (`15` `.glb`, **`9.55 МБ`**): добавлены `sakura_tree_01`, `autumn_tree_01`, `jungle_palm_01`, `jungle_canopy_01`, `snow_pine_01`, `red_boulder_01`.
+    - `tools/blender/build_worlds_batch1.py` & `build_worlds_batch2.py` — все 8 оставшихся трасс переведены на полноразмерные UV-текстурированные 3D-миры (`core`/`mid`/`detail`) + `game/data/worlds/<id>_scatter.json` (**`9 197`** GPU-инстансов суммарно):
+      - `mondstadt` (1 283 инстанса), `liyue` (1 074, парящий `Bob_JadeChamber`), `inazuma` (1 110, `460` сакур, Тэнсюкаку, молнии), `sumeru_forest` (1 300, `Spin_Astrolabe`, арки корней), `sumeru_desert` (760, `Spin_DeshretCore`, пирамиды, прожекторы), `fontaine` (680, дворец Мермония, водопады, акведук, 34 дома), `natlan` (960, месы, лавовый разлом `MW_Lava`, арки, тотемы), `nodkrai` (880, 2 маяка `Spin_Lighthouse_*`, айсберги, станция), `snezhnaya` (1 150, собор с 9 луковичными куполами, мост, `520` заснеженных елей, сияние).
+    - `TrackBuilder.gd`: добавлена анимация `Spin_*` (`spin_y`) и `Bob_*` (`bob_y`), исключён `MW_Lava` из теней, расширен `_is_foliage_species()` на все новые виды деревьев.
+    - Обновлён `CREDITS.md`.
+- **Windows-сборка (2026-12-27 01:31, кандидат на `v1.1.0`):**
+  - Установщик (NSIS MUI2, LZMA): `build/TeyvatRacingClub-Setup.exe` (**`163M`**, SHA-256 `f7d416bb8c3e4c6cd9bda48ad9d348740b736fe0413ae47f1b094fa2bbef4769`).
+  - Портативный архив: `build/TeyvatRacingClub-Windows-x64.zip` (**`204M`**).
+  - Исполняемый файл: `build/windows/TeyvatRacingClub.exe` (**`275M`**, PE32+ x86-64).
   - Пайплайн пересборки: `tools/installer/generate_installer_art.py`, `tools/installer/installer.nsi`, `tools/installer/build_installer.sh`.
 
 ## Проверено vs Не проверено
-- **Проверено (2026-12-26):**
-  - `HOME=/tmp/godot_home godot --headless --path game --quit` (exit `0`).
-  - `HOME=/tmp/godot_home godot --headless --path game --script res://tests/validate_project.gd` → **`ALL CHECKS PASSED.`** (включая новые проверки GL Compatibility / без FSR / Soft в Q1–Q2 / разброс Q1 `1.09s` / Кинич `tutututu` < DRS+ERS игрока).
-  - Двухпроходная нормализация всех 60 `.ogg` радио-клипов (`ffmpeg -af volumedetect`).
-  - Экспорт `TeyvatRacingClub.exe` (PE32+), `unzip -t TeyvatRacingClub-Windows-x64.zip` OK, компиляция `TeyvatRacingClub-Setup.exe` (NSIS 3.13, PE32 Nullsoft Installer).
+- **Проверено (2026-12-27):**
+  - `HOME=/tmp/godot_home godot --headless --path game --import --quit` (93 новых ассета, exit `0`) и `--quit` (exit `0`).
+  - `HOME=/tmp/godot_home godot --headless --path game --script res://tests/validate_project.gd` → **`ALL CHECKS PASSED.`** (`0` падений, `0` `SCRIPT ERROR`), включая новые проверки `look_back`, динамической камеры, 41 ориентира `.glb`, LOD/скрытия `detail` на `low` и обхода арок над трассой.
+  - Визуальный осмотр Blender-рендеров `/tmp/trc_foliage_preview.png` и `/tmp/trc_landmarks_heroes.png` (`read_file`).
+  - Целостность сборки: `file` (PE32+ / PE32 Nullsoft Installer), `unzip -t` OK, `SHA-256` зафиксирован.
 - **Не проверено:**
-  - Запуск установщика и игры на реальной Windows с Intel UHD Graphics (проверить отсутствие TDR-вылетов на `GL Compatibility`, ярлыки/удаление и SmartScreen), живой баланс ИИ на 12 кругах, живой онлайн-плейтест 2–3 окон.
+  - Живой проезд на реальной Windows с Intel UHD Graphics (FPS, визуал PBR/HDRI под `GL Compatibility`, SmartScreen, ощущение динамики камеры и взгляда назад в борьбе).
 
 ## Следующие шаги
 1. **Протестировать релиз `v1.0.0`** (`https://github.com/stoff7/teyvatracingclub/releases/tag/v1.0.0`) и лендинг (`https://stoff7.github.io/teyvatracingclub/`) на Windows (в т.ч. Intel UHD Graphics, SmartScreen и баланс ИИ на 12 кругах).
