@@ -16,6 +16,7 @@ var track_builder: TrackBuilder = null
 var damage_system: DamageSystem
 var tire_system: TireSystem
 var car_visual: F1CarVisual
+var engine_audio_3d: OpponentEngineAudio3D = null
 
 var base_speed: float = 64.0
 var difficulty_mult: float = 0.96
@@ -48,6 +49,22 @@ var contact_warnings: int = 0
 var base_ers_capacity: float = 100.0
 var ers_charge: float = 100.0
 var ers_active: bool = false
+
+# Характеристики болида и профиль нации
+var stat_speed: float = 7.0
+var stat_downforce: float = 7.0
+var stat_tire_care: float = 7.0
+var stat_ers: float = 7.0
+var _straight_speed_mult: float = 1.0
+var _corner_speed_bonus: float = 0.0
+var _accel_mult: float = 1.0
+var _brake_mult: float = 1.0
+var _wet_pace_bonus: float = 0.0
+var _tire_care_effective: float = 7.5
+var _apex_bias: float = 0.88
+var _overtake_aggression: float = 0.60
+var _ers_deploy_threshold: float = 0.15
+var _driver_line_bias: float = 0.0
 
 var simulation_only: bool = false
 var qualifying_mode: bool = false
@@ -86,6 +103,10 @@ func _ready() -> void:
 		body.add_child(col)
 		add_child(body)
 
+		engine_audio_3d = OpponentEngineAudio3D.new()
+		engine_audio_3d.name = "OpponentEngineAudio3D"
+		add_child(engine_audio_3d)
+
 
 func configure(
 	p_driver_id: String,
@@ -103,6 +124,7 @@ func configure(
 	team_id = str(p_team.get("id", ""))
 	is_teammate = p_is_teammate
 	_target_laps = p_target_laps
+	visible = true
 	_set_collider_enabled(true)
 
 	var colors: Dictionary = p_team.get("colors", {})
@@ -111,34 +133,38 @@ func configure(
 		car_visual.apply_team_colors(colors)
 
 	var stats: Dictionary = p_team.get("stats", {})
-	var spd := float(stats.get("speed", 7))
-	var df := float(stats.get("downforce", 7))
-	var ers := float(stats.get("ers", 7))
-	base_speed = 68.5 + spd * 1.15 + df * 0.40
-	base_ers_capacity = 90.0 + ers * 2.5
+	stat_speed = float(stats.get("speed", 7))
+	stat_downforce = float(stats.get("downforce", 7))
+	stat_tire_care = float(stats.get("tire_care", 7))
+	stat_ers = float(stats.get("ers", 7))
+	base_speed = 73.6 + stat_speed * 0.62 + stat_downforce * 0.28
+	base_ers_capacity = 90.0 + stat_ers * 2.5
 	ers_charge = base_ers_capacity
 	ers_active = false
+	_apply_nation_profile(p_team)
+	_driver_line_bias = float((abs(driver_id.hash()) % 9) - 4) * 0.055
 
 	match p_difficulty:
 		"rookie":
-			difficulty_mult = 0.88
+			difficulty_mult = 0.90
 		"tutututu":
-			difficulty_mult = 1.11
+			difficulty_mult = 1.07
 		_:
-			difficulty_mult = 1.00
+			difficulty_mult = 1.02
 
 	# Лидер Red Boar Racing чуть быстрее на любой сложности для вайба «ТУТУТУТУ»
 	if team_id == "red_boar":
-		difficulty_mult += 0.03
+		difficulty_mult += 0.008
 
 	var max_pit_lap := maxi(1, _target_laps - 1)
+	var tire_pit_shift := clampi(int(round((stat_tire_care - 7.5) * 0.35)), -1, 1)
 	match p_start_compound:
 		"soft":
-			planned_pit_lap = clampi(maxi(2, int(round(float(_target_laps) * 0.30))), 1, max_pit_lap)
+			planned_pit_lap = clampi(maxi(2, int(round(float(_target_laps) * 0.30)) + tire_pit_shift), 1, max_pit_lap)
 		"hard":
-			planned_pit_lap = clampi(maxi(2, int(round(float(_target_laps) * 0.65))), 1, max_pit_lap)
+			planned_pit_lap = clampi(maxi(2, int(round(float(_target_laps) * 0.65)) + tire_pit_shift), 1, max_pit_lap)
 		_:
-			planned_pit_lap = clampi(maxi(2, int(round(float(_target_laps) * 0.50))), 1, max_pit_lap)
+			planned_pit_lap = clampi(maxi(2, int(round(float(_target_laps) * 0.50)) + tire_pit_shift), 1, max_pit_lap)
 
 	tire_system.reset(p_start_compound)
 	if car_visual != null:
@@ -162,6 +188,7 @@ func place_on_grid(grid_slot: int) -> void:
 	reset_physics_interpolation()
 	progress = track_builder.get_progress_at(xf.origin)
 	current_lap = 0
+	visible = true
 	total_progress = progress - 1.0
 	lane_offset = -2.6 if (grid_slot % 2 == 0) else 2.6
 	target_lane_offset = lane_offset
@@ -219,14 +246,142 @@ func make_steward_snapshot() -> Dictionary:
 	}
 
 
+func _apply_nation_profile(_p_team: Dictionary) -> void:
+	_straight_speed_mult = 1.0 + (stat_speed - 7.5) * 0.004
+	_corner_speed_bonus = (stat_downforce - 7.5) * 0.008
+	_accel_mult = 1.0 + (stat_speed - 7.5) * 0.018
+	_brake_mult = 1.0 + (stat_downforce - 7.5) * 0.022
+	_wet_pace_bonus = 0.0
+	_tire_care_effective = stat_tire_care
+	_apex_bias = 0.88
+	_overtake_aggression = 0.60
+	_ers_deploy_threshold = 0.16
+
+	match team_id:
+		"barbatos_williams":
+			# Мондштадт: пушечная максималка на прямых, мягче в медленных поворотах
+			_straight_speed_mult += 0.018
+			_corner_speed_bonus -= 0.008
+			_apex_bias = 0.84
+			_overtake_aggression = 0.65
+		"liyue_jade":
+			# Ли Юэ: мощный двигатель и выход из поворотов
+			_straight_speed_mult += 0.022
+			_accel_mult += 0.06
+			_tire_care_effective -= 0.35
+			_apex_bias = 0.87
+			_overtake_aggression = 0.62
+		"narukami_electro":
+			# Инадзума: короли дождя и мгновенный ERS-отклик
+			_wet_pace_bonus = 0.070
+			_ers_deploy_threshold = 0.10
+			_straight_speed_mult += 0.004
+			_corner_speed_bonus += 0.016
+			_apex_bias = 0.90
+		"akademiya_green":
+			# Сумеру (Лес): берегут резину лучше всех, ровный расчетливый пилотаж
+			_tire_care_effective = stat_tire_care * 1.15 + 0.6
+			_straight_speed_mult += 0.0
+			_corner_speed_bonus += 0.014
+			_apex_bias = 0.91
+			_overtake_aggression = 0.45
+		"deshret_papaya":
+			# Сумеру (Пустыня): сбалансированная скорость в средних и быстрых связках
+			_straight_speed_mult += 0.012
+			_corner_speed_bonus += 0.018
+			_apex_bias = 0.89
+			_overtake_aggression = 0.72
+		"fontaine_arrows":
+			# Фонтейн: максимальный прижим, позднее торможение, самый острый апекс
+			_corner_speed_bonus += 0.028
+			_brake_mult += 0.09
+			_apex_bias = 0.94
+			_straight_speed_mult -= 0.004
+			_overtake_aggression = 0.68
+		"red_boar":
+			# Натлан: сбалансированный топ-пакет, мощный разгон и обгоны
+			_straight_speed_mult += 0.006
+			_corner_speed_bonus += 0.012
+			_accel_mult += 0.03
+			_brake_mult += 0.03
+			_apex_bias = 0.92
+			_overtake_aggression = 0.86
+		"fatui_haas":
+			# Снежная: агрессивные дайвбомбы и позднее торможение
+			_brake_mult += 0.08
+			_wet_pace_bonus = 0.025
+			_overtake_aggression = 0.92
+			_apex_bias = 0.86
+			_tire_care_effective -= 0.45
+		"nodkrai_gp":
+			# Нод-Край: сильный темп на мокрой и холодной трассе, ровный баланс
+			_wet_pace_bonus = 0.045
+			_corner_speed_bonus += 0.020
+			_straight_speed_mult += 0.010
+			_apex_bias = 0.90
+
+
+func compute_optimal_racing_line(prog: float, max_lane: float) -> float:
+	if track_builder == null or max_lane <= 0.1:
+		return 0.0
+	var c_prev := track_builder.get_signed_curvature_at(prog - 0.020)
+	var c_now := track_builder.get_signed_curvature_at(prog)
+	var c_near := track_builder.get_signed_curvature_at(prog + 0.022)
+	var c_mid := track_builder.get_signed_curvature_at(prog + 0.048)
+	var c_far := track_builder.get_signed_curvature_at(prog + 0.075)
+
+	var k_prev := float(c_prev["curvature"])
+	var k_now := float(c_now["curvature"])
+	var k_near := float(c_near["curvature"])
+	var k_mid := float(c_mid["curvature"])
+	var k_far := float(c_far["curvature"])
+
+	var s_prev := float(c_prev["inner_side"])
+	var s_now := float(c_now["inner_side"])
+	var s_near := float(c_near["inner_side"])
+	var s_mid := float(c_mid["inner_side"])
+	var s_far := float(c_far["inner_side"])
+
+	var target := _driver_line_bias
+	if k_now > 0.07 and s_now != 0.0:
+		# Пик поворота: цепляем внутренний апекс
+		var w := clampf((k_now - 0.06) / 0.18, 0.35, 1.0)
+		target = s_now * max_lane * _apex_bias * w
+	elif k_near > 0.07 and s_near != 0.0:
+		# Вход в поворот: смещаемся наружу, либо начинаем нырять к апексу
+		var w := clampf((k_near - 0.06) / 0.18, 0.25, 1.0)
+		if k_now > 0.04 and s_now == s_near:
+			target = s_near * max_lane * _apex_bias * 0.72 * w
+		else:
+			target = -s_near * max_lane * 0.78 * w
+	elif k_prev > 0.07 and s_prev != 0.0:
+		# Выход из поворота: распускаем болид на внешний край
+		var w := clampf((k_prev - 0.06) / 0.18, 0.20, 0.95)
+		target = -s_prev * max_lane * 0.72 * w
+	elif k_mid > 0.08 and s_mid != 0.0:
+		# Подготовка к следующему повороту
+		var w := clampf((k_mid - 0.07) / 0.20, 0.15, 0.85)
+		target = -s_mid * max_lane * 0.70 * w
+	elif k_far > 0.09 and s_far != 0.0:
+		var w := clampf((k_far - 0.08) / 0.22, 0.10, 0.55)
+		target = -s_far * max_lane * 0.50 * w
+
+	return clampf(target, -max_lane * 0.94, max_lane * 0.94)
+
+
 func compute_corner_factor(prog: float) -> float:
 	if track_builder == null:
 		return 1.0
 	var c0 := track_builder.get_curvature_at(prog)
-	var c1 := track_builder.get_curvature_at(prog + 0.022)
-	var c2 := track_builder.get_curvature_at(prog + 0.038)
-	var eff := maxf(c0, maxf(c1 * 0.85, c2 * 0.50))
-	return clampf(1.0 - maxf(0.0, eff - 0.025) * 1.02, 0.47, 1.0)
+	var c1 := track_builder.get_curvature_at(prog + 0.016)
+	var c2 := track_builder.get_curvature_at(prog + 0.032)
+	var c3 := track_builder.get_curvature_at(prog + 0.052)
+	var eff := maxf(maxf(c0, c1 * 0.92), maxf(c2 * 0.72, c3 * 0.42))
+	var base_cf := clampf(1.0 - maxf(0.0, eff - 0.025) * 1.00, 0.46, 1.0)
+	if eff > 0.04:
+		var corner_severity := clampf((eff - 0.04) / 0.22, 0.0, 1.0)
+		base_cf = clampf(base_cf + _corner_speed_bonus * corner_severity, 0.44, 1.0)
+	return base_cf
 
 
 func sync_transform_from_progress() -> void:
@@ -297,7 +452,10 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 	if _controls_locked or track_builder == null:
 		return
 	if finished:
-		_step_cooldown_lap(delta)
+		current_speed = 0.0
+		visible = false
+		if engine_audio_3d != null:
+			engine_audio_3d.update_opponent_audio(0.0, false)
 		return
 
 	total_race_time += delta
@@ -405,11 +563,13 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 	var dmg_mods := damage_system.get_physics_modifiers() if damage_system != null else {"top_speed_mult": 1.0, "downforce_mult": 1.0, "drs_allowed": true}
 	var corner_factor := compute_corner_factor(progress)
 	corner_factor = clampf(corner_factor * clampf(0.55 + float(dmg_mods["downforce_mult"]) * 0.45, 0.50, 1.0), 0.35, 1.0)
+	var straight_bonus := _straight_speed_mult if corner_factor > 0.92 else lerpf(1.0, _straight_speed_mult, 0.35)
+	var wet_mult := 1.0 + _wet_pace_bonus * clampf(track_wetness, 0.0, 1.0)
 	var tire_grip := clampf(tire_system.get_grip_multiplier(track_wetness), 0.55, 1.03)
 	var drs_bonus := 1.09 if (bool(dmg_mods["drs_allowed"]) and (current_lap >= 2 or qualifying_mode) and not is_raining and track_builder.is_in_drs_zone(progress)) else 1.0
 	var fwd_vec := -global_transform.basis.z
 	var catchup_mult := 1.0 if qualifying_mode else (1.06 if fwd_vec.dot(player_pos - global_position) > 95.0 else 1.0)
-	var target_speed := base_speed * difficulty_mult * float(dmg_mods["top_speed_mult"]) * corner_factor * tire_grip * drs_bonus * catchup_mult
+	var target_speed := base_speed * difficulty_mult * straight_bonus * wet_mult * float(dmg_mods["top_speed_mult"]) * corner_factor * tire_grip * drs_bonus * catchup_mult
 
 	var on_main_track := not on_entry_ramp and not on_pit_inside and not on_exit_ramp
 	var obstacles: Array[Dictionary] = []
@@ -417,15 +577,8 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 		obstacles = _collect_track_obstacles(all_bots, player_state, player_pos, track_len)
 
 	if on_main_track:
-		if qualifying_mode:
-			target_lane_offset = 0.0
-		else:
-			if _lane_timer <= 0.0:
-				_lane_timer = randf_range(1.6, 3.2)
-				var candidate_lane := randf_range(-max_lane * 0.78, max_lane * 0.78)
-				if not _is_lane_blocked_sideways(obstacles, candidate_lane, track_len):
-					target_lane_offset = candidate_lane
-
+		target_lane_offset = compute_optimal_racing_line(progress, max_lane)
+		if not qualifying_mode:
 			var nav := _apply_f1_evasion_and_spacing(obstacles, max_lane, track_len, target_speed)
 			target_lane_offset = float(nav["target_lane"])
 			target_speed = float(nav["target_speed"])
@@ -451,10 +604,10 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 		ers_active = false
 		ers_charge = minf(base_ers_capacity, ers_charge + 10.5 * delta)
 	elif on_main_track and corner_factor > 0.92 and current_speed > 35.0:
-		var push_ers := qualifying_mode or _has_car_ahead_in_range(obstacles, track_len, 35.0)
+		var push_ers := qualifying_mode or _has_car_ahead_in_range(obstacles, track_len, 42.0)
 		var charge_pct := ers_charge / maxf(1.0, base_ers_capacity)
-		var deploy_min := 0.10 if qualifying_mode else 0.15
-		var hold_min := 0.05 if qualifying_mode else 0.08
+		var deploy_min := 0.10 if qualifying_mode else _ers_deploy_threshold
+		var hold_min := 0.05 if qualifying_mode else maxf(0.05, _ers_deploy_threshold - 0.07)
 		if (push_ers and charge_pct > deploy_min) or charge_pct > 0.72:
 			ers_active = true
 		elif (not push_ers and charge_pct < 0.45) or charge_pct < hold_min:
@@ -477,10 +630,10 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 		current_speed = move_toward(current_speed, 0.0, 55.0 * delta)
 	elif target_speed > current_speed:
 		var speed_factor := clampf(1.0 - (current_speed / maxf(1.0, target_speed)) * 0.45, 0.25, 1.0)
-		var ai_accel := 40.0 * difficulty_mult * (1.20 if ers_active else 1.0) * speed_factor
+		var ai_accel := 40.0 * difficulty_mult * _accel_mult * (1.20 if ers_active else 1.0) * speed_factor
 		current_speed = move_toward(current_speed, target_speed, ai_accel * delta)
 	else:
-		current_speed = move_toward(current_speed, target_speed, 52.0 * delta)
+		current_speed = move_toward(current_speed, target_speed, 52.0 * _brake_mult * delta)
 
 	# Продвижение вдоль сплайна
 	var prev_prog := progress
@@ -498,7 +651,11 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 		if current_lap > _target_laps:
 			finished = true
 			finish_time = total_race_time + float(penalties_sec)
+			current_speed = 0.0
+			visible = false
 			_set_collider_enabled(false)
+			if engine_audio_3d != null:
+				engine_audio_3d.update_opponent_audio(0.0, false)
 			finished_race.emit(self)
 
 	total_progress = (progress - 1.0) if current_lap == 0 else (float(current_lap - 1) + progress)
@@ -517,7 +674,7 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 			current_speed = 0.0
 			return
 
-	tire_system.update_wear(delta, current_speed, (1.0 - corner_factor) * 1.4, is_braking, track_wetness, 7.5)
+	tire_system.update_wear(delta, current_speed, (1.0 - corner_factor) * 1.4, is_braking, track_wetness, _tire_care_effective)
 	if car_visual != null:
 		car_visual.update_visuals(delta, current_speed, clampf((target_lane_offset - lane_offset) * 0.2, -0.6, 0.6), is_braking, drs_bonus > 1.01)
 
@@ -680,7 +837,17 @@ func _apply_f1_evasion_and_spacing(obstacles: Array[Dictionary], max_lane: float
 		var left_ok := left_cand >= -max_lane and not _is_lane_blocked_sideways(obstacles, left_cand, _track_len)
 		var right_ok := right_cand <= max_lane and not _is_lane_blocked_sideways(obstacles, right_cand, _track_len)
 		if left_ok and right_ok:
-			chosen_lane = left_cand if absf(left_cand - lane_offset) <= absf(right_cand - lane_offset) else right_cand
+			var next_curv := track_builder.get_signed_curvature_at(progress + 0.025) if track_builder != null else {"inner_side": 0.0, "is_corner": false}
+			if bool(next_curv.get("is_corner", false)) and _overtake_aggression >= 0.65:
+				var inner_s := float(next_curv.get("inner_side", 0.0))
+				if inner_s < 0.0:
+					chosen_lane = left_cand
+				elif inner_s > 0.0:
+					chosen_lane = right_cand
+				else:
+					chosen_lane = left_cand if absf(left_cand - lane_offset) <= absf(right_cand - lane_offset) else right_cand
+			else:
+				chosen_lane = left_cand if absf(left_cand - lane_offset) <= absf(right_cand - lane_offset) else right_cand
 			evasive = true
 		elif left_ok:
 			chosen_lane = left_cand
@@ -689,7 +856,10 @@ func _apply_f1_evasion_and_spacing(obstacles: Array[Dictionary], max_lane: float
 			chosen_lane = right_cand
 			evasive = true
 
-		if (not evasive and min_ahead_dz < 14.0) or (min_ahead_dz < 8.0 and absf(obs_lat - lane_offset) < 2.35):
+		if not evasive and min_ahead_dz > 10.0 and min_ahead_dz < 30.0:
+			# Слипстрим перед попыткой обгона
+			chosen_spd *= 1.035
+		elif (not evasive and min_ahead_dz < 14.0) or (min_ahead_dz < 8.0 and absf(obs_lat - lane_offset) < 2.35):
 			chosen_spd = minf(chosen_spd, maxf(0.0, obs_spd * 0.88))
 
 	# 2. Борьба колесо в колесо («Leave a space»)

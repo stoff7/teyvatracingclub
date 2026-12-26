@@ -19,10 +19,10 @@ func _build_3d_stage() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color("#080C14")
-	sky_mat.sky_horizon_color = Color("#1E293B")
-	sky_mat.ground_horizon_color = Color("#090D16")
-	sky_mat.ground_bottom_color = Color("#05070D")
+	sky_mat.sky_top_color = TRCTheme.INK_900
+	sky_mat.sky_horizon_color = TRCTheme.INK_700
+	sky_mat.ground_horizon_color = TRCTheme.INK_900
+	sky_mat.ground_bottom_color = TRCTheme.INK_900
 	sky.sky_material = sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -37,7 +37,7 @@ func _build_3d_stage() -> void:
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-42.0, 28.0, 0.0)
-	sun.light_color = Color("#FEF3C7")
+	sun.light_color = TRCTheme.GOLD_BRIGHT
 	sun.light_energy = 1.25
 	sun.shadow_enabled = true
 	add_child(sun)
@@ -73,7 +73,8 @@ func _build_ui() -> void:
 
 	# Верхний стеклянный баннер чемпионата (высокий контраст на тёмном стекле)
 	var hdr_panel := PanelContainer.new()
-	hdr_panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 18))
+	hdr_panel.add_theme_stylebox_override("panel", TRCTheme.make_paddock_panel(false, 6))
+	TRCTheme.attach_paddock_ornament(hdr_panel)
 	outer.add_child(hdr_panel)
 
 	var hdr_row := HBoxContainer.new()
@@ -82,8 +83,8 @@ func _build_ui() -> void:
 	hdr_panel.add_child(hdr_row)
 
 	var p_tid := GameState.selected_team_id
-	if GenshinTheme.get_team_logo(p_tid) != null:
-		var p_logo := GenshinTheme.make_team_logo_rect(p_tid, 46)
+	if TRCTheme.get_team_logo(p_tid) != null:
+		var p_logo := TRCTheme.make_team_logo_rect(p_tid, 46)
 		p_logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		hdr_row.add_child(p_logo)
 
@@ -92,11 +93,11 @@ func _build_ui() -> void:
 	hdr_row.add_child(hdr_box)
 
 	var title := Label.new()
-	title.text = "ФИНАЛ СЕЗОНА TEYVAT RACING CLUB"
+	title.text = "Финал сезона Teyvat Racing Club"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 28)
-	title.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
-	GenshinTheme.apply_font(title, GenshinTheme.font_display())
+	title.add_theme_font_size_override("font_size", 34)
+	title.add_theme_color_override("font_color", TRCTheme.TEXT)
+	TRCTheme.apply_font(title, TRCTheme.font_paddock_display())
 	hdr_box.add_child(title)
 
 	var rank := SeasonManager.get_player_season_rank()
@@ -106,8 +107,8 @@ func _build_ui() -> void:
 	sub.text = "%s  •  Команда: %s  •  %s (P%d)" % [GameState.player_name, str(team.get("name", "")), rank_title, rank]
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 16)
-	sub.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
-	GenshinTheme.apply_font(sub, GenshinTheme.font_ui_semibold())
+	sub.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(sub, TRCTheme.font_ui_semibold())
 	hdr_box.add_child(sub)
 
 	var sky_spacer := Control.new()
@@ -132,21 +133,21 @@ func _build_ui() -> void:
 	_toggle_ui_btn = Button.new()
 	_toggle_ui_btn.text = "Скрыть интерфейс (3D подиум)"
 	_toggle_ui_btn.custom_minimum_size = Vector2(300, 48)
-	GenshinTheme.style_button(_toggle_ui_btn, false, 15, "eye-off", true)
+	TRCTheme.style_button(_toggle_ui_btn, "secondary", 15, "eye-off")
 	_toggle_ui_btn.pressed.connect(_on_toggle_ui)
 	btn_row.add_child(_toggle_ui_btn)
 
 	var new_btn := Button.new()
 	new_btn.text = "Новый сезон"
 	new_btn.custom_minimum_size = Vector2(220, 48)
-	GenshinTheme.style_button(new_btn, true, 16, "refresh-cw", true)
+	TRCTheme.style_button(new_btn, "primary", 16, "refresh-cw")
 	new_btn.pressed.connect(_on_new_season)
 	btn_row.add_child(new_btn)
 
 	var menu_btn := Button.new()
 	menu_btn.text = "В главное меню"
 	menu_btn.custom_minimum_size = Vector2(220, 48)
-	GenshinTheme.style_button(menu_btn, false, 16, "log-out", true)
+	TRCTheme.style_button(menu_btn, "secondary", 16, "log-out")
 	menu_btn.pressed.connect(func() -> void:
 		SaveManager.save_profile()
 		SceneRouter.go_to_main_menu()
@@ -157,7 +158,8 @@ func _build_ui() -> void:
 func _build_drivers_card() -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", _make_translucent_panel(GenshinTheme.BORDER_GLASS_BRIGHT))
+	panel.add_theme_stylebox_override("panel", _make_translucent_panel(TRCTheme.GOLD_HAIRLINE))
+	TRCTheme.attach_paddock_ornament(panel)
 
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
@@ -166,11 +168,11 @@ func _build_drivers_card() -> PanelContainer:
 	var hdr := Label.new()
 	hdr.text = "ЛИЧНЫЙ ЗАЧЁТ (ПИЛОТЫ)"
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hdr.add_theme_font_size_override("font_size", 16)
-	hdr.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
-	GenshinTheme.apply_font(hdr, GenshinTheme.font_display())
+	hdr.add_theme_font_size_override("font_size", 18)
+	hdr.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(hdr, TRCTheme.font_paddock_display())
 	box.add_child(hdr)
-	box.add_child(GenshinTheme.make_divider())
+	box.add_child(TRCTheme.make_divider())
 
 	var rows := SeasonManager.get_driver_standings()
 	for i: int in range(mini(10, rows.size())):
@@ -184,18 +186,18 @@ func _build_drivers_card() -> PanelContainer:
 		pos_l.text = "P%-2d" % (i + 1)
 		pos_l.custom_minimum_size = Vector2(36, 0)
 		pos_l.add_theme_font_size_override("font_size", 14)
-		pos_l.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_p else GenshinTheme.TEXT_MUTED)
-		GenshinTheme.apply_font(pos_l, GenshinTheme.font_mono_bold())
+		pos_l.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT if is_p else TRCTheme.TEXT_MUTED)
+		TRCTheme.apply_font(pos_l, TRCTheme.font_mono_bold())
 		row.add_child(pos_l)
 
 		var bar := ColorRect.new()
 		bar.custom_minimum_size = Vector2(5, 18)
-		bar.color = e.get("color", Color.WHITE) as Color
+		bar.color = e.get("color", TRCTheme.TEXT) as Color
 		row.add_child(bar)
 
 		var c_tid := str(e.get("team_id", ""))
-		if GenshinTheme.get_team_logo(c_tid) != null:
-			var c_logo := GenshinTheme.make_team_logo_rect(c_tid, 22)
+		if TRCTheme.get_team_logo(c_tid) != null:
+			var c_logo := TRCTheme.make_team_logo_rect(c_tid, 22)
 			c_logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(c_logo)
 
@@ -204,14 +206,14 @@ func _build_drivers_card() -> PanelContainer:
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nm.clip_text = true
 		nm.add_theme_font_size_override("font_size", 14)
-		nm.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_p else GenshinTheme.TEXT_LIGHT)
+		nm.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT if is_p else TRCTheme.TEXT)
 		row.add_child(nm)
 
 		var pts_l := Label.new()
 		pts_l.text = "%d" % int(e.get("points", 0))
 		pts_l.add_theme_font_size_override("font_size", 14)
-		pts_l.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_p else GenshinTheme.ACCENT_HYDRO)
-		GenshinTheme.apply_font(pts_l, GenshinTheme.font_mono_bold())
+		pts_l.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT if is_p else TRCTheme.GOLD)
+		TRCTheme.apply_font(pts_l, TRCTheme.font_mono_bold())
 		row.add_child(pts_l)
 
 	return panel
@@ -220,7 +222,8 @@ func _build_drivers_card() -> PanelContainer:
 func _build_constructors_card() -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", _make_translucent_panel(GenshinTheme.BORDER_GLASS_BRIGHT))
+	panel.add_theme_stylebox_override("panel", _make_translucent_panel(TRCTheme.GOLD_HAIRLINE))
+	TRCTheme.attach_paddock_ornament(panel)
 
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 7)
@@ -229,11 +232,11 @@ func _build_constructors_card() -> PanelContainer:
 	var hdr := Label.new()
 	hdr.text = "КУБОК КОНСТРУКТОРОВ"
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hdr.add_theme_font_size_override("font_size", 16)
-	hdr.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
-	GenshinTheme.apply_font(hdr, GenshinTheme.font_display())
+	hdr.add_theme_font_size_override("font_size", 18)
+	hdr.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(hdr, TRCTheme.font_paddock_display())
 	box.add_child(hdr)
-	box.add_child(GenshinTheme.make_divider())
+	box.add_child(TRCTheme.make_divider())
 
 	var rows := SeasonManager.get_constructor_standings()
 	for i: int in range(rows.size()):
@@ -247,18 +250,18 @@ func _build_constructors_card() -> PanelContainer:
 		pos_l.text = "%d." % (i + 1)
 		pos_l.custom_minimum_size = Vector2(28, 0)
 		pos_l.add_theme_font_size_override("font_size", 14)
-		pos_l.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_p else GenshinTheme.TEXT_MUTED)
-		GenshinTheme.apply_font(pos_l, GenshinTheme.font_mono_bold())
+		pos_l.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT if is_p else TRCTheme.TEXT_MUTED)
+		TRCTheme.apply_font(pos_l, TRCTheme.font_mono_bold())
 		row.add_child(pos_l)
 
 		var bar := ColorRect.new()
 		bar.custom_minimum_size = Vector2(5, 18)
-		bar.color = e.get("color", Color.WHITE) as Color
+		bar.color = e.get("color", TRCTheme.TEXT) as Color
 		row.add_child(bar)
 
 		var c_tid := str(e.get("team_id", ""))
-		if GenshinTheme.get_team_logo(c_tid) != null:
-			var c_logo := GenshinTheme.make_team_logo_rect(c_tid, 22)
+		if TRCTheme.get_team_logo(c_tid) != null:
+			var c_logo := TRCTheme.make_team_logo_rect(c_tid, 22)
 			c_logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(c_logo)
 
@@ -267,14 +270,14 @@ func _build_constructors_card() -> PanelContainer:
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nm.clip_text = true
 		nm.add_theme_font_size_override("font_size", 14)
-		nm.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_p else GenshinTheme.TEXT_LIGHT)
+		nm.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT if is_p else TRCTheme.TEXT)
 		row.add_child(nm)
 
 		var pts_l := Label.new()
 		pts_l.text = "%d оч." % int(e.get("points", 0))
 		pts_l.add_theme_font_size_override("font_size", 14)
-		pts_l.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if is_p else GenshinTheme.ACCENT_HYDRO)
-		GenshinTheme.apply_font(pts_l, GenshinTheme.font_mono_bold())
+		pts_l.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT if is_p else TRCTheme.GOLD)
+		TRCTheme.apply_font(pts_l, TRCTheme.font_mono_bold())
 		row.add_child(pts_l)
 
 	return panel
@@ -283,7 +286,8 @@ func _build_constructors_card() -> PanelContainer:
 func _build_chocolate_receipt_card(team_name: String) -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", _make_translucent_panel(GenshinTheme.GOLD_DIM))
+	panel.add_theme_stylebox_override("panel", _make_translucent_panel(TRCTheme.GOLD))
+	TRCTheme.attach_paddock_ornament(panel)
 
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
@@ -292,11 +296,11 @@ func _build_chocolate_receipt_card(team_name: String) -> PanelContainer:
 	var hdr := Label.new()
 	hdr.text = "ЧЕК FIA НА ШОКОЛАДКИ"
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hdr.add_theme_font_size_override("font_size", 16)
-	hdr.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
-	GenshinTheme.apply_font(hdr, GenshinTheme.font_display())
+	hdr.add_theme_font_size_override("font_size", 18)
+	hdr.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(hdr, TRCTheme.font_paddock_display())
 	box.add_child(hdr)
-	box.add_child(GenshinTheme.make_divider())
+	box.add_child(TRCTheme.make_divider())
 
 	var receipt_text := build_chocolate_receipt_text(
 		GameState.player_name,
@@ -314,14 +318,14 @@ func _build_chocolate_receipt_card(team_name: String) -> PanelContainer:
 	txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	txt.add_theme_font_size_override("font_size", 13)
-	txt.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
-	GenshinTheme.apply_font(txt, GenshinTheme.font_mono())
+	txt.add_theme_color_override("font_color", TRCTheme.TEXT)
+	TRCTheme.apply_font(txt, TRCTheme.font_mono())
 	scroll.add_child(txt)
 
 	_copy_btn = Button.new()
 	_copy_btn.text = "Скопировать чек"
-	_copy_btn.custom_minimum_size = Vector2(0, 42)
-	GenshinTheme.style_button(_copy_btn, true, 15, "copy", true)
+	_copy_btn.custom_minimum_size = Vector2(0, 44)
+	TRCTheme.style_button(_copy_btn, "secondary", 15, "copy")
 	_copy_btn.pressed.connect(func() -> void:
 		if DisplayServer.get_name() != "headless":
 			DisplayServer.clipboard_set(receipt_text)
@@ -342,7 +346,7 @@ static func build_chocolate_receipt_text(player_name: String, team_name: String,
 		lines.append("• Нарушений и апелляций: 0")
 		lines.append("--------------------------------")
 		lines.append("ИТОГО К ОПЛАТЕ: 0 шок.")
-		lines.append("Вердикт Нёвиллета: Идеальная чистота сезона! Подарочная плитка полагается самому пилоту от Тайного Санты.")
+		lines.append("Вердикт Нёвиллета: Идеальная чистота сезона! Подарочная плитка к Новому году полагается самому пилоту от Тайного Санты.")
 	else:
 		var count := 0
 		for item: Variant in log:
@@ -354,14 +358,16 @@ static func build_chocolate_receipt_text(player_name: String, team_name: String,
 		lines.append("--------------------------------")
 		lines.append("ИТОГО К ОПЛАТЕ: %d шок." % debt)
 		if debt <= 3:
-			lines.append("Вердикт Нёвиллета: Скромный счёт. Подлежит погашению перед Тайным Сантой в праздничный вечер.")
+			lines.append("Вердикт Нёвиллета: Скромный счёт. Подлежит погашению на Новый год в отличном настроении!")
 		else:
-			lines.append("Вердикт Нёвиллета: Торжественный свиток длиной с пит-лейн! Фурина уже заказала шампанское к вручению.")
+			lines.append("Вердикт Нёвиллета: Торжественный свиток длиной с пит-лейн! Фурина уже заказала шампанское к Новому году.")
+	lines.append("")
+	lines.append("С наступающим Новым годом! — Твой Тайный Санта")
 	return "\n".join(lines)
 
 
 func _make_translucent_panel(border_col: Color) -> StyleBoxFlat:
-	var sb := GenshinTheme.make_vn_panel(false, 18)
+	var sb := TRCTheme.make_paddock_panel(false, 6)
 	sb.border_color = border_col
 	sb.content_margin_left = 18
 	sb.content_margin_right = 18
@@ -384,7 +390,7 @@ func _on_toggle_ui() -> void:
 	_ui_hidden = not _ui_hidden
 	_content_row.visible = not _ui_hidden
 	_toggle_ui_btn.text = "Показать итоги и чек" if _ui_hidden else "Скрыть интерфейс (3D подиум)"
-	GenshinTheme.style_button(_toggle_ui_btn, false, 15, "eye" if _ui_hidden else "eye-off", true)
+	TRCTheme.style_button(_toggle_ui_btn, "secondary", 15, "eye" if _ui_hidden else "eye-off")
 
 
 func _on_new_season() -> void:

@@ -21,6 +21,74 @@ func load_car_scene_or_null() -> PackedScene:
 	return null
 
 
+var _prop_mesh_cache: Dictionary = {}
+
+
+func load_prop_mesh_or_null(prop_key: String) -> Mesh:
+	if prop_key == "":
+		return null
+	if _prop_mesh_cache.has(prop_key):
+		return _prop_mesh_cache[prop_key] as Mesh
+	for ext: String in ["glb", "tscn"]:
+		var p := "res://assets/3d/props/%s.%s" % [prop_key, ext]
+		if ResourceLoader.exists(p):
+			var res: Variant = load(p)
+			if res is PackedScene:
+				var inst := (res as PackedScene).instantiate()
+				var found_mesh := _find_first_mesh(inst)
+				if inst != null:
+					inst.free()
+				if found_mesh != null:
+					_prop_mesh_cache[prop_key] = found_mesh
+					return found_mesh
+	return null
+
+
+static func _find_first_mesh(node: Node) -> Mesh:
+	if node == null:
+		return null
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		return (node as MeshInstance3D).mesh
+	for ch: Node in node.get_children():
+		var m := _find_first_mesh(ch)
+		if m != null:
+			return m
+	return null
+
+
+func load_hdri_or_null(track_id: String, time_of_day: String = "") -> Texture2D:
+	var stems: Array[String] = []
+	if track_id != "":
+		stems.append(track_id)
+	if time_of_day != "" and time_of_day != track_id:
+		stems.append(time_of_day)
+	var exts: Array[String] = ["hdr", "exr", "png", "jpg"]
+	for stem: String in stems:
+		for ext: String in exts:
+			var p := "res://assets/3d/hdri/%s.%s" % [stem, ext]
+			if ResourceLoader.exists(p):
+				var res: Variant = load(p)
+				if res is Texture2D:
+					return res as Texture2D
+	return null
+
+
+func load_pbr_texture_set(folder_name: String) -> Dictionary:
+	var out: Dictionary = {}
+	if folder_name == "":
+		return out
+	var base_dir := "res://assets/3d/textures/%s" % folder_name
+	for slot: String in ["albedo", "normal", "roughness"]:
+		for ext: String in ["png", "jpg"]:
+			var p := "%s/%s.%s" % [base_dir, slot, ext]
+			if ResourceLoader.exists(p):
+				var res: Variant = load(p)
+				if res is Texture2D:
+					out[slot] = res as Texture2D
+					break
+	return out
+
+
 func create_placeholder_badge(label_text: String, bg_color: Color, size: Vector2 = Vector2(240, 120)) -> ColorRect:
 	var rect := ColorRect.new()
 	rect.color = bg_color

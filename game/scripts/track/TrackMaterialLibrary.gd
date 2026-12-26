@@ -5,6 +5,26 @@ extends RefCounted
 static var _cache: Dictionary = {}
 
 
+static func _load_external_pbr(folder_name: String) -> Dictionary:
+	var out: Dictionary = {}
+	if folder_name == "":
+		return out
+	var base_dir := "res://assets/3d/textures/%s" % folder_name
+	for slot: String in ["albedo", "normal", "roughness"]:
+		for ext: String in ["png", "jpg"]:
+			var p := "%s/%s.%s" % [base_dir, slot, ext]
+			if ResourceLoader.exists(p):
+				var res: Variant = load(p)
+				if res is Texture2D:
+					out[slot] = res as Texture2D
+					break
+	return out
+
+
+static func get_asphalt_pbr_set() -> Dictionary:
+	return _load_external_pbr("asphalt")
+
+
 static func _tex_from_image(img: Image) -> ImageTexture:
 	if img.has_mipmaps() == false:
 		img.generate_mipmaps()
@@ -48,6 +68,27 @@ static func get_ground_material(biome: String, base_color: Color, base_roughness
 	var key := "ground_%s_%s_%.2f" % [biome, base_color.to_html(false), base_roughness]
 	if _cache.has(key):
 		return _cache[key] as StandardMaterial3D
+
+	var ext_pbr := _load_external_pbr("ground_" + biome)
+	if ext_pbr.is_empty():
+		ext_pbr = _load_external_pbr("ground_default")
+	if ext_pbr.has("albedo"):
+		var ext_mat := StandardMaterial3D.new()
+		ext_mat.albedo_texture = ext_pbr["albedo"] as Texture2D
+		ext_mat.albedo_color = base_color.lerp(Color.WHITE, 0.70)
+		if ext_pbr.has("normal"):
+			ext_mat.normal_enabled = true
+			ext_mat.normal_texture = ext_pbr["normal"] as Texture2D
+			ext_mat.normal_scale = 1.0
+		if ext_pbr.has("roughness"):
+			ext_mat.roughness_texture = ext_pbr["roughness"] as Texture2D
+			ext_mat.roughness = 1.0
+		else:
+			ext_mat.roughness = base_roughness
+		ext_mat.uv1_scale = Vector3(240.0, 240.0, 1.0)
+		ext_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		_cache[key] = ext_mat
+		return ext_mat
 
 	var sz := 128
 	var h_coarse := _noise_image(biome.hash() + 101, 0.045, FastNoiseLite.TYPE_SIMPLEX_SMOOTH, FastNoiseLite.FRACTAL_FBM, 3, FastNoiseLite.RETURN_DISTANCE, sz)
@@ -161,6 +202,26 @@ static func get_runoff_material(biome: String) -> StandardMaterial3D:
 	var key := "runoff_%s" % biome
 	if _cache.has(key):
 		return _cache[key] as StandardMaterial3D
+
+	var ext_pbr := _load_external_pbr("runoff_" + biome)
+	if ext_pbr.is_empty():
+		ext_pbr = _load_external_pbr("runoff")
+	if ext_pbr.has("albedo"):
+		var ext_mat := StandardMaterial3D.new()
+		ext_mat.albedo_texture = ext_pbr["albedo"] as Texture2D
+		if ext_pbr.has("normal"):
+			ext_mat.normal_enabled = true
+			ext_mat.normal_texture = ext_pbr["normal"] as Texture2D
+			ext_mat.normal_scale = 1.0
+		if ext_pbr.has("roughness"):
+			ext_mat.roughness_texture = ext_pbr["roughness"] as Texture2D
+			ext_mat.roughness = 1.0
+		else:
+			ext_mat.roughness = 0.94
+		ext_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		ext_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		_cache[key] = ext_mat
+		return ext_mat
 
 	var base_col := Color("#9E9589")
 	match biome:

@@ -14,14 +14,29 @@
       {"type": "say", "speaker": "Тигнари", "speaker_slot": "right", "text": "Сейчас я тебе твой посох вместо переднего крыла прикручу, Сайно…"},
       {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
       {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Подождите, так нам реально стартовать на сликах или рисковать с Intermediate? Если переобуться рано — они сгорят за два круга по сухому песку!"},
-      {"type": "branch_by_team", "cases": {"deshret_papaya": "home_deshret"}, "default": "engineer_call"}
+      {"type": "portrait", "slot": "right", "char_id": "tighnari", "name": "Тигнари", "emotion": "tense"},
+      {"type": "say", "speaker": "Тигнари", "speaker_slot": "right", "text": "В том-то и проблема! Ветер несёт песок прямо на внешний поребрик — если вылетишь с траектории, гравий и пыль съедят сцепление моментально."},
+      {"type": "portrait", "slot": "right", "char_id": "cyno", "name": "Сайно", "emotion": "neutral"},
+      {"type": "say", "speaker": "Сайно", "speaker_slot": "right", "text": "Проще говоря: кто первым дрогнет и заедет в боксы без дождя, тот подарит соперникам целый пит-стоп. Смотри на асфальт, а не только на радар."},
+      {"type": "branch_by_team", "cases": {"deshret_papaya": "home_deshret"}, "default": "ers_check"}
     ],
     "home_deshret": [
       {"type": "portrait", "slot": "right", "char_id": "cyno", "name": "Сайно", "emotion": "happy"},
       {"type": "say", "speaker": "Сайно", "speaker_slot": "right", "text": "Родные пески Дешрета, {player_name}! Кандакия уже проверила давление в шинах, а Тигнари кричит на тучи. Наш идеальный вечер!"},
+      {"type": "jump", "node": "ers_check"}
+    ],
+    "ers_check": [
+      {"type": "branch_by_flag", "flag": "risky_upgrade", "true_node": "ers_note", "false_node": "engineer_call"}
+    ],
+    "ers_note": [
+      {"type": "portrait", "slot": "right", "char_id": "nahida", "name": "Нахида", "emotion": "happy"},
+      {"type": "say", "speaker": "Нахида", "speaker_slot": "right", "text": "Твой экспериментальный чип ERS из Леса Сумеру отлично дышит в прохладном ночном воздухе! Береги заряд к длинным прямым пустыни."},
       {"type": "jump", "node": "engineer_call"}
     ],
     "engineer_call": [
+      {"type": "portrait", "slot": "right", "char_id": "varka", "name": "Магистр Варка", "emotion": "neutral"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Эй, {player_name}. Если ночью начнётся безумие — верь глазам, а не экранам. Я видел десятки таких «бурь» на севере."},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "И… береги себя. В этом паддоке слишком многие готовы пойти на грязь ради одного кубка."},
       {"type": "say", "speaker": "{engineer_name} (по радио)", "speaker_slot": "right", "text": "Решение за тобой, {player_name}. Помни: если пойдёт ливень — слики станут льдом. Если шамачурлы блефуют — дождевая резина расплавится!"},
       {"type": "go_weekend_hub"}
     ]

@@ -13,6 +13,7 @@ var is_fake_shamachurl: bool = false
 var track_wetness: float = 0.0
 var is_raining: bool = false
 var forecast_rain_pct: int = 5
+var last_warning_voice_id: String = ""
 
 var _warned_upcoming: bool = false
 var _warned_fake_done: bool = false
@@ -40,16 +41,19 @@ func on_lap_changed(current_lap: int) -> void:
 	if is_fake_shamachurl:
 		if current_lap == 2 and not _warned_upcoming:
 			_warned_upcoming = true
+			last_warning_voice_id = "weather_shaman_warn"
 			weather_warning.emit("ТРЕВОГА! Радар показывает 90% грозу — шамачурлы в пустыне затевают ритуал!")
 		elif current_lap >= 6 and not _warned_fake_done:
 			_warned_fake_done = true
 			forecast_rain_pct = 10
+			last_warning_voice_id = "weather_shaman_fake"
 			weather_warning.emit("Ложная тревога: шамачурлы наколдовали вхолостую, трасса остаётся сухой!")
 		return
 
 	if mode in ["planned_rain", "random_rain"] and rain_start_lap > 0:
 		if current_lap == rain_start_lap - 1 and not _warned_upcoming:
 			_warned_upcoming = true
+			last_warning_voice_id = "weather_rain_soon"
 			weather_warning.emit("На следующем круге ожидается дождь! Готовь пит-стоп на Intermediate.")
 		if current_lap >= rain_start_lap and (rain_end_lap < 0 or current_lap <= rain_end_lap):
 			_set_raining(true)
@@ -68,8 +72,10 @@ func _set_raining(enable: bool) -> void:
 	forecast_rain_pct = 100 if enable else 15
 	rain_state_changed.emit(is_raining)
 	if is_raining:
+		last_warning_voice_id = "weather_rain_now"
 		weather_warning.emit("Пошёл дождь! Слики теряют сцепление — пора на Intermediate [P -> 4]!")
 	else:
+		last_warning_voice_id = "weather_dry"
 		weather_warning.emit("Дождь прекратился, трасса начинает подсыхать.")
 
 

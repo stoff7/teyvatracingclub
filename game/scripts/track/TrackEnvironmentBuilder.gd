@@ -260,10 +260,15 @@ static func _build_f1_furniture(
 		fc_mmi.material_override = fc_mat
 		offtrack_root.add_child(fc_mmi)
 
-	# 4. Посты маршалов (6 будок на ключевых поворотах -> в BiomeScenery)
+	# 4. Посты маршалов (6 детализированных будок на ключевых поворотах -> в BiomeScenery)
 	var post_mat := track._make_mat(Color("#334155"), 0.7)
+	var post_glass_mat := StandardMaterial3D.new()
+	post_glass_mat.albedo_color = Color(0.22, 0.56, 0.80, 0.82)
+	post_glass_mat.metallic = 0.65
+	post_glass_mat.roughness = 0.14
+	var rail_mat := track._make_mat(Color("#CBD5E1"), 0.42)
 	var roof_mat := track._make_mat(accent_col, 0.55)
-	var flag_mat := track._make_mat(Color("#FACC15"), 0.5, 0.6)
+	var flag_mat := track._make_mat(Color("#FACC15"), 0.35, 1.35)
 	for mi: int in range(6):
 		var t := fposmod(0.16 + float(mi) * 0.13, 1.0)
 		var side := 1.0 if (mi % 2 == 0) else -1.0
@@ -276,12 +281,39 @@ static func _build_f1_furniture(
 		var post := Node3D.new()
 		post.name = "MarshalPost_%d" % mi
 		post.transform = xf
-		track._add_box_part(post, Vector3(2.2, 2.4, 2.2), Vector3(0.0, 1.2, 0.0), post_mat)
-		track._add_box_part(post, Vector3(2.8, 0.28, 2.8), Vector3(0.0, 3.8, 0.0), roof_mat)
-		track._add_cyl_part(post, 0.06, 0.08, 1.6, Vector3(-0.9, 3.1, -0.9), post_mat, 6)
-		track._add_cyl_part(post, 0.06, 0.08, 1.6, Vector3(0.9, 3.1, 0.9), post_mat, 6)
-		track._add_box_part(post, Vector3(0.8, 0.55, 0.06), Vector3(0.0, 4.4, 0.0), flag_mat)
+		track._add_box_part(post, Vector3(2.4, 2.4, 2.4), Vector3(0.0, 1.2, 0.0), post_mat)
+		track._add_box_part(post, Vector3(2.55, 0.95, 1.9), Vector3(0.0, 1.75, 0.0), post_glass_mat)
+		track._add_box_part(post, Vector3(2.8, 0.18, 2.8), Vector3(0.0, 2.55, 0.0), rail_mat)
+		track._add_box_part(post, Vector3(2.9, 0.28, 2.9), Vector3(0.0, 3.85, 0.0), roof_mat)
+		track._add_cyl_part(post, 0.06, 0.08, 1.4, Vector3(-1.05, 3.2, -1.05), rail_mat, 6)
+		track._add_cyl_part(post, 0.06, 0.08, 1.4, Vector3(1.05, 3.2, -1.05), rail_mat, 6)
+		track._add_cyl_part(post, 0.06, 0.08, 1.4, Vector3(-1.05, 3.2, 1.05), rail_mat, 6)
+		track._add_cyl_part(post, 0.06, 0.08, 1.4, Vector3(1.05, 3.2, 1.05), rail_mat, 6)
+		track._add_cyl_part(post, 0.025, 0.035, 1.35, Vector3(0.95, 4.65, 0.85), rail_mat, 6)
+		track._add_box_part(post, Vector3(1.15, 0.65, 0.12), Vector3(0.0, 4.35, 0.0), flag_mat)
 		scenery_root.add_child(post)
+
+	# 4b. Трассовые LED-экраны трансляции (Jumbotron)
+	var j_screen_mat := track._make_mat(Color("#0EA5E9"), 0.22, 1.45)
+	var j_frame_mat := track._make_mat(Color("#0F172A"), 0.55)
+	for ji: int in range(3):
+		var jt: float = float([0.21, 0.48, 0.72][ji])
+		var j_side := 1.0 if (ji % 2 == 0) else -1.0
+		var jres := track._try_make_prop_transform(jt, j_side, wo + 12.0, wo + 10.0)
+		if not bool(jres["ok"]):
+			continue
+		var jxf := jres["xf"] as Transform3D
+		if not _is_safe_offtrack(track, jxf.origin, wo + 10.0):
+			continue
+		var jb := Node3D.new()
+		jb.name = "CircuitJumbotron_%d" % ji
+		jb.transform = jxf
+		track._add_cyl_part(jb, 0.45, 0.62, 5.2, Vector3(0.0, 2.6, 0.0), j_frame_mat, 8)
+		track._add_box_part(jb, Vector3(9.4, 5.0, 0.85), Vector3(0.0, 7.2, 0.0), j_frame_mat)
+		track._add_box_part(jb, Vector3(8.6, 4.2, 0.16), Vector3(0.0, 7.2, 0.46), j_screen_mat)
+		track._add_box_part(jb, Vector3(8.6, 4.2, 0.16), Vector3(0.0, 7.2, -0.46), j_screen_mat)
+		track._add_box_part(jb, Vector3(9.8, 0.35, 1.3), Vector3(0.0, 9.85, 0.0), roof_mat)
+		scenery_root.add_child(jb)
 
 	# 5. Дополнительные зрительские трибуны в зрелищных секторах
 	var stand_mat := track._make_mat(Color("#1E293B"), 0.8)
@@ -984,6 +1016,18 @@ static func _get_mesh(key: String) -> ArrayMesh:
 	if _mesh_cache.has(key):
 		return _mesh_cache[key] as ArrayMesh
 
+	var ext_path := "res://assets/3d/props/%s.glb" % key
+	if ResourceLoader.exists(ext_path):
+		var ext_scene: Variant = load(ext_path)
+		if ext_scene is PackedScene:
+			var ext_inst := (ext_scene as PackedScene).instantiate()
+			var ext_mesh: Mesh = _extract_first_mesh(ext_inst)
+			if ext_inst != null:
+				ext_inst.free()
+			if ext_mesh is ArrayMesh:
+				_mesh_cache[key] = ext_mesh
+				return ext_mesh as ArrayMesh
+
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
@@ -1154,3 +1198,15 @@ static func _push_uv_quad(
 	st.add_vertex(p2)
 	st.set_uv(Vector2(uv_min.x, uv_max.y))
 	st.add_vertex(p3)
+
+
+static func _extract_first_mesh(node: Node) -> Mesh:
+	if node == null:
+		return null
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		return (node as MeshInstance3D).mesh
+	for ch: Node in node.get_children():
+		var m := _extract_first_mesh(ch)
+		if m != null:
+			return m
+	return null

@@ -12,3 +12,15 @@ build/
 .DS_Store
 *.tmp
 *.log
+
+# Raw 3D source files (only optimized .glb goes to git)
+*.blend
+*.blend1
+assets_raw/
+tools/blender/raw/
+tools/audio/raw/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/

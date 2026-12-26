@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Teyvat Racing Club — Гран-при Тейвата</title>
+  <meta
+    name="description"
+    content="Сюжетная визуальная новелла и 3D F1-аркада про Гран-при 9 команд Тейвата. Новогодний подарок от Тайного Санты."
+  />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://stoff7.github.io/teyvatracingclub/" />
+  <meta property="og:title" content="Teyvat Racing Club — Гран-при Тейвата" />
+  <meta
+    property="og:description"
+    content="Сюжетная визуальная новелла и 3D F1-аркада про чемпионат девяти наций Тейвата. Новогодний подарок от Тайного Санты."
+  />
+  <meta property="og:image" content="https://stoff7.github.io/teyvatracingclub/assets/og-cover.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Teyvat Racing Club — Гран-при Тейвата" />
+  <meta
+    name="twitter:description"
+    content="Сюжетная визуальная новелла и 3D F1-аркада про чемпионат девяти наций Тейвата."
+  />
+  <meta name="twitter:image" content="https://stoff7.github.io/teyvatracingclub/assets/og-cover.jpg" />
+  <link rel="icon" type="image/svg+xml" href="assets/trc-emblem.svg" />
+  <link rel="icon" type="image/x-icon" href="assets/trc-emblem.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Exo+2:ital,wght@0,400;0,600;0,700;1,600&family=Manrope:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Fixed Glass Navigation -->
+  <header class="site-header" id="siteHeader">
+    <div class="nav-inner">
+      <a href="#hero" class="nav-brand" aria-label="Teyvat Racing Club — Наверх">
+        <img src="assets/trc-emblem.svg" alt="Эмблема Teyvat Racing Club" class="nav-emblem" />
+        <span class="nav-brand-text">
+          <strong>TEYVAT RACING CLUB</strong>
+          <span>GRAND PRIX · 2026</span>
+        </span>
+      </a>
+
+      <nav class="nav-links" aria-label="Основная навигация">
+        <a href="#about">О проекте</a>
+        <a href="#characters">Герои</a>
+        <a href="#teams">Команды</a>
+        <a href="#tracks">Трассы</a>
+        <a href="#download">Скачать</a>
+      </nav>
+
+      <a href="#download" class="btn btn-gold btn-sm nav-cta">
+        <span>Скачать · Win64</span>
+      </a>
+
+      <button class="nav-toggle" id="navToggle" type="button" aria-label="Открыть меню" aria-expanded="false">
+        <span></span>
+        <span></span>
+        <span></span>
+      </button>
+    </div>
+
+    <div class="nav-mobile" id="navMobile" aria-hidden="true">
+      <a href="#about">О проекте</a>
+      <a href="#characters">Герои</a>
+      <a href="#teams">Команды</a>
+      <a href="#tracks">Трассы</a>
+      <a href="#download" class="btn btn-gold btn-sm">Скачать · Win64</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- 1. FULL-BLEED HERO -->
+    <section class="hero" id="hero">
+      <div class="hero-bg" style="background-image: url('assets/backgrounds/menu_key_art.webp')"></div>
+      <div class="hero-vignette"></div>
+      <div class="hero-particles" id="heroParticles" aria-hidden="true"></div>
+
+      <div class="hero-container">
+        <div class="hero-content">
+          <div class="hero-badge">
+            <span class="badge-diamond"></span>
+            <span>Новогодний подарок от Тайного Санты · Сезон 2026</span>
+          </div>
+
+          <h1 class="hero-title">
+            <span class="hero-title-main">TEYVAT</span>
+            <span class="hero-title-sub">RACING CLUB</span>
+          </h1>
+
+          <div class="ornament-divider" aria-hidden="true">
+            <span class="line"></span>
+            <span class="diamond"></span>
+            <span class="line short"></span>
+          </div>
+
+          <p class="hero-lead">
+            Визуальная новелла и аркадная 3D-гонка Формулы-1 о чемпионате девяти наций Тейвата.
+            Заберись в кокпит, раскрой заговор в паддоке и приведи свою команду к кубку.
+          </p>
+
+          <div class="hero-actions">
+            <a href="#download" class="btn btn-gold btn-lg">
+              <span>Скачать для Windows</span>
+              <span class="btn-arrow">→</span>
+            </a>
+            <a href="#characters" class="btn btn-ghost btn-lg">
+              <span>Познакомиться с героями</span>
+            </a>
+          </div>
+
+          <dl class="hero-stats">
+            <div>
+              <dt>9</dt>
+              <dd>Наций и трасс</dd>
+            </div>
+            <div class="stat-sep" aria-hidden="true"></div>
+            <div>
+              <dt>9</dt>
+              <dd>Команд Гран-при</dd>
+            </div>
+            <div class="stat-sep" aria-hidden="true"></div>
+            <div>
+              <dt>ВН + 3D</dt>
+              <dd>Сюжет и гонки</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+
+      <a href="#about" class="scroll-cue" aria-label="Прокрутить ниже">
+        <span class="scroll-cue-text">Вниз</span>
+        <span class="scroll-cue-line"></span>
+      </a>
+    </section>
+
+    <!-- 2. ABOUT + INTERACTIVE VN PREVIEW -->
+    <section class="section section-about" id="about">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-kicker">Паддок · Два жанра в одном заезде</span>
+          <h2 class="section-title">Сюжетная интрига и драйв Формулы-1</h2>
+          <p class="section-subtitle">
+            Каждое Гран-при начинается в боксах — с диалогов, закулисных тайн и тактики — и заканчивается на трассе.
+          </p>
+        </div>
+
+        <div class="about-grid">
+          <div class="pillars-stack reveal">
+            <article class="pillar-card paddock-frame">
+              <div class="pillar-index">01</div>
+              <div>
+                <h3>Сюжетная визуальная новелла</h3>
+                <p>
+                  Интрига в паддоке, расследование загадки с погодой, раскрытие характеров любимых героев
+                  и выбор команды, за которую ты пойдёшь за титулом.
+                </p>
+              </div>
+            </article>
+
+            <article class="pillar-card paddock-frame">
+              <div class="pillar-index">02</div>
+              <div>
+                <h3>3D F1-аркада с тактикой</h3>
+                <p>
+                  Квалификация, старт с решётки, крыло DRS, буст ERS, износ и типы шин, пит-стопы,
+                  динамическая погода и живой режим наблюдения за пелотоном.
+                </p>
+              </div>
+            </article>
+
+            <article class="pillar-card paddock-frame">
+              <div class="pillar-index">03</div>
+              <div>
+                <h3>9 этапов и мультиплеер</h3>
+                <p>
+                  Путешествие от ветреного Мондштадта до северного Нод-Края. Полный сезон в одиночку
+                  или совместные онлайн-заезды до 6 друзей + боты по сети.
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <!-- Mini Interactive VN Preview -->
+          <div class="vn-preview-wrap reveal">
+            <div class="vn-preview paddock-frame" id="vnPreview" role="button" tabindex="0" aria-describedby="vnDialogueText">
+              <div class="vn-preview-bg" style="background-image: url('assets/backgrounds/paddock_day.webp')"></div>
+              <div class="vn-preview-shade"></div>
+
+              <div class="vn-preview-badge">
+                <span class="badge-diamond"></span>
+                <span id="vnPreviewLocation">Паддок · Мондштадт</span>
+              </div>
+
+              <div class="vn-preview-counter" id="vnPreviewCounter">1 / 3</div>
+
+              <img
+                src="assets/portraits/yurio_happy.webp"
+                alt="Юрио"
+                class="vn-preview-sprite"
+                id="vnPreviewSprite"
+              />
+
+              <div class="vn-dialogue-box">
+                <div class="vn-speaker-plate" id="vnSpeakerPlate">Юрио</div>
+                <p class="vn-dialogue-text" id="vnDialogueText" aria-live="polite">Говорят, в этом сезоне на решётке девять наций и ни одной спокойной гонки. Ну что ж — проверим, кто быстрее ветра!</p>
+                <div class="vn-dialogue-foot">
+                  <span class="vn-hint">Нажми, чтобы продолжить</span>
+                  <span class="vn-next-tri" aria-hidden="true">▼</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. CHARACTER SHOWCASE (Genshin / HSR promo style) -->
+    <section class="section section-characters" id="characters">
+      <div class="char-stage-bg" id="charStageBg" aria-hidden="true"></div>
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-kicker">Действующие лица · Сезон 2026</span>
+          <h2 class="section-title">Ключевые герои паддока</h2>
+          <p class="section-subtitle">
+            Выбери персонажа и переключай эмоции, чтобы увидеть портреты из новой версии ассетов игры.
+          </p>
+        </div>
+
+        <div class="char-showcase reveal" id="charShowcase">
+          <div class="char-info">
+            <div class="char-meta">
+              <span class="char-region" id="charRegion">Мондштадт</span>
+              <span class="char-dot" aria-hidden="true"></span>
+              <span class="char-role" id="charRole">Главная героиня · Пилот</span>
+            </div>
+
+            <h3 class="char-name" id="charName">Юрио</h3>
+
+            <blockquote class="char-quote" id="charQuote">
+              «Если на первом круге станет страшно — просто не отпускай газ. Ветер сам подскажет апекс.»
+            </blockquote>
+
+            <p class="char-bio" id="charBio">Талантливая дебютантка, оказавшаяся в самом центре первого объединённого Гран-при Тейвата. Тебе предстоит выбрать команду, сработаться с напарником и добраться до финала сезона.</p>
+
+            <div class="char-emotions" id="charEmotions" role="group" aria-label="Выбор эмоции персонажа">
+              <!-- Populated by app.js -->
+            </div>
+          </div>
+
+          <div class="char-portrait-stage">
+            <div class="char-aura" id="charAura" aria-hidden="true"></div>
+            <div class="char-ring" aria-hidden="true"></div>
+            <img
+              src="assets/portraits/yurio_neutral.webp"
+              alt="Портрет выбранного героя"
+              class="char-portrait-img"
+              id="charPortraitImg"
+            />
+          </div>
+        </div>
+
+        <div class="char-ribbon reveal" id="charRibbon" role="group" aria-label="Выбор героя">
+          <!-- Populated by app.js -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 9 TEAMS GRID -->
+    <section class="section section-teams" id="teams">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-kicker">Стартовая решётка</span>
+          <h2 class="section-title">9 команд Гран-при</h2>
+          <p class="section-subtitle">
+            От могучей мощи Scuderia Liyue Jade до загадочного новичка из Нод-Края — у каждой конюшни свой характер и стиль пилотирования.
+          </p>
+        </div>
+
+        <div class="teams-grid reveal" id="teamsGrid">
+          <!-- Populated by app.js -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 9 TRACKS WORLD TOUR CAROUSEL -->
+    <section class="section section-tracks" id="tracks">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-kicker">Календарь чемпионата</span>
+          <h2 class="section-title">9 трасс Тейвата</h2>
+          <p class="section-subtitle">
+            Девять непохожих миров, каждый со своей атмосферой, ритмом поворотов и погодным сценарием.
+          </p>
+        </div>
+
+        <div class="track-viewer paddock-frame reveal">
+          <div class="track-stage">
+            <img
+              src="assets/backgrounds/track_mondstadt.webp"
+              alt="Трасса этапа"
+              class="track-img"
+              id="trackImg"
+            />
+            <div class="track-overlay"></div>
+
+            <div class="track-stage-top">
+              <span class="track-stage-pill" id="trackStagePill">ЭТАП 01 / 09</span>
+              <span class="track-region-pill" id="trackRegionPill">Мондштадт</span>
+            </div>
+
+            <button class="track-arrow track-prev" id="trackPrev" type="button" aria-label="Предыдущая трасса">
+              ‹
+            </button>
+            <button class="track-arrow track-next" id="trackNext" type="button" aria-label="Следующая трасса">
+              ›
+            </button>
+
+            <div class="track-caption">
+              <h3 id="trackName">Гран-при Мондштадта — Трасса Соколиных ветров</h3>
+              <p id="trackDesc">Старт сезона среди ветряных мельниц и открытых скоростных прямых. Здесь пройдёт первый шейкдаун и дебютная гонка.</p>
+            </div>
+          </div>
+
+          <div class="track-selector" id="trackSelector" role="group" aria-label="Выбор этапа">
+            <!-- Populated by app.js -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. DOWNLOAD & FOOTER -->
+    <section class="section section-download" id="download">
+      <div class="container">
+        <div class="download-card paddock-frame reveal">
+          <div class="download-card-inner">
+            <img src="assets/trc-emblem.svg" alt="Teyvat Racing Club" class="download-emblem" />
+            <span class="section-kicker">Готовая сборка · Версия для ПК</span>
+            <h2 class="download-title">Отправляйся на старт</h2>
+            <p class="download-meta">Windows 10 / 11 (x64) · Установщик (.exe, 95 МБ) · Бесплатно</p>
+
+            <a href="https://github.com/stoff7/teyvatracingclub/releases/download/v1.0.0/TeyvatRacingClub-Setup.exe" class="btn btn-gold btn-xl" id="downloadBtn">
+              <span>Скачать установщик</span>
+              <span class="btn-arrow">↓</span>
+            </a>
+
+            <div class="launch-steps">
+              <div class="launch-step">
+                <span class="step-num">1</span>
+                <div>
+                  <strong>Скачай установщик</strong>
+                  <p>Загрузи <code>TeyvatRacingClub-Setup.exe</code>.</p>
+                </div>
+              </div>
+              <div class="launch-step">
+                <span class="step-num">2</span>
+                <div>
+                  <strong>Установи игру</strong>
+                  <p>Мастер создаст ярлык на рабочем столе и в меню «Пуск».</p>
+                </div>
+              </div>
+              <div class="launch-step">
+                <span class="step-num">3</span>
+                <div>
+                  <strong>Отправляйся на старт</strong>
+                  <p>Запусти игру с ярлыка и начни сезон.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="smartscreen-note">
+              <span class="note-icon" aria-hidden="true">i</span>
+              <p>
+                <strong>Подсказка про Windows SmartScreen:</strong> так как это фанатский подарок без платной цифровой подписи,
+                при запуске установщика Windows может показать предупреждение — нажми
+                <em>«Подробнее»</em> → <em>«Выполнить в любом случае»</em>.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <img src="assets/trc-logo-horizontal.svg" alt="Teyvat Racing Club" class="footer-logo" />
+      <p class="footer-gift">С наступающим Новым годом! Подарок от Тайного Санты.</p>
+      <p class="footer-note">
+        Некоммерческий фанатский проект на Godot 4 · Не аффилирован с HoYoverse или Formula 1.
+      </p>
+    </div>
+  </footer>
+
+  <!-- Toast notification for placeholder download link -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

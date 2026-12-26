@@ -157,27 +157,22 @@ func update_engine(
 	_rpm_smooth = lerpf(_rpm_smooth, clampf(rpm_ratio, 0.05, 1.05), clampf(delta * 16.0, 0.0, 1.0))
 	_throttle_smooth = lerpf(_throttle_smooth, clampf(throttle_val, 0.0, 1.0), clampf(delta * 12.0, 0.0, 1.0))
 
-	var sfx_vol := 0.85
-	var am := get_node_or_null("/root/AudioManager")
-	if am != null:
-		sfx_vol = clampf(float(am.get("sfx_volume")), 0.0, 1.0)
-
-	# Отслеживание переключения передач
+	# Отслеживание переключения передач (громкостью управляет шина Engine)
 	var g_num := int(gear_str) if gear_str.is_valid_int() else 0
 	if g_num >= 1 and _prev_gear_num >= 1 and g_num != _prev_gear_num and speed_kmh > 25.0:
 		if g_num > _prev_gear_num:
 			_upshift_cut_timer = 0.055
-			if _shift_player != null and _shift_up_stream != null and sfx_vol > 0.005:
+			if _shift_player != null and _shift_up_stream != null:
 				_shift_player.stream = _shift_up_stream
 				_shift_player.pitch_scale = 0.95 + _rpm_smooth * 0.15
-				_shift_player.volume_db = linear_to_db(sfx_vol * 0.42)
+				_shift_player.volume_db = linear_to_db(0.42)
 				_shift_player.play()
 		else:
 			_downshift_blip_timer = 0.12
-			if _shift_player != null and _shift_down_stream != null and sfx_vol > 0.005:
+			if _shift_player != null and _shift_down_stream != null:
 				_shift_player.stream = _shift_down_stream
 				_shift_player.pitch_scale = 0.90 + _rpm_smooth * 0.25
-				_shift_player.volume_db = linear_to_db(sfx_vol * 0.38)
+				_shift_player.volume_db = linear_to_db(0.38)
 				_shift_player.play()
 	_prev_gear_num = g_num
 
@@ -207,7 +202,7 @@ func update_engine(
 	if _upshift_cut_timer > 0.0:
 		load_gain *= 0.42
 
-	var master_lin := sfx_vol * 0.34 * load_gain
+	var master_lin := 0.34 * load_gain
 	_set_player_lin_vol(_idle_player, master_lin * w_idle)
 	_set_player_lin_vol(_mid_player, master_lin * w_mid)
 	_set_player_lin_vol(_high_player, master_lin * w_high)

@@ -12,6 +12,8 @@ signal race_event_received(sender_id: int, kind: String, payload: Dictionary)
 signal player_left(peer_id: int, player_name: String)
 signal host_changed(new_host_id: int)
 signal connection_error(msg: String)
+signal chat_message_received(entry: Dictionary)
+signal bandasha_targets_changed()
 
 const DEFAULT_SERVER_URL: String = "wss://teyvat-racing-club-relay.onrender.com"
 const LOCAL_SERVER_URL: String = "ws://127.0.0.1:8765"
@@ -38,6 +40,11 @@ var lobby_settings: Dictionary = {
 	"difficulty": "racer",
 }
 var in_race: bool = false
+var chat_history: Array[Dictionary] = []
+var bandasha_extra_nicks: Array[String] = []
+var bandasha_target_peers: Dictionary = {} # int peer_id -> bool
+
+const MAX_CHAT_HISTORY: int = 80
 
 var _ws: WebSocketPeer = null
 var _was_open: bool = false
@@ -316,6 +323,131 @@ func send_race_event(kind: String, payload: Dictionary = {}) -> void:
 	})
 
 
+func send_chat_message(text: String) -> bool:
+	var clean := text.strip_edges()
+	if clean == "":
+		return false
+	if clean.length() > 160:
+		clean = clean.substr(0, 160)
+	var sender_name := my_player_name.strip_edges()
+	if sender_name == "":
+		sender_name = GameState.player_name
+	var entry := {
+		"peer_id": my_peer_id,
+		"sender": sender_name,
+		"text": clean,
+		"team_id": my_team_id,
+		"is_local": true,
+		"is_system": false,
+	}
+	_append_chat_entry(entry)
+	if is_online and room_code != "":
+		send_race_event("chat_msg", {
+			"sender": sender_name,
+			"text": clean,
+			"team_id": my_team_id,
+		})
+	return true
+
+
+func add_local_system_chat(text: String) -> void:
+	_append_chat_entry({
+		"peer_id": 0,
+		"sender": "СИСТЕМА",
+		"text": text,
+		"team_id": "",
+		"is_local": true,
+		"is_system": true,
+	})
+
+
+func _append_chat_entry(entry: Dictionary) -> void:
+	chat_history.append(entry)
+	while chat_history.size() > MAX_CHAT_HISTORY:
+		chat_history.pop_front()
+	chat_message_received.emit(entry)
+
+
+func add_bandasha_target(nick: String, peer_id: int = 0) -> void:
+	var clean := nick.strip_edges()
+	var changed := false
+	if clean != "":
+		var low := clean.to_lower()
+		var exists := false
+		for existing: String in bandasha_extra_nicks:
+			if existing.to_lower() == low:
+				exists = true
+				break
+		if not exists:
+			bandasha_extra_nicks.append(clean)
+			changed = true
+	if peer_id > 0 and not bool(bandasha_target_peers.get(peer_id, false)):
+		bandasha_target_peers[peer_id] = true
+		changed = true
+	if changed:
+		_broadcast_bandasha_sync()
+		bandasha_targets_changed.emit()
+
+
+func remove_bandasha_target(nick: String, peer_id: int = 0) -> void:
+	var clean := nick.strip_edges().to_lower()
+	var changed := false
+	if clean != "":
+		for i: int in range(bandasha_extra_nicks.size() - 1, -1, -1):
+			if bandasha_extra_nicks[i].to_lower() == clean:
+				bandasha_extra_nicks.remove_at(i)
+				changed = true
+	if peer_id > 0 and bandasha_target_peers.has(peer_id):
+		bandasha_target_peers.erase(peer_id)
+		changed = true
+	if changed:
+		_broadcast_bandasha_sync()
+		bandasha_targets_changed.emit()
+
+
+func is_bandasha_active_for(nick: String, peer_id: int = 0) -> bool:
+	if peer_id > 0 and bool(bandasha_target_peers.get(peer_id, false)):
+		return true
+	var clean := nick.strip_edges().to_lower()
+	if clean != "":
+		for existing: String in bandasha_extra_nicks:
+			if existing.to_lower() == clean:
+				return true
+	return false
+
+
+func _broadcast_bandasha_sync() -> void:
+	if not is_online or room_code == "":
+		return
+	var peers_arr: Array[int] = []
+	for k: Variant in bandasha_target_peers.keys():
+		if bool(bandasha_target_peers[k]):
+			peers_arr.append(int(k))
+	send_race_event("bandasha_sync", {
+		"nicks": bandasha_extra_nicks.duplicate(),
+		"peers": peers_arr,
+	})
+
+
+func _apply_bandasha_sync(payload: Dictionary) -> void:
+	var new_nicks: Array[String] = []
+	var raw_nicks: Variant = payload.get("nicks", [])
+	if raw_nicks is Array:
+		for n_v: Variant in (raw_nicks as Array):
+			var ns := str(n_v).strip_edges()
+			if ns != "" and not new_nicks.has(ns):
+				new_nicks.append(ns)
+	bandasha_extra_nicks = new_nicks
+	bandasha_target_peers.clear()
+	var raw_peers: Variant = payload.get("peers", [])
+	if raw_peers is Array:
+		for p_v: Variant in (raw_peers as Array):
+			var pid := int(p_v)
+			if pid > 0:
+				bandasha_target_peers[pid] = true
+	bandasha_targets_changed.emit()
+
+
 func _flush_pending_action() -> void:
 	if _pending_action.is_empty():
 		return
@@ -364,7 +496,21 @@ func _handle_server_message(msg: Dictionary) -> void:
 			var kind := str(msg.get("kind", ""))
 			var raw_p: Variant = msg.get("payload", {})
 			var payload: Dictionary = raw_p as Dictionary if (raw_p is Dictionary) else {}
-			race_event_received.emit(sender_id, kind, payload)
+			if kind == "chat_msg":
+				var c_text := str(payload.get("text", "")).strip_edges()
+				if c_text != "":
+					_append_chat_entry({
+						"peer_id": sender_id,
+						"sender": str(payload.get("sender", "Пилот")),
+						"text": c_text.substr(0, 160),
+						"team_id": str(payload.get("team_id", "")),
+						"is_local": sender_id == my_peer_id,
+						"is_system": false,
+					})
+			elif kind == "bandasha_sync":
+				_apply_bandasha_sync(payload)
+			else:
+				race_event_received.emit(sender_id, kind, payload)
 		"player_left":
 			var left_id := int(msg.get("peer_id", 0))
 			var left_name := str(msg.get("name", "Пилот"))
@@ -390,6 +536,7 @@ func _apply_lobby_state(msg: Dictionary) -> void:
 	if raw_set is Dictionary:
 		lobby_settings = (raw_set as Dictionary).duplicate(true)
 
+	var prev_count := players.size()
 	players.clear()
 	players_ordered.clear()
 	var raw_players: Variant = msg.get("players", [])
@@ -405,6 +552,8 @@ func _apply_lobby_state(msg: Dictionary) -> void:
 						my_ready = bool(pd.get("ready", false))
 						my_team_id = str(pd.get("team_id", my_team_id))
 						my_compound = str(pd.get("compound", my_compound))
+	if is_host and players.size() > prev_count and (not bandasha_extra_nicks.is_empty() or not bandasha_target_peers.is_empty()):
+		_broadcast_bandasha_sync()
 	lobby_updated.emit()
 
 
@@ -429,6 +578,9 @@ func _reset_session_state(keep_connection: bool) -> void:
 	in_race = false
 	players.clear()
 	players_ordered.clear()
+	chat_history.clear()
+	bandasha_extra_nicks.clear()
+	bandasha_target_peers.clear()
 
 
 static func _clean_name(raw_name: String) -> String:
@@ -491,7 +643,8 @@ static func build_player_state_packet(
 	on_pit: bool,
 	finished: bool,
 	finish_time: float,
-	penalties: int
+	penalties: int,
+	visual_reversed: bool = false
 ) -> Dictionary:
 	return {
 		"px": snappedf(pos.x, 0.01),
@@ -511,6 +664,7 @@ static func build_player_state_packet(
 		"fin": 1 if finished else 0,
 		"ftm": snappedf(finish_time, 0.001),
 		"pen": penalties,
+		"rev": 1 if visual_reversed else 0,
 	}
 
 
@@ -536,6 +690,7 @@ static func parse_player_state_packet(d: Dictionary) -> Dictionary:
 		"finished": int(d.get("fin", 0)) != 0 or bool(d.get("finished", false)),
 		"finish_time": float(d.get("ftm", d.get("finish_time", 0.0))),
 		"penalties": int(d.get("pen", d.get("penalties", 0))),
+		"visual_reversed": int(d.get("rev", 0)) != 0 or bool(d.get("visual_reversed", false)),
 	}
 
 

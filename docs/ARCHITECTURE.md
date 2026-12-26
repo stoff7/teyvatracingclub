@@ -91,7 +91,7 @@ teyvatracingclub/
     │   ├── ai/                  # AIDriver.gd
     │   ├── track/               # TrackBuilder.gd (@tool), TrackMaterialLibrary.gd, TrackEnvironmentBuilder.gd, WeatherController.gd
     │   ├── telemetry/           # CarTelemetryWidget.gd, F1TimingTower.gd, MinimapWidget.gd
-    │   └── ui/                  # GenshinTheme.gd, SaveLoadModal.gd, SettingsModal.gd, TutorialModal.gd
+    │   └── ui/                  # TRCTheme.gd (план, см. UI_DESIGN_SYSTEM.md), GenshinTheme.gd, SaveLoadModal.gd, SettingsModal.gd, TutorialModal.gd
     ├── assets/                  # Подключаемые 2D, 3D, Audio, Video файлы (см. ASSETS_SPEC.md)
     └── tests/                   # Headless-скрипты валидации JSON, контрактов и физики
 ```

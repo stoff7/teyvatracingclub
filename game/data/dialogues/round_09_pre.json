@@ -9,7 +9,8 @@
       {"type": "portrait", "slot": "right", "char_id": "pantalone", "name": "Панталоне", "emotion": "tense"},
       {"type": "say", "speaker": "Панталоне", "speaker_slot": "right", "text": "Добро пожаловать в Снежную! Пожалуйста, ради Царицы и моего банковского счёта — НЕ РАЗБИВАЙТЕ СЕГОДНЯ ЗАДНИЕ КРЫЛЬЯ! Бюджет на карбон сгорел ещё в Натлане!"},
       {"type": "portrait", "slot": "right", "char_id": "tartaglia", "name": "Тарталья", "emotion": "happy"},
-      {"type": "say", "speaker": "Тарталья", "speaker_slot": "right", "text": "Панталоне, ну какой же финал без красивой дайвбомбы на позднем торможении?! {player_name}, я обещаю: в первом повороте мы пойдём колесо в колесо!"},
+      {"type": "say", "speaker": "Тарталья", "speaker_slot": "right", "text": "Панталоне, хватит! Я узнал про квитанцию Шамачурла и тормоза в Натлане. Если ты ещё раз тронешь чужой болид — я лично разобью оба наших крыла на первом круге!"},
+      {"type": "say", "speaker": "Тарталья", "speaker_slot": "right", "text": "{player_name}, сегодня всё будет честно. Обещаю красивую дайвбомбу в первом повороте — и никаких грязных трюков!"},
       {"type": "branch_by_team", "cases": {"fatui_haas": "wanderer_fatui"}, "default": "wanderer_std"}
     ],
     "wanderer_fatui": [

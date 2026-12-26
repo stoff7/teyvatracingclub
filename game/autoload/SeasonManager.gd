@@ -242,7 +242,7 @@ func simulate_qualifying_field(
 		else:
 			pace_mult = randf_range(0.990, 1.006) if is_tm else randf_range(0.992, 1.008)
 
-		var lap_t := float(sim_bot.call("simulate_qualifying_hotlap", sim_track, team_dict, difficulty, is_tm, pace_mult, 0.025))
+		var lap_t := float(sim_bot.call("simulate_qualifying_hotlap", sim_track, get_upgraded_team_dict(team_dict, current_round, is_tm), difficulty, is_tm, pace_mult, 0.025))
 		out.append({
 			"driver_id": did,
 			"name": str(entry["name"]),
@@ -477,6 +477,9 @@ func build_race_config(track_id: String = "mondstadt", session_type: String = "r
 	cfg.upgrades = GameState.car_upgrades.duplicate(true)
 	cfg.starting_grid = qualifying_grid.duplicate() if not qualifying_grid.is_empty() else [GameState.selected_team_id]
 
+	if session_type in ["q1", "q2"]:
+		cfg.player_strategy["start_compound"] = "soft"
+
 	var weather_mode := "dry"
 	for entry: Variant in calendar:
 		if entry is Dictionary and str((entry as Dictionary).get("track_id", "")) == track_id:
@@ -497,3 +500,170 @@ func build_race_config(track_id: String = "mondstadt", session_type: String = "r
 		"is_fake_shamachurl": weather_mode == "fake_shamachurl",
 	}
 	return cfg
+
+
+func get_ai_season_upgrade_bonus(team_id: String, round_idx: int) -> Dictionary:
+	if round_idx <= 0:
+		return {"speed": 0.0, "downforce": 0.0, "ers": 0.0, "tire_care": 0.0}
+	var prog := clampf(float(round_idx) / 8.0, 0.0, 1.0)
+	var h := float(abs(team_id.hash()) % 100) / 100.0
+	var team_var := (h - 0.5) * 0.24 * prog
+	return {
+		"speed": 1.25 * prog + team_var,
+		"downforce": 1.25 * prog + team_var * 0.8,
+		"ers": 1.20 * prog,
+		"tire_care": 1.20 * prog,
+	}
+
+
+func get_upgraded_team_dict(team: Dictionary, round_idx: int, is_teammate: bool = false) -> Dictionary:
+	var out := team.duplicate(true)
+	if not GameState.in_career_mode:
+		return out
+	var stats: Dictionary = (out.get("stats", {}) as Dictionary).duplicate()
+	if is_teammate:
+		var upg: Dictionary = GameState.car_upgrades
+		stats["speed"] = minf(11.5, float(stats.get("speed", 7)) + float(upg.get("speed", 0)) * 0.30)
+		stats["downforce"] = minf(11.5, float(stats.get("downforce", 7)) + float(upg.get("downforce", 0)) * 0.30)
+		stats["ers"] = minf(11.5, float(stats.get("ers", 7)) + float(upg.get("ers_capacity", 0)) * 0.35)
+		stats["tire_care"] = minf(11.5, float(stats.get("tire_care", 7)) + float(upg.get("tire_wear", 0)) * 0.35)
+	else:
+		var tid := str(out.get("id", ""))
+		var bonus := get_ai_season_upgrade_bonus(tid, round_idx)
+		stats["speed"] = minf(11.5, float(stats.get("speed", 7)) + float(bonus["speed"]))
+		stats["downforce"] = minf(11.5, float(stats.get("downforce", 7)) + float(bonus["downforce"]))
+		stats["ers"] = minf(11.5, float(stats.get("ers", 7)) + float(bonus["ers"]))
+		stats["tire_care"] = minf(11.5, float(stats.get("tire_care", 7)) + float(bonus["tire_care"]))
+	out["stats"] = stats
+	return out
+
+
+func simulate_career_race(forced_player_pos: int = 0) -> RaceResult:
+	var r_info := get_round_info(current_round)
+	var track_id := str(r_info.get("track_id", "mondstadt"))
+	var laps := get_track_default_laps(track_id)
+	var ref_lap := _get_analytical_ref_lap_sec(track_id)
+	var diff_bonus := 0.0
+	if GameState.difficulty == "rookie":
+		diff_bonus = 0.75
+	elif GameState.difficulty == "tutututu":
+		diff_bonus = -0.75
+
+	var entrants: Array[Dictionary] = []
+	var player_team := GameState.get_team(GameState.selected_team_id)
+	var p_team_up := get_upgraded_team_dict(player_team, current_round, true)
+	var p_stats: Dictionary = p_team_up.get("stats", {})
+	var p_score := (
+		float(p_stats.get("speed", 7)) * 0.42
+		+ float(p_stats.get("downforce", 7)) * 0.38
+		+ float(p_stats.get("ers", 7)) * 0.20
+		+ diff_bonus
+		+ randf_range(-0.65, 0.65)
+	)
+	entrants.append({
+		"driver_id": "%s_player" % GameState.selected_team_id,
+		"name": GameState.player_name,
+		"team_id": GameState.selected_team_id,
+		"team_name": str(player_team.get("name", "")),
+		"is_player": true,
+		"score": p_score,
+	})
+	entrants.append({
+		"driver_id": "%s_teammate" % GameState.selected_team_id,
+		"name": str(player_team.get("lead_driver", "Напарник")),
+		"team_id": GameState.selected_team_id,
+		"team_name": str(player_team.get("name", "")),
+		"is_player": false,
+		"score": (
+			float(p_stats.get("speed", 7)) * 0.42
+			+ float(p_stats.get("downforce", 7)) * 0.38
+			+ float(p_stats.get("ers", 7)) * 0.20
+			+ randf_range(-0.65, 0.65)
+		),
+	})
+	for t: Variant in GameState.get_all_teams():
+		if not (t is Dictionary):
+			continue
+		var td: Dictionary = t
+		var tid := str(td.get("id", ""))
+		if tid == "" or tid == GameState.selected_team_id:
+			continue
+		var up_td := get_upgraded_team_dict(td, current_round, false)
+		var st: Dictionary = up_td.get("stats", {})
+		entrants.append({
+			"driver_id": "%s_lead" % tid,
+			"name": str(td.get("lead_driver", "Пилот")),
+			"team_id": tid,
+			"team_name": str(td.get("name", "")),
+			"is_player": false,
+			"score": (
+				float(st.get("speed", 7)) * 0.42
+				+ float(st.get("downforce", 7)) * 0.38
+				+ float(st.get("ers", 7)) * 0.20
+				+ randf_range(-0.65, 0.65)
+			),
+		})
+
+	entrants.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["score"]) > float(b["score"])
+	)
+
+	if forced_player_pos >= 1 and forced_player_pos <= entrants.size():
+		var p_idx := -1
+		for i: int in range(entrants.size()):
+			if bool((entrants[i] as Dictionary)["is_player"]):
+				p_idx = i
+				break
+		if p_idx >= 0:
+			var p_entry: Dictionary = entrants.pop_at(p_idx)
+			entrants.insert(forced_player_pos - 1, p_entry)
+
+	var res := RaceResult.new()
+	res.session_type = "race"
+	res.round_index = current_round
+	res.completed = true
+	res.total_time_sec = ref_lap * float(laps)
+	res.player_telemetry = {
+		"damage": {
+			"front_wing_left": 100.0,
+			"front_wing_right": 100.0,
+			"rear_wing": 100.0,
+			"power_unit": 100.0,
+			"suspension": 100.0,
+		},
+		"pit_stops_count": 1,
+		"compounds_used": ["medium", "hard"],
+		"had_crash": false,
+		"neuvillette_penalties": 0,
+	}
+
+	var standings: Array = []
+	var best_overall := 9999.0
+	var fastest_did := ""
+	var base_total := ref_lap * float(laps)
+	for i: int in range(entrants.size()):
+		var e: Dictionary = entrants[i]
+		var total_t := base_total + float(i) * randf_range(1.4, 3.8)
+		var b_lap := ref_lap + float(i) * 0.08 + randf_range(-0.22, 0.22)
+		if b_lap < best_overall:
+			best_overall = b_lap
+			fastest_did = str(e["driver_id"])
+		if bool(e["is_player"]):
+			res.player_position = i + 1
+			res.best_lap_sec = b_lap
+		standings.append({
+			"driver_id": str(e["driver_id"]),
+			"name": str(e["name"]),
+			"team_id": str(e["team_id"]),
+			"team_name": str(e["team_name"]),
+			"is_player": bool(e["is_player"]),
+			"position": i + 1,
+			"total_time": total_t,
+			"best_lap": b_lap,
+		})
+
+	res.standings = standings
+	res.fastest_lap_driver_id = fastest_did
+	GameState.last_race_result = res
+	record_race_finish(res)
+	return res

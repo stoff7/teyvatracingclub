@@ -13,12 +13,15 @@
       {"type": "portrait", "slot": "center", "char_id": "neuvillette", "name": "Стюард Нёвиллет", "emotion": "neutral"},
       {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Виновник установлен и доставлен на допрос. Объяснитесь перед гоночной коллегией."},
       {"type": "portrait", "slot": "right", "char_id": "shamachurl", "name": "Шамачурл-метеоролог", "emotion": "neutral"},
-      {"type": "say", "speaker": "Шамачурл-метеоролог", "speaker_slot": "right", "text": "Гья-а! Не кричать! Шамачурл просто тестировал новый гидро-посох для охлаждения трибун! Тучи — да, красиво крутились! Вода — э-э… забыл заправить бачок!"},
+      {"type": "say", "speaker": "Шамачурл-метеоролог", "speaker_slot": "right", "text": "Гья-а! Не кричать! Шамачурл просто тестировал гидро-посох! Тучи — да, красиво крутились! Вода — э-э… забыл заправить бачок!"},
+      {"type": "say", "speaker": "Шамачурл-метеоролог", "speaker_slot": "right", "text": "А господин в круглых золотых очках сказал: «Главное, чтобы все испугались и поехали в боксы»! Ой… кажется, лишнее сказал!"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Подожди… круглые золотые очки? Я слышала об анонимном заказе на грозу ещё в Инадзуме… Так это был не розыгрыш, а саботаж?!"},
       {"type": "portrait", "slot": "right", "char_id": "tighnari", "name": "Тигнари", "emotion": "tense"},
       {"type": "say", "speaker": "Тигнари", "speaker_slot": "right", "text": "Он… забыл заправить бачок?! Я три часа орал в тим-радио из-за пустого посоха?!"},
       {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "За введение пелотона в заблуждение и ложный прогноз — отстранение от барометра на три сезона и пять секунд штрафа за неуважение к метеорологии."},
       {"type": "sfx", "sound": "penalty_gavel"},
-      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "[МЕМ-СЛОТ #6] Кроме того, пустые гидро-посохи официально приравниваются к несанкционированной дымовой завесе."},
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Кроме того, пустые гидро-посохи официально приравниваются к несанкционированной дымовой завесе."},
       {"type": "portrait", "slot": "center", "char_id": "", "name": "", "emotion": "neutral"},
       {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
       {"type": "branch_by_place", "podium": "res_podium", "points": "res_points", "outside": "res_out"}
@@ -40,8 +43,15 @@
       {"type": "jump", "node": "epilogue"}
     ],
     "epilogue": [
+      {"type": "portrait", "slot": "right", "char_id": "tighnari", "name": "Тигнари", "emotion": "happy"},
+      {"type": "say", "speaker": "Тигнари", "speaker_slot": "right", "text": "Ладно, признаю: это была самая абсурдная ночь за весь сезон. В следующий раз перед гонкой лично проверю бачок каждого шамачурла."},
+      {"type": "portrait", "slot": "right", "char_id": "cyno", "name": "Сайно", "emotion": "happy"},
+      {"type": "say", "speaker": "Сайно", "speaker_slot": "right", "text": "Отличная идея. В конце концов, сухой юмор и сухой асфальт — лучшая комбинация."},
       {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
       {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Главное, чтобы на следующем этапе в Фонтейне прогнозы не врали — я слышала, там и без шамачурлов улицы толщиной с одно крыло."},
+      {"type": "portrait", "slot": "right", "char_id": "furina", "name": "Фурина", "emotion": "happy"},
+      {"type": "say", "speaker": "Фурина", "speaker_slot": "right", "text": "Не переживай! В Кур-де-Фонтейне всё будет по-настоящему театрально: настоящие шпильки, настоящие стены и, надеюсь, настоящие победы!"},
+      {"type": "interlude", "kicker": "Перелёт • Этап 6", "title": "КОМАНДА СОБИРАЕТСЯ И ВЫЛЕТАЕТ В ФОНТЕЙН", "subtitle": "За окном иллюминатора — каналы Кур-де-Фонтейна и настоящие грозовые тучи. Панталоне нервно пересчитывает счета.", "tone": "travel"},
       {"type": "advance_round_and_hub"}
     ]
   }

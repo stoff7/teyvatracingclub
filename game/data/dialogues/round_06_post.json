@@ -36,10 +36,14 @@
       {"type": "jump", "node": "epilogue"}
     ],
     "epilogue": [
-      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "[МЕМ-СЛОТ #7] Замечу в протоколе: ни одни наушники мадам Фурины сегодня не избежали судебного сочувствия."},
-      {"type": "portrait", "slot": "center", "char_id": "", "name": "", "emotion": "neutral"},
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Замечу в протоколе: ни одни наушники мадам Фурины сегодня не избежали судебного сочувствия."},
+      {"type": "portrait", "slot": "center", "char_id": "neuvillette", "name": "Стюард Нёвиллет", "emotion": "tense"},
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Кроме того, при обыске шатра Шамачурла мы изъяли оплаченную квитанцию на «климатический консалтинг». Получатель — бокс Fatui Haas-Motors."},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Панталоне… значит, он реально пытался купить весь чемпионат! А Варка и остальные тут вообще ни при чём!"},
       {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "tense"},
-      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Две трети сезона позади. Впереди Натлан — домашняя арена Red Boar Racing, а затем мы наконец выясним, что на самом деле прячет Варка в Нод-Крае."},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Расследование начато, но до вынесения приговора у Панталоне остаётся время. Впереди Натлан — и я боюсь, что он пойдёт ва-банк."},
+      {"type": "interlude", "kicker": "Акт III • Чартер на юг", "title": "КУРС НА НАТЛАН", "subtitle": "Горячий асфальт среди красных каньонов. Последнее спокойное утро перед бурей.", "tone": "travel"},
       {"type": "advance_round_and_hub"}
     ]
   }

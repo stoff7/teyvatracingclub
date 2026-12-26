@@ -10,7 +10,7 @@
       {"type": "branch_by_place", "podium": "res_podium", "points": "res_points", "outside": "res_out"}
     ],
     "res_podium": [
-      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Дебютный подиум — P{last_place}! Спонсоры уже выстраиваются в очередь у ворот паддока, а в боксах {team_name} уже открывают шампанское."},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Дебютный подиум — P{last_place}! Спонсоры уже выстраиваются в очередь у ворот паддока, а в боксах {team_name} открывают шампанское."},
       {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "А я говорила, что с этими крыльями можно летать! Правда, на прямой болид Варки всё равно уходит как пуля…"},
       {"type": "jump", "node": "flag_check"}
     ],
@@ -22,7 +22,7 @@
     ],
     "res_out": [
       {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "tense"},
-      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "P{last_place} — суровый первый урок. Зато твой счётчик Тайного Санты на отметке {chocolate_debt}, а публика любит драму."},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "P{last_place} — суровый первый урок. Зато твой счётчик апелляций на отметке {chocolate_debt}, а публика любит драму."},
       {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
       {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Слишком много трафика и слишком быстрый Варка. Ничего, к Ли Юэ мы разберём их телеметрию по косточкам!"},
       {"type": "jump", "node": "flag_check"}
@@ -43,6 +43,16 @@
       {"type": "say", "speaker": "Дилюк", "speaker_slot": "right", "text": "Слишком многие в боксах сегодня заметили странный свист мотора Варки. В Ли Юэ я сам попрошу стюардов заглянуть под их кожух."},
       {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
       {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Не торопись с выводами, Дилюк. Следующая остановка — Гавань Нефрита. Городские стены Ли Юэ не прощают ошибок никому."},
+      {"type": "interlude", "kicker": "Тем временем • За гаражами паддока", "title": "ОПЕРАЦИЯ «ТУЧА»", "subtitle": "Юрио уже собирает вещи на чартер. Она не знает, что в тени грузовых фургонов только что заключена странная сделка.", "tone": "mystery"},
+      {"type": "music", "track": "vn_tension"},
+      {"type": "bg", "bg_id": "garage_pitwall", "location": "За закрытыми боксами • Ночь"},
+      {"type": "clear_portraits"},
+      {"type": "portrait", "slot": "left", "char_id": "pantalone", "name": "Панталоне", "emotion": "tense"},
+      {"type": "portrait", "slot": "right", "char_id": "shamachurl", "name": "Шамачурл-метеоролог", "emotion": "neutral"},
+      {"type": "say", "speaker": "Панталоне", "speaker_slot": "left", "text": "Я не собираюсь платить за ещё одно разбитое крыло Тартальи. Если наши болиды не вывозят темп — пусть в игру вступит погода."},
+      {"type": "say", "speaker": "Шамачурл-метеоролог", "speaker_slot": "right", "text": "Хмф! Посох грозы готов! Тучи будут — страшные, огромные! Но мора вперёд!"},
+      {"type": "say", "speaker": "Панталоне", "speaker_slot": "left", "text": "Ты получишь аванс. В Сумеру, на глазах у всего света, ты сорвёшь им стратегию шин. И ни слова в рацию — я не хочу видеть Нёвиллета в своём гараже."},
+      {"type": "interlude", "kicker": "Перелёт • Этап 2", "title": "КОМАНДА ВЫЛЕТАЕТ В ЛИ ЮЭ", "subtitle": "Рассвет над Гаванью Нефрита. Впереди — бетонный коридор между скал и первая проверка на прочность.", "tone": "travel"},
       {"type": "advance_round_and_hub"}
     ]
   }

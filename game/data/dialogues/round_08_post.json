@@ -25,7 +25,22 @@
       {"type": "jump", "node": "epilogue"}
     ],
     "epilogue": [
+      {"type": "portrait", "slot": "right", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Отличная работа на севере, Юрио! Под полярным сиянием здесь даже самые быстрые машины начинают скользить — а ты выдержала темп."},
+      {"type": "branch_by_flag", "flag": "varka_secret_exposed", "true_node": "varka_exposed", "false_node": "varka_quiet"}
+    ],
+    "varka_exposed": [
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Честно говоря, после раскрытия нашей лазейки в регламенте инженеры полночи переделывали диффузор. Зато в Снежной не останется никаких вопросов — чистая скорость!"},
+      {"type": "jump", "node": "finale_lead"}
+    ],
+    "varka_quiet": [
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Спасибо, что оставила наш спор для асфальта, а не для бумажек. Дворец Заполярья рассудит нас честно, колесо в колесо!"},
+      {"type": "jump", "node": "finale_lead"}
+    ],
+    "finale_lead": [
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
       {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Восемь этапов позади. Осталась последняя и самая длинная трасса сезона — Дворец Заполярья в Снежной!"},
+      {"type": "interlude", "kicker": "Финальный рейс • Этап 9", "title": "ВЫЛЕТ В СНЕЖНУЮ", "subtitle": "Полярное сияние над Дворцом Заполярья. Пора расставить все точки — и на трассе, и в судейской.", "tone": "travel"},
       {"type": "advance_round_and_hub"}
     ]
   }

@@ -11,7 +11,7 @@
     ],
     "res_podium": [
       {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
-      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Выжить среди каменных стен Баку и заехать в топ-3 — это заявка на титул, {player_name}. P{last_place} смотрится великолепно."},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Выжить среди каменных стен Ли Юэ и заехать в топ-3 — это заявка на титул, {player_name}. P{last_place} смотрится великолепно."},
       {"type": "jump", "node": "check_varka_team"}
     ],
     "res_points": [
@@ -52,8 +52,20 @@
     ],
     "epilogue": [
       {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
-      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "[МЕМ-СЛОТ #3] Пролететь в миллиметре от стен старого города и даже не задеть зеркало — бесценно."},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Пролететь в миллиметре от стен старого города и даже не задеть зеркало — бесценно."},
       {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Ладно, выжили в бетонном коридоре — теперь летим в Инадзуму. Слышала, там ночные огни и связки поворотов, от которых кружится голова!"},
+      {"type": "interlude", "kicker": "Тем временем • Гараж Нод-Края после полуночи", "title": "СЕКРЕТ ПУНКТА 4.2-БИС", "subtitle": "Почти все боксы погасили свет. Юрио не догадывается, что две самые опасные фигуры чемпионата прямо сейчас пьют чай у её конкурентов.", "tone": "mystery"},
+      {"type": "music", "track": "vn_tension"},
+      {"type": "bg", "bg_id": "garage_pitwall", "location": "Гараж Nod-Krai Expedition GP • 01:40 ночи"},
+      {"type": "clear_portraits"},
+      {"type": "portrait", "slot": "left", "char_id": "varka", "name": "Магистр Варка", "emotion": "tense"},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Я нашла, почему твой мотор «свистит», Варка. Канал охлаждения выведен прямо в диффузор. По пункту 4.2-бис… это формально не аэродинамика."},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "left", "text": "Вот значит как. И ты пришла закрыть нам кислород перед всем Тейватом?"},
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Наоборот. Никто не смотрит гонки, если побеждает одна и та же конюшня. Я промолчу — пока ты даёшь этому сезону настоящую интригу."},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "left", "text": "Опасная ты женщина, Нин Гуан. Но знай: я делаю это не ради рейтингов. Когда мои парни вернутся в Нод-Край, у них будет хотя бы одна честная победа."},
+      {"type": "interlude", "kicker": "Ночной чартер • Этап 3", "title": "ВЫЛЕТ В ИНАДЗУМУ", "subtitle": "Самолёты команд поднимаются сквозь облака к неоновым сакурам острова Наруками.", "tone": "travel"},
       {"type": "advance_round_and_hub"}
     ]
   }

@@ -130,5 +130,13 @@ static func get_compound_letter(comp: String) -> String:
 
 
 static func get_compound_color(comp: String) -> Color:
-	var spec: Dictionary = COMPOUNDS.get(comp, COMPOUNDS["medium"])
-	return Color.from_string(str(spec["color"]), Color.YELLOW)
+	match comp:
+		"soft":
+			return TRCTheme.TIRE_SOFT
+		"hard":
+			return TRCTheme.TIRE_HARD
+		"inter":
+			return TRCTheme.TIRE_INTER
+		"wet":
+			return TRCTheme.TIRE_WET
+	return TRCTheme.TIRE_MEDIUM

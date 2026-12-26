@@ -2,16 +2,21 @@ class_name F1CarVisual
 extends Node3D
 ## Высокополигональный болид F1: умный загрузчик .glb или скульптурный лофтинг в ливрее команды.
 
-const COMPOUND_COLORS: Dictionary = {
-	"soft": Color("#EF4444"),
-	"medium": Color("#FACC15"),
-	"hard": Color("#F8FAFC"),
-	"inter": Color("#22C55E"),
-}
+static func _compound_color(compound: String) -> Color:
+	match compound:
+		"soft":
+			return TRCTheme.TIRE_SOFT
+		"hard":
+			return TRCTheme.TIRE_HARD
+		"inter":
+			return TRCTheme.TIRE_INTER
+		"wet":
+			return TRCTheme.TIRE_WET
+	return TRCTheme.TIRE_MEDIUM
 
 var _wheel_hubs: Array[Node3D] = []
 var _front_pivots: Array[Node3D] = []
-var _drs_flap: MeshInstance3D
+var _drs_flap: Node3D
 var _brake_light_mat: StandardMaterial3D
 var _primary_mat: StandardMaterial3D
 var _secondary_mat: StandardMaterial3D
@@ -22,6 +27,7 @@ var _compound: String = "medium"
 var _glb_primary_mats: Array[StandardMaterial3D] = []
 var _glb_secondary_mats: Array[StandardMaterial3D] = []
 var _glb_accent_mats: Array[StandardMaterial3D] = []
+var _glb_tire_ring_mats: Array[StandardMaterial3D] = []
 
 
 func _ready() -> void:
@@ -29,7 +35,8 @@ func _ready() -> void:
 
 
 func _build_visual() -> void:
-	var custom_scene := AssetResolver.load_car_scene_or_null()
+	var ar := get_node_or_null("/root/AssetResolver")
+	var custom_scene: PackedScene = ar.call("load_car_scene_or_null") as PackedScene if ar != null else null
 	if custom_scene != null:
 		var inst := custom_scene.instantiate()
 		add_child(inst)
@@ -40,12 +47,17 @@ func _build_visual() -> void:
 
 func _setup_custom_glb(root_node: Node) -> void:
 	var found_wheels: Dictionary = {}
+	var found_pivots: Dictionary = {}
 	var stack: Array[Node] = [root_node]
 	while not stack.is_empty():
 		var cur: Node = stack.pop_back()
 		var lname := cur.name.to_lower()
 		if cur is Node3D:
-			if "wheel_fl" in lname:
+			if "wheelpivot_fl" in lname:
+				found_pivots["fl"] = cur
+			elif "wheelpivot_fr" in lname:
+				found_pivots["fr"] = cur
+			elif "wheel_fl" in lname:
 				found_wheels["fl"] = cur
 			elif "wheel_fr" in lname:
 				found_wheels["fr"] = cur
@@ -53,6 +65,8 @@ func _setup_custom_glb(root_node: Node) -> void:
 				found_wheels["rl"] = cur
 			elif "wheel_rr" in lname:
 				found_wheels["rr"] = cur
+			elif "drs_flap" in lname and _drs_flap == null:
+				_drs_flap = cur as Node3D
 		if cur is MeshInstance3D:
 			var mi := cur as MeshInstance3D
 			var mat_count := mi.get_surface_override_material_count()
@@ -61,10 +75,14 @@ func _setup_custom_glb(root_node: Node) -> void:
 			for s: int in range(mat_count):
 				var mat: Material = mi.get_active_material(s)
 				if mat is StandardMaterial3D:
+					var mname := mat.resource_name.to_lower()
 					var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
 					mi.set_surface_override_material(s, dup)
-					var mname := dup.resource_name.to_lower()
-					if "secondary" in mname or "wing" in mname:
+					if "tire_ring" in mname:
+						_glb_tire_ring_mats.append(dup)
+					elif "brake_light" in mname:
+						_brake_light_mat = dup
+					elif "secondary" in mname or "wing" in mname:
 						_glb_secondary_mats.append(dup)
 					elif "accent" in mname or "trim" in mname:
 						_glb_accent_mats.append(dup)
@@ -78,7 +96,20 @@ func _setup_custom_glb(root_node: Node) -> void:
 			var wnode: Node3D = found_wheels[key] as Node3D
 			_wheel_hubs.append(wnode)
 			if key in ["fl", "fr"]:
-				_front_pivots.append(wnode)
+				if found_pivots.has(key):
+					_front_pivots.append(found_pivots[key] as Node3D)
+				else:
+					# Wrap wheel in a dedicated pivot so steering (Y) and spinning (X) never conflict.
+					var parent_node := wnode.get_parent()
+					if parent_node != null:
+						var pivot := Node3D.new()
+						pivot.name = "WheelPivot_%s" % key.to_upper()
+						pivot.transform = wnode.transform
+						parent_node.add_child(pivot)
+						parent_node.remove_child(wnode)
+						wnode.transform = Transform3D.IDENTITY
+						pivot.add_child(wnode)
+						_front_pivots.append(pivot)
 
 
 func _build_procedural_car() -> void:
@@ -129,7 +160,7 @@ func _build_procedural_car() -> void:
 	tire_mat.roughness = 0.88
 
 	_tire_ring_mat = StandardMaterial3D.new()
-	var init_ring_col: Color = COMPOUND_COLORS.get(_compound, Color("#FACC15")) as Color
+	var init_ring_col: Color = _compound_color(_compound)
 	_tire_ring_mat.albedo_color = init_ring_col
 	_tire_ring_mat.roughness = 0.35
 	_tire_ring_mat.emission_enabled = true
@@ -276,6 +307,36 @@ func _build_procedural_car() -> void:
 	_add_box("TCamStem", Vector3(0.05, 0.10, 0.08), Vector3(0.0, 1.02, 0.28), carbon_mat)
 	_add_box("TCamBar", Vector3(0.32, 0.04, 0.07), Vector3(0.0, 1.07, 0.28), _accent_mat)
 
+	# Зеркала заднего вида и антенна Пито на носовом обтекателе
+	for sx: float in [-1.0, 1.0]:
+		var sfx := "L" if sx < 0.0 else "R"
+		_add_box("MirrorStay_%s" % sfx, Vector3(0.22, 0.025, 0.05), Vector3(sx * 0.36, 0.62, -0.52), carbon_mat)
+		_add_box("Mirror_%s" % sfx, Vector3(0.16, 0.06, 0.12), Vector3(sx * 0.46, 0.65, -0.52), _accent_mat)
+		_add_box("MirrorGlass_%s" % sfx, Vector3(0.13, 0.045, 0.02), Vector3(sx * 0.46, 0.65, -0.455), chrome_mat)
+	var pitot_v := MeshInstance3D.new()
+	pitot_v.name = "PitotTube"
+	var pv_m := CylinderMesh.new()
+	pv_m.top_radius = 0.008
+	pv_m.bottom_radius = 0.012
+	pv_m.height = 0.16
+	pv_m.radial_segments = 8
+	pitot_v.mesh = pv_m
+	pitot_v.position = Vector3(0.0, 0.42, -1.65)
+	pitot_v.material_override = chrome_mat
+	add_child(pitot_v)
+	var pitot_h := MeshInstance3D.new()
+	pitot_h.name = "PitotTubeTip"
+	var ph_m := CylinderMesh.new()
+	ph_m.top_radius = 0.007
+	ph_m.bottom_radius = 0.007
+	ph_m.height = 0.14
+	ph_m.radial_segments = 8
+	pitot_h.mesh = ph_m
+	pitot_h.rotation_degrees.x = 90.0
+	pitot_h.position = Vector3(0.0, 0.49, -1.71)
+	pitot_h.material_override = chrome_mat
+	add_child(pitot_h)
+
 	# 5. Многоэлементное переднее крыло со стреловидностью и торцевыми пластинами
 	for sx: float in [-1.0, 1.0]:
 		var sfx := "L" if sx < 0.0 else "R"
@@ -298,13 +359,16 @@ func _build_procedural_car() -> void:
 		var sfx := "L" if sx < 0.0 else "R"
 		_add_box("RearEndplate%s" % sfx, Vector3(0.05, 0.62, 0.54), Vector3(sx * 0.58, 0.70, 2.06), _secondary_mat)
 
-	# Задний LED-фонарь (тормоз / ERS)
+	# Задний LED-фонарь (тормоз / ERS) и полосы безопасности на торцевых пластинах
 	_brake_light_mat = StandardMaterial3D.new()
 	_brake_light_mat.albedo_color = Color(0.88, 0.08, 0.08)
 	_brake_light_mat.emission_enabled = true
 	_brake_light_mat.emission = Color(0.95, 0.05, 0.05)
 	_brake_light_mat.emission_energy_multiplier = 0.5
 	_add_box("RearLight", Vector3(0.12, 0.16, 0.08), Vector3(0.0, 0.34, 2.13), _brake_light_mat)
+	for sx: float in [-1.0, 1.0]:
+		var sfx := "L" if sx < 0.0 else "R"
+		_add_box("RearEndplateLED_%s" % sfx, Vector3(0.03, 0.38, 0.03), Vector3(sx * 0.58, 0.72, 2.34), _brake_light_mat)
 
 	# 7. Двойные поперечные рычаги подвески и 4 высокополигональных колеса
 	var susp_configs: Array[Dictionary] = [
@@ -371,7 +435,7 @@ func _build_procedural_car() -> void:
 		rim.material_override = chrome_mat
 		spin_hub.add_child(rim)
 
-		# Цветное кольцо Pirelli с внешней и внутренней боковины
+		# Цветное кольцо Pirelli с внешней и внутренней боковины + центральная гайка
 		var outer_sign := -1.0 if (i % 2 == 0) else 1.0
 		var ring_mi := MeshInstance3D.new()
 		ring_mi.name = "TireRing"
@@ -380,6 +444,19 @@ func _build_procedural_car() -> void:
 		ring_mi.position = Vector3(outer_sign * 0.175, 0.0, 0.0)
 		ring_mi.material_override = _tire_ring_mat
 		spin_hub.add_child(ring_mi)
+
+		var nut_mi := MeshInstance3D.new()
+		nut_mi.name = "WheelNut"
+		var nut_m := CylinderMesh.new()
+		nut_m.top_radius = 0.055
+		nut_m.bottom_radius = 0.068
+		nut_m.height = 0.08
+		nut_m.radial_segments = 6
+		nut_mi.mesh = nut_m
+		nut_mi.rotation_degrees = Vector3(0, 0, 90)
+		nut_mi.position = Vector3(outer_sign * 0.19, 0.0, 0.0)
+		nut_mi.material_override = _accent_mat
+		spin_hub.add_child(nut_mi)
 
 		# Многоспицевые крестовины на диске, чтобы вращение колёс чётко считывалось
 		for ang: float in [0.0, 60.0, 120.0]:
@@ -498,9 +575,13 @@ func apply_team_colors(colors: Dictionary) -> void:
 
 func set_tire_compound(compound: String) -> void:
 	_compound = compound
+	var c: Color = _compound_color(compound)
+	for m: StandardMaterial3D in _glb_tire_ring_mats:
+		m.albedo_color = c
+		m.emission_enabled = true
+		m.emission = c
 	if _tire_ring_mat == null:
 		return
-	var c: Color = COMPOUND_COLORS.get(compound, Color("#FACC15")) as Color
 	_tire_ring_mat.albedo_color = c
 	_tire_ring_mat.emission = c
 

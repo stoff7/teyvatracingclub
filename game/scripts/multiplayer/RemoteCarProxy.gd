@@ -30,10 +30,13 @@ var current_speed: float = 0.0
 var steer_val: float = 0.0
 var braking: bool = false
 var drs_active: bool = false
+var visual_reversed: bool = false
+var _visual_reverse_yaw: float = 0.0
 var estimated_velocity: Vector3 = Vector3.ZERO
 
 var car_visual: F1CarVisual
 var name_label: Label3D
+var engine_audio_3d: OpponentEngineAudio3D = null
 
 var _snapshots: Array[Dictionary] = []
 var _last_rank: int = -1
@@ -57,6 +60,10 @@ func _ready() -> void:
 	name_label.fixed_size = false
 	add_child(name_label)
 
+	engine_audio_3d = OpponentEngineAudio3D.new()
+	engine_audio_3d.name = "OpponentEngineAudio3D"
+	add_child(engine_audio_3d)
+
 
 func configure(entry: Dictionary, team: Dictionary) -> void:
 	peer_id = int(entry.get("peer_id", 0))
@@ -76,7 +83,7 @@ func configure(entry: Dictionary, team: Dictionary) -> void:
 
 	if name_label != null:
 		name_label.text = display_name if is_bot else ("★ " + display_name)
-		name_label.modulate = Color("#CBD5E1") if is_bot else Color("#FDE047")
+		name_label.modulate = TRCTheme.TEXT_MUTED if is_bot else TRCTheme.GOLD_BRIGHT
 		name_label.font_size = 32 if is_bot else 42
 
 
@@ -89,6 +96,8 @@ func place_on_grid(xf: Transform3D, grid_slot: int) -> void:
 	progress = 0.98
 	total_progress = -0.02
 	current_lap = 0
+	finished = false
+	visible = true
 
 
 func push_snapshot(snap: Dictionary, now_sec: float = -1.0) -> void:
@@ -99,6 +108,7 @@ func push_snapshot(snap: Dictionary, now_sec: float = -1.0) -> void:
 	var str_v := float(snap.get("steer", 0.0))
 	var brk := bool(snap.get("braking", false))
 	var drs := bool(snap.get("drs", false))
+	var rev := bool(snap.get("visual_reversed", visual_reversed))
 
 	var new_comp := str(snap.get("compound", compound))
 	if new_comp != "" and new_comp != compound:
@@ -108,6 +118,12 @@ func push_snapshot(snap: Dictionary, now_sec: float = -1.0) -> void:
 
 	on_pit = bool(snap.get("on_pit", on_pit))
 	finished = bool(snap.get("finished", finished))
+	if finished:
+		visible = false
+		if engine_audio_3d != null:
+			engine_audio_3d.update_opponent_audio(0.0, false)
+	else:
+		visible = true
 	finish_time = float(snap.get("finish_time", finish_time))
 	progress = float(snap.get("progress", progress))
 	total_progress = float(snap.get("total_progress", total_progress))
@@ -128,6 +144,7 @@ func push_snapshot(snap: Dictionary, now_sec: float = -1.0) -> void:
 		"steer": str_v,
 		"braking": brk,
 		"drs": drs,
+		"rev": rev,
 	})
 	while _snapshots.size() > MAX_BUFFER_LEN:
 		_snapshots.pop_front()
@@ -139,9 +156,15 @@ func push_snapshot(snap: Dictionary, now_sec: float = -1.0) -> void:
 		steer_val = str_v
 		braking = brk
 		drs_active = drs
+		visual_reversed = rev
 
 
 func step_proxy(delta: float, now_sec: float = -1.0) -> void:
+	if finished:
+		visible = false
+		if engine_audio_3d != null:
+			engine_audio_3d.update_opponent_audio(0.0, false)
+		return
 	if _snapshots.is_empty():
 		if car_visual != null:
 			car_visual.update_visuals(delta, 0.0, 0.0, false, false)
@@ -156,6 +179,7 @@ func step_proxy(delta: float, now_sec: float = -1.0) -> void:
 	var target_steer: float = steer_val
 	var target_brk: bool = braking
 	var target_drs: bool = drs_active
+	var target_rev: bool = visual_reversed
 
 	var count := _snapshots.size()
 	var first := _snapshots[0]
@@ -170,6 +194,7 @@ func step_proxy(delta: float, now_sec: float = -1.0) -> void:
 		target_steer = float(first["steer"])
 		target_brk = bool(first["braking"])
 		target_drs = bool(first["drs"])
+		target_rev = bool(first.get("rev", visual_reversed))
 		var fwd := Vector3(-sin(target_rot_y), 0.0, -cos(target_rot_y))
 		estimated_velocity = fwd * target_spd
 	elif render_t <= last_t:
@@ -192,6 +217,7 @@ func step_proxy(delta: float, now_sec: float = -1.0) -> void:
 		target_steer = lerpf(float(a["steer"]), float(b["steer"]), u)
 		target_brk = bool(b["braking"])
 		target_drs = bool(b["drs"])
+		target_rev = bool(b.get("rev", visual_reversed))
 		estimated_velocity = (pb - pa) / maxf(0.001, tb - ta)
 	else:
 		# Ограниченная экстраполяция при задержке пакета (до MAX_EXTRAP_SEC)
@@ -201,6 +227,7 @@ func step_proxy(delta: float, now_sec: float = -1.0) -> void:
 		target_steer = float(last["steer"])
 		target_brk = bool(last["braking"])
 		target_drs = bool(last["drs"])
+		target_rev = bool(last.get("rev", visual_reversed))
 		var fwd := Vector3(-sin(target_rot_y), 0.0, -cos(target_rot_y))
 		estimated_velocity = fwd * target_spd
 		target_pos = (last["pos"] as Vector3) + estimated_velocity * extrap_dt
@@ -212,8 +239,12 @@ func step_proxy(delta: float, now_sec: float = -1.0) -> void:
 	steer_val = lerpf(steer_val, target_steer, blend)
 	braking = target_brk
 	drs_active = target_drs
+	visual_reversed = target_rev
 
 	if car_visual != null:
+		var target_rev_yaw := PI if visual_reversed else 0.0
+		_visual_reverse_yaw = lerp_angle(_visual_reverse_yaw, target_rev_yaw, 1.0 - exp(-7.5 * delta))
+		car_visual.rotation.y = _visual_reverse_yaw
 		car_visual.update_visuals(delta, current_speed, steer_val, braking, drs_active)
 
 

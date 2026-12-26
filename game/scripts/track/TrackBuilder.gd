@@ -68,6 +68,63 @@ func build_from_track_id(id: String, curve_only: bool = false) -> void:
 	_build_road_curbs_and_barriers()
 	_build_start_gantry()
 	_build_scenery_props()
+	var gs := get_node_or_null("/root/GraphicsSettings")
+	if gs != null and gs.has_method("get_preset_config"):
+		apply_graphics_settings(gs.call("get_preset_config") as Dictionary)
+
+
+func apply_graphics_settings(cfg: Dictionary) -> void:
+	if _generated_root == null or not is_instance_valid(_generated_root):
+		return
+	var foliage_density := clampf(float(cfg.get("foliage_density", 1.0)), 0.0, 1.0)
+	var crowd_density := clampf(float(cfg.get("crowd_density", 1.0)), 0.0, 1.0)
+	var clouds_mode := str(cfg.get("clouds_mode", "full"))
+	var aurora_enabled := bool(cfg.get("aurora_enabled", true))
+	_apply_graphics_recursive(_generated_root, foliage_density, crowd_density, clouds_mode, aurora_enabled)
+
+
+func _apply_graphics_recursive(
+	node: Node,
+	foliage_density: float,
+	crowd_density: float,
+	clouds_mode: String,
+	aurora_enabled: bool
+) -> void:
+	if node is MultiMeshInstance3D:
+		var mmi := node as MultiMeshInstance3D
+		if mmi.multimesh != null:
+			var total := mmi.multimesh.instance_count
+			var n_name := String(node.name)
+			if n_name == "CloudLayer":
+				if clouds_mode == "off":
+					mmi.visible = false
+					mmi.multimesh.visible_instance_count = 0
+				elif clouds_mode == "simple":
+					mmi.visible = true
+					mmi.multimesh.visible_instance_count = maxi(1, int(round(float(total) * 0.45))) if total > 0 else 0
+				else:
+					mmi.visible = true
+					mmi.multimesh.visible_instance_count = -1
+			elif (
+				n_name.begins_with("TreeTrunks_")
+				or n_name.begins_with("TreeCanopies_")
+				or n_name == "BiomeBushes"
+				or n_name == "BiomeRocks"
+			):
+				if foliage_density >= 0.999:
+					mmi.multimesh.visible_instance_count = -1
+				else:
+					mmi.multimesh.visible_instance_count = maxi(1, int(round(float(total) * foliage_density))) if total > 0 else 0
+			elif n_name == "SpectatorCrowd" or n_name.begins_with("SideSpectators"):
+				if crowd_density >= 0.999:
+					mmi.multimesh.visible_instance_count = -1
+				else:
+					mmi.multimesh.visible_instance_count = maxi(1, int(round(float(total) * crowd_density))) if total > 0 else 0
+	if String(node.name).begins_with("AuroraRibbon_"):
+		if node is Node3D:
+			(node as Node3D).visible = aurora_enabled
+	for child: Node in node.get_children():
+		_apply_graphics_recursive(child, foliage_density, crowd_density, clouds_mode, aurora_enabled)
 
 
 func _clear_generated() -> void:
@@ -417,14 +474,25 @@ func _build_road_curbs_and_barriers() -> void:
 	var asphalt_n := TrackMaterialLibrary.get_asphalt_normal_texture()
 
 	_base_asphalt_color = Color.from_string(str(track_config.get("asphalt_color", "#262930")), Color(0.15, 0.16, 0.19))
-	_road_mat = _finalize_mesh(st_road, "RoadMesh", _base_asphalt_color, 0.85, _get_asphalt_texture())
+	var asphalt_pbr := TrackMaterialLibrary.get_asphalt_pbr_set()
+	var asphalt_alb: Texture2D = asphalt_pbr["albedo"] if asphalt_pbr.has("albedo") else _get_asphalt_texture()
+	var asphalt_nrm: Texture2D = asphalt_pbr["normal"] if asphalt_pbr.has("normal") else asphalt_n
+	var road_col := _base_asphalt_color.lerp(Color.WHITE, 0.55) if asphalt_pbr.has("albedo") else _base_asphalt_color
+	var pit_col := _base_asphalt_color.darkened(0.08).lerp(Color.WHITE, 0.50) if asphalt_pbr.has("albedo") else _base_asphalt_color.darkened(0.08)
+	_road_mat = _finalize_mesh(st_road, "RoadMesh", road_col, 0.85, asphalt_alb)
 	_road_mat.normal_enabled = true
-	_road_mat.normal_texture = asphalt_n
-	_road_mat.normal_scale = 0.32
-	_pit_lane_mat = _finalize_mesh(st_pit_road, "PitLaneRoadMesh", _base_asphalt_color.darkened(0.08), 0.82, _get_asphalt_texture())
+	_road_mat.normal_texture = asphalt_nrm
+	_road_mat.normal_scale = 0.55 if asphalt_pbr.has("normal") else 0.32
+	if asphalt_pbr.has("roughness"):
+		_road_mat.roughness_texture = asphalt_pbr["roughness"] as Texture2D
+		_road_mat.roughness = 1.0
+	_pit_lane_mat = _finalize_mesh(st_pit_road, "PitLaneRoadMesh", pit_col, 0.82, asphalt_alb)
 	_pit_lane_mat.normal_enabled = true
-	_pit_lane_mat.normal_texture = asphalt_n
-	_pit_lane_mat.normal_scale = 0.30
+	_pit_lane_mat.normal_texture = asphalt_nrm
+	_pit_lane_mat.normal_scale = 0.50 if asphalt_pbr.has("normal") else 0.30
+	if asphalt_pbr.has("roughness"):
+		_pit_lane_mat.roughness_texture = asphalt_pbr["roughness"] as Texture2D
+		_pit_lane_mat.roughness = 1.0
 
 	var runoff_inst := MeshInstance3D.new()
 	runoff_inst.name = "RunoffMesh"
@@ -543,10 +611,12 @@ static func _get_asphalt_texture() -> ImageTexture:
 			var u := float(x) / float(w)
 			var hash_v := ((x * 73856093) ^ (y * 19349663) ^ ((x + y) * 83492791)) & 255
 			var grain := 0.88 + (float(hash_v) / 255.0) * 0.14
-			# Прорезиненная гоночная траектория по центру полотна
+			# Прорезиненная гоночная траектория + мягкое затемнение краёв полотна
 			var center_dist := absf(u - 0.5)
-			var groove := 1.0 - maxf(0.0, 1.0 - center_dist / 0.28) * 0.18
-			var lum := clampf(grain * groove, 0.65, 1.0)
+			var groove := 1.0 - maxf(0.0, 1.0 - center_dist / 0.26) * 0.20
+			var edge_shade := 1.0 - clampf((center_dist - 0.36) / 0.14, 0.0, 1.0) * 0.14
+			var agg := 1.0 if ((hash_v & 31) > 2) else 0.90
+			var lum := clampf(grain * groove * edge_shade * agg, 0.60, 1.0)
 			img.set_pixel(x, y, Color(lum, lum, lum, 1.0))
 	img.generate_mipmaps()
 	_cached_asphalt_tex = ImageTexture.create_from_image(img)
@@ -574,6 +644,8 @@ func _build_sponsor_arches() -> void:
 	var arch_mat := _make_mat(accent_col, 0.50)
 	var pillar_mat := _make_mat(Color(0.16, 0.19, 0.25), 0.65)
 	var span_w := (_wall_offset + 1.0) * 2.0
+	var concrete_mat := _make_mat(Color(0.36, 0.39, 0.44), 0.90)
+	var trim_led_mat := _make_mat(accent_col, 0.25, 1.3)
 	var arch_ts: Array[float] = [0.25, 0.52, 0.78]
 	for idx: int in range(arch_ts.size()):
 		var t_pos := arch_ts[idx]
@@ -583,15 +655,23 @@ func _build_sponsor_arches() -> void:
 		arch.transform = xf
 		_generated_root.add_child(arch)
 		for sx: float in [-1.0, 1.0]:
-			_add_box_part(arch, Vector3(0.65, 6.2, 0.65), Vector3((_wall_offset + 0.5) * sx, 3.1, 0.0), pillar_mat)
-		_add_box_part(arch, Vector3(span_w, 1.15, 0.75), Vector3(0.0, 6.0, 0.0), arch_mat)
-		var lbl := Label3D.new()
-		lbl.text = "TEYVAT RACING CLUB • %s" % str(track_config.get("nation", "TEYVAT")).to_upper()
-		lbl.font_size = 64
-		lbl.pixel_size = 0.014
-		lbl.position = Vector3(0.0, 6.0, 0.42)
-		lbl.modulate = Color("#FEF08A")
-		arch.add_child(lbl)
+			var px := (_wall_offset + 0.5) * sx
+			_add_box_part(arch, Vector3(1.35, 0.75, 1.35), Vector3(px, 0.38, 0.0), concrete_mat)
+			_add_box_part(arch, Vector3(0.68, 6.2, 0.68), Vector3(px, 3.1, 0.0), pillar_mat)
+			_add_box_part(arch, Vector3(0.35, 5.4, 0.35), Vector3(px - sx * 0.55, 3.4, 0.0), pillar_mat)
+		_add_box_part(arch, Vector3(span_w, 1.35, 1.15), Vector3(0.0, 6.05, 0.0), arch_mat)
+		_add_box_part(arch, Vector3(span_w + 0.4, 0.22, 1.42), Vector3(0.0, 6.82, 0.0), pillar_mat)
+		_add_box_part(arch, Vector3(span_w + 0.2, 0.14, 1.28), Vector3(0.0, 5.32, 0.0), trim_led_mat)
+		for side_z: float in [0.62, -0.62]:
+			var lbl := Label3D.new()
+			lbl.text = "TEYVAT RACING CLUB • %s" % str(track_config.get("nation", "TEYVAT")).to_upper()
+			lbl.font_size = 64
+			lbl.pixel_size = 0.014
+			lbl.position = Vector3(0.0, 6.05, side_z)
+			if side_z < 0.0:
+				lbl.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+			lbl.modulate = Color("#FEF08A")
+			arch.add_child(lbl)
 
 
 func _pit_inner_x(t: float, half_road: float) -> float:
@@ -740,11 +820,25 @@ func _build_pit_garages() -> void:
 			_add_cyl_part(garage, 0.18, 0.22, 1.25, Vector3(22.6, 0.65, mz), prim_mat, 8)
 			_add_sphere_part(garage, 0.19, Vector3(22.6, 1.48, mz), sec_mat)
 
-		# Капитанский мостик (Pit Wall Desk) с экранами телеметрии на x = 9.6
+		# Капитанский мостик (Pit Wall Desk) с экранами телеметрии и навесом на x = 9.6
 		var desk := _add_box_ret(garage, "PitWallDesk", Vector3(0.95, 1.45, 5.2), Vector3(9.6, 1.65, 0.0), wall_mat)
 		desk.get_child_count()
 		for scr: int in range(3):
 			_add_box_part(garage, Vector3(0.12, 0.48, 0.95), Vector3(10.08, 2.0, -1.4 + float(scr) * 1.4), screen_mat)
+		_add_box_part(garage, Vector3(1.55, 0.16, 5.5), Vector3(9.6, 3.25, 0.0), prim_mat)
+		for pz: float in [-2.4, 2.4]:
+			_add_cyl_part(garage, 0.06, 0.07, 1.15, Vector3(9.6, 2.7, pz), dark_mat, 6)
+
+		# Поворотная штанга пит-стопа (Pit Boom) над рабочей зоной бокса
+		var boom_len := maxf(2.0, 23.8 - PIT_BOX_X)
+		var boom_cx := PIT_BOX_X + boom_len * 0.5
+		_add_box_part(garage, Vector3(boom_len, 0.14, 0.22), Vector3(boom_cx, 3.45, -1.6), prim_mat)
+		_add_box_part(garage, Vector3(boom_len, 0.08, 0.12), Vector3(boom_cx, 3.36, -1.6), bay_led_mat)
+		_add_cyl_part(garage, 0.05, 0.05, 1.15, Vector3(PIT_BOX_X, 2.88, -1.6), dark_mat, 6)
+
+		# Светофор выезда из бокса (gantry light)
+		_add_box_part(garage, Vector3(0.24, 0.65, 0.24), Vector3(PIT_BOX_X + 2.2, 3.05, 2.8), dark_mat)
+		_add_sphere_part(garage, 0.10, Vector3(PIT_BOX_X + 2.05, 3.16, 2.8), bay_led_mat)
 
 		# Разметка пит-бокса в рабочей полосе пит-лейна (PIT_BOX_X)
 		var pad := MeshInstance3D.new()
@@ -847,40 +941,61 @@ func _build_start_gantry() -> void:
 		_add_box_part(gbox, Vector3(0.16, 0.015, 2.2), Vector3(1.05, 0.0, -1.2), grid_line_mat)
 		_generated_root.add_child(gbox)
 
-	# Опоры и перекладина арки
-	var pillar_mat := StandardMaterial3D.new()
-	pillar_mat.albedo_color = Color(0.12, 0.14, 0.18)
+	# Опоры и перекладина стартовой арки с фермами и вывеской
+	var accent_col := Color.from_string(str(track_config.get("curb_primary", "#DC2626")), Color.RED)
+	var pillar_mat := _make_mat(Color(0.12, 0.14, 0.18), 0.58)
+	var concrete_mat := _make_mat(Color(0.36, 0.39, 0.44), 0.88)
+	var gantry_accent_mat := _make_mat(accent_col, 0.30, 0.85)
 	for sx: float in [-1.0, 1.0]:
+		var px := (_wall_offset + 0.5) * sx
+		_add_box_part(gantry, Vector3(1.55, 0.85, 1.55), Vector3(px, 0.42, 0), concrete_mat)
 		var p_mesh := BoxMesh.new()
-		p_mesh.size = Vector3(1.0, 7.5, 1.0)
+		p_mesh.size = Vector3(1.0, 7.6, 1.0)
 		var p_inst := MeshInstance3D.new()
 		p_inst.mesh = p_mesh
-		p_inst.position = Vector3((_wall_offset + 0.5) * sx, 3.75, 0)
+		p_inst.position = Vector3(px, 3.8, 0)
 		p_inst.material_override = pillar_mat
 		gantry.add_child(p_inst)
+		_add_box_part(gantry, Vector3(0.28, 6.2, 0.28), Vector3(px - sx * 0.65, 4.2, 0.0), pillar_mat)
 
+	var bar_w := (_wall_offset + 1.0) * 2.0
 	var bar_mesh := BoxMesh.new()
-	bar_mesh.size = Vector3((_wall_offset + 1.0) * 2.0, 1.4, 1.2)
+	bar_mesh.size = Vector3(bar_w, 1.55, 1.35)
 	var bar_inst := MeshInstance3D.new()
 	bar_inst.mesh = bar_mesh
-	bar_inst.position = Vector3(0, 7.2, 0)
+	bar_inst.position = Vector3(0, 7.25, 0)
 	bar_inst.material_override = pillar_mat
 	gantry.add_child(bar_inst)
+	_add_box_part(gantry, Vector3(bar_w + 0.3, 0.22, 1.55), Vector3(0, 8.12, 0), gantry_accent_mat)
+	_add_box_part(gantry, Vector3(bar_w + 0.3, 0.14, 1.45), Vector3(0, 6.44, 0), gantry_accent_mat)
 
-	# 5 стартовых огней (управляются через set_start_lights)
+	var sf_lbl := Label3D.new()
+	sf_lbl.text = "TEYVAT GP • START / FINISH"
+	sf_lbl.font_size = 54
+	sf_lbl.pixel_size = 0.012
+	sf_lbl.position = Vector3(0.0, 8.55, 0.0)
+	sf_lbl.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	sf_lbl.modulate = Color("#F8FAFC")
+	gantry.add_child(sf_lbl)
+
+	# 5 двойных блоков стартовых огней в козырьках (управляются через set_start_lights)
 	_start_light_mats.clear()
 	for i: int in range(5):
+		var lx := (i - 2) * 1.4
+		_add_box_part(gantry, Vector3(0.86, 1.32, 0.42), Vector3(lx, 7.25, 0.66), pillar_mat)
+		_add_box_part(gantry, Vector3(0.92, 0.12, 0.56), Vector3(lx, 7.90, 0.78), pillar_mat)
 		var light_mat := StandardMaterial3D.new()
 		light_mat.albedo_color = Color(0.15, 0.15, 0.17)
 		light_mat.emission_enabled = true
 		light_mat.emission = Color(0.0, 0.0, 0.0)
-		var l_mesh := SphereMesh.new()
-		l_mesh.radius = 0.28
-		var l_inst := MeshInstance3D.new()
-		l_inst.mesh = l_mesh
-		l_inst.position = Vector3((i - 2) * 1.4, 7.2, 0.7)
-		l_inst.material_override = light_mat
-		gantry.add_child(l_inst)
+		for dy: float in [-0.28, 0.28]:
+			var l_mesh := SphereMesh.new()
+			l_mesh.radius = 0.22
+			var l_inst := MeshInstance3D.new()
+			l_inst.mesh = l_mesh
+			l_inst.position = Vector3(lx, 7.25 + dy, 0.88)
+			l_inst.material_override = light_mat
+			gantry.add_child(l_inst)
 		_start_light_mats.append(light_mat)
 	set_start_lights(0, true)
 

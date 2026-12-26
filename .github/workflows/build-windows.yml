@@ -1,0 +1,61 @@
+name: Build Windows x64
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: "4.8"
+  GODOT_RELEASE: "4.8-stable"
+  GODOT_TEMPLATE_DIR: "4.8.stable"
+
+jobs:
+  build-windows:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Godot binaries and export templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/godot
+            ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
+          key: godot-${{ env.GODOT_RELEASE }}-linux-win-templates
+
+      - name: Install Godot and Windows export templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/godot ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
+          wget -q "https://github.com/godotengine/godot/releases/download/${{ env.GODOT_RELEASE }}/Godot_v${{ env.GODOT_RELEASE }}_linux.x86_64.zip" -O /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          mv /tmp/godot/Godot_v${{ env.GODOT_RELEASE }}_linux.x86_64 /tmp/godot/godot
+          chmod +x /tmp/godot/godot
+          wget -q "https://github.com/godotengine/godot/releases/download/${{ env.GODOT_RELEASE }}/Godot_v${{ env.GODOT_RELEASE }}_export_templates.tpz" -O /tmp/templates.tpz
+          unzip -q /tmp/templates.tpz -d /tmp/templates_out
+          mv /tmp/templates_out/templates/* ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}/
+          rm -rf /tmp/godot.zip /tmp/templates.tpz /tmp/templates_out
+
+      - name: Import project and run headless validation
+        run: |
+          /tmp/godot/godot --headless --path game --import --quit
+          /tmp/godot/godot --headless --path game --quit
+          /tmp/godot/godot --headless --path game --script res://tests/validate_project.gd
+
+      - name: Export Windows x64 executable
+        run: |
+          mkdir -p build/windows
+          /tmp/godot/godot --headless --path game --export-release "Windows Desktop" ../build/windows/TeyvatRacingClub.exe
+          (cd build/windows && zip -9 ../TeyvatRacingClub-Windows-x64.zip TeyvatRacingClub.exe)
+          ls -lh build/windows/TeyvatRacingClub.exe build/TeyvatRacingClub-Windows-x64.zip
+
+      - name: Upload Windows build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TeyvatRacingClub-Windows-x64
+          path: build/TeyvatRacingClub-Windows-x64.zip

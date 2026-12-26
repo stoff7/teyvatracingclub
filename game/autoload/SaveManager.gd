@@ -67,6 +67,7 @@ func save_profile(path: String = SAVE_PATH) -> bool:
 		"assists": GameState.assists,
 		"chocolate_debt": GameState.chocolate_debt,
 		"chocolate_log": GameState.chocolate_log,
+		"free_replays_used": GameState.free_replays_used.duplicate(true),
 		"story_flags": GameState.story_flags,
 		"car_upgrades": GameState.car_upgrades,
 		"in_career_mode": GameState.in_career_mode,
@@ -111,6 +112,10 @@ func load_profile(path: String = SAVE_PATH) -> bool:
 		GameState.chocolate_log = (data["chocolate_log"] as Array).duplicate(true)
 	else:
 		GameState.chocolate_log = []
+	if data.get("free_replays_used") is Dictionary:
+		GameState.free_replays_used = (data["free_replays_used"] as Dictionary).duplicate(true)
+	else:
+		GameState.free_replays_used = {}
 	if data.get("story_flags") is Dictionary:
 		GameState.story_flags = (data["story_flags"] as Dictionary).duplicate(true)
 	if data.get("car_upgrades") is Dictionary:
@@ -180,6 +185,9 @@ func save_settings(path: String = SETTINGS_PATH) -> bool:
 		"master_volume": AudioManager.master_volume,
 		"music_volume": AudioManager.music_volume,
 		"sfx_volume": AudioManager.sfx_volume,
+		"engine_volume": AudioManager.engine_volume,
+		"ui_volume": AudioManager.ui_volume,
+		"jingles_volume": AudioManager.jingles_volume,
 		"text_speed": GameState.text_speed,
 		"auto_speed": GameState.auto_speed,
 		"fullscreen": GameState.fullscreen,
@@ -187,6 +195,7 @@ func save_settings(path: String = SETTINGS_PATH) -> bool:
 		"assists": GameState.assists,
 		"multiplayer_server_url": GameState.multiplayer_server_url,
 		"multiplayer_nickname": GameState.multiplayer_nickname,
+		"graphics": GraphicsSettings.to_dict(),
 	}
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -197,13 +206,20 @@ func save_settings(path: String = SETTINGS_PATH) -> bool:
 
 func load_settings(path: String = SETTINGS_PATH) -> bool:
 	if not FileAccess.file_exists(path):
+		GraphicsSettings.preset = GraphicsSettings.detect_default_preset()
+		GraphicsSettings.apply_all()
 		return false
 	var data := _read_save_dict(path)
 	if data.is_empty():
+		GraphicsSettings.preset = GraphicsSettings.detect_default_preset()
+		GraphicsSettings.apply_all()
 		return false
 	AudioManager.master_volume = float(data.get("master_volume", 0.85))
 	AudioManager.music_volume = float(data.get("music_volume", 0.70))
 	AudioManager.sfx_volume = float(data.get("sfx_volume", 0.85))
+	AudioManager.engine_volume = float(data.get("engine_volume", 0.85))
+	AudioManager.ui_volume = float(data.get("ui_volume", 0.85))
+	AudioManager.jingles_volume = float(data.get("jingles_volume", 0.85))
 	AudioManager.apply_volumes()
 	GameState.text_speed = int(data.get("text_speed", 2))
 	GameState.auto_speed = float(data.get("auto_speed", 2.5))
@@ -216,7 +232,12 @@ func load_settings(path: String = SETTINGS_PATH) -> bool:
 				GameState.assists[ak] = bool(loaded_assists[ak])
 	GameState.multiplayer_server_url = str(data.get("multiplayer_server_url", ""))
 	GameState.multiplayer_nickname = str(data.get("multiplayer_nickname", ""))
+	if data.get("graphics") is Dictionary:
+		GraphicsSettings.from_dict(data["graphics"] as Dictionary)
+	else:
+		GraphicsSettings.preset = GraphicsSettings.detect_default_preset()
 	GameState.apply_display_settings()
+	GraphicsSettings.apply_all()
 	return true
 
 

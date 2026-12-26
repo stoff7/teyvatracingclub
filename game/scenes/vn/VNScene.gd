@@ -1,5 +1,5 @@
 extends Control
-## Движок визуальной новеллы в стиле Modern Anime Glass-Tech.
+## Движок визуальной новеллы в стиле «Паддок» (docs/UI_DESIGN_SYSTEM.md §8.2, вариант A: PARCHMENT).
 
 var _dialogue_data: Dictionary = {}
 var _current_node: String = "start"
@@ -7,22 +7,42 @@ var _step_idx: int = 0
 var _steps: Array = []
 
 var _bg_container: Control
+var _location_badge: PanelContainer
+var _location_lbl: Label
 var _portrait_slots: Dictionary = {}
+var _dlg_anchor: Control
 var _speaker_panel: PanelContainer
+var _speaker_style: StyleBoxFlat
 var _speaker_lbl: Label
 var _text_lbl: RichTextLabel
 var _next_hint_lbl: Label
+var _choice_overlay: Control
 var _choice_box: VBoxContainer
 var _auto_btn: Button
+var _skip_btn: Button
+var _back_btn: Button
+var _interlude_overlay: Control
+var _interlude_kicker_lbl: Label
+var _interlude_title_lbl: Label
+var _interlude_sub_lbl: Label
+var _interlude_line_top: ColorRect
+var _interlude_line_bot: ColorRect
+var _interlude_hint_lbl: Label
 
 var _full_text: String = ""
 var _visible_chars: float = 0.0
 var _typing: bool = false
 var _waiting_choice: bool = false
+var _showing_interlude: bool = false
 var _auto_mode: bool = false
+var _skip_mode: bool = false
+var _ui_hidden: bool = false
 var _auto_timer: float = 0.0
+var _skip_timer: float = 0.0
+var _blink_time: float = 0.0
 var _last_blip_char: int = 0
 var _history: Array[Dictionary] = []
+var _say_back_stack: Array[Dictionary] = []
 var _history_overlay: Control = null
 
 
@@ -36,96 +56,110 @@ func _build_ui() -> void:
 	_bg_container = Control.new()
 	_bg_container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_bg_container)
-	GenshinTheme.create_backdrop(_bg_container, "", "Паддок Тейвата")
+	TRCTheme.create_backdrop(_bg_container, "", "")
 
-	# 3 слота портретов (left, center, right)
+	# Плашка локации — левый верх (больше не перекрывается тулбаром)
+	_location_badge = TRCTheme.make_badge(
+		"ПАДДОК ТЕЙВАТА",
+		TRCTheme.GOLD_BRIGHT,
+		Color(TRCTheme.INK_900.r, TRCTheme.INK_900.g, TRCTheme.INK_900.b, 0.86),
+		TRCTheme.GOLD_HAIRLINE,
+		"flag",
+		12,
+		6
+	)
+	_location_badge.anchor_left = 0.0
+	_location_badge.anchor_right = 0.0
+	_location_badge.anchor_top = 0.0
+	_location_badge.anchor_bottom = 0.0
+	_location_badge.offset_left = 28
+	_location_badge.offset_top = 24
+	_location_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_location_lbl = _location_badge.get_meta("label") as Label
+	add_child(_location_badge)
+
+	# 3 слота портретов (привязаны к низу экрана, уходят под окно диалога)
 	var portraits_layer := Control.new()
 	portraits_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	portraits_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(portraits_layer)
 
-	var slot_positions: Dictionary = {
-		"left": Vector2(120, 120),
-		"center": Vector2(720, 100),
-		"right": Vector2(1320, 120),
+	var slot_anchors: Dictionary = {
+		"left": {"left": 0.03, "right": 0.41, "top": 0.10, "bottom": 1.0},
+		"center": {"left": 0.31, "right": 0.69, "top": 0.10, "bottom": 1.0},
+		"right": {"left": 0.59, "right": 0.97, "top": 0.10, "bottom": 1.0},
 	}
-	for s_name: String in slot_positions.keys():
+	for s_name: String in slot_anchors.keys():
+		var a: Dictionary = slot_anchors[s_name]
 		var slot := Control.new()
-		slot.position = slot_positions[s_name]
-		slot.size = Vector2(480, 680)
+		slot.anchor_left = float(a["left"])
+		slot.anchor_right = float(a["right"])
+		slot.anchor_top = float(a["top"])
+		slot.anchor_bottom = float(a["bottom"])
+		slot.offset_left = 0
+		slot.offset_right = 0
+		slot.offset_top = 0
+		slot.offset_bottom = 0
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot.visible = false
 		portraits_layer.add_child(slot)
 		_portrait_slots[s_name] = slot
 
-	# Контейнер вариантов выбора по центру
+	# Подложка-затемнение и варианты выбора по центру
+	_choice_overlay = Control.new()
+	_choice_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_choice_overlay.visible = false
+	add_child(_choice_overlay)
+
+	var choice_dim := ColorRect.new()
+	choice_dim.color = Color(TRCTheme.INK_900.r, TRCTheme.INK_900.g, TRCTheme.INK_900.b, 0.42)
+	choice_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_choice_overlay.add_child(choice_dim)
+
 	var choice_center := CenterContainer.new()
 	choice_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	choice_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(choice_center)
+	_choice_overlay.add_child(choice_center)
 
 	_choice_box = VBoxContainer.new()
 	_choice_box.add_theme_constant_override("separation", 12)
-	_choice_box.visible = false
 	choice_center.add_child(_choice_box)
 
-	# Нижнее стеклянное диалоговое окно
-	var dlg_anchor := Control.new()
-	dlg_anchor.anchor_left = 0.08
-	dlg_anchor.anchor_right = 0.92
-	dlg_anchor.anchor_top = 0.69
-	dlg_anchor.anchor_bottom = 0.95
-	add_child(dlg_anchor)
+	# Окно диалога «Паддок» (вариант A: тёплый пергамент PARCHMENT с тёмным текстом)
+	_dlg_anchor = Control.new()
+	_dlg_anchor.anchor_left = 0.15
+	_dlg_anchor.anchor_right = 0.85
+	_dlg_anchor.anchor_top = 0.72
+	_dlg_anchor.anchor_bottom = 0.96
+	add_child(_dlg_anchor)
 
 	var dlg_panel := PanelContainer.new()
 	dlg_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dlg_panel.offset_top = 24
-	dlg_panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 22))
+	var dlg_sb := TRCTheme.make_paddock_panel(true, 6)
+	dlg_sb.content_margin_left = 36
+	dlg_sb.content_margin_right = 32
+	dlg_sb.content_margin_top = 34
+	dlg_sb.content_margin_bottom = 18
+	dlg_panel.add_theme_stylebox_override("panel", dlg_sb)
 	dlg_panel.gui_input.connect(_on_dialogue_gui_input)
-	dlg_anchor.add_child(dlg_panel)
+	_dlg_anchor.add_child(dlg_panel)
+	TRCTheme.attach_paddock_ornament(dlg_panel, Color(TRCTheme.GOLD_DEEP.r, TRCTheme.GOLD_DEEP.g, TRCTheme.GOLD_DEEP.b, 0.35), TRCTheme.GOLD_DEEP, 6.0)
 
 	var dlg_vbox := VBoxContainer.new()
-	dlg_vbox.add_theme_constant_override("separation", 10)
+	dlg_vbox.add_theme_constant_override("separation", 8)
 	dlg_panel.add_child(dlg_vbox)
 
 	_text_lbl = RichTextLabel.new()
 	_text_lbl.bbcode_enabled = false
 	_text_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_text_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_text_lbl.add_theme_font_size_override("normal_font_size", 23)
-	_text_lbl.add_theme_color_override("default_color", GenshinTheme.TEXT_LIGHT)
-	_text_lbl.add_theme_font_override("normal_font", GenshinTheme.font_ui())
+	_text_lbl.add_theme_font_size_override("normal_font_size", 22)
+	_text_lbl.add_theme_color_override("default_color", TRCTheme.TEXT_ON_CREAM)
+	_text_lbl.add_theme_font_override("normal_font", TRCTheme.font_ui())
 	dlg_vbox.add_child(_text_lbl)
 
-	# Верхняя плавающая стеклянная панель инструментов ВН
-	var tools_panel := PanelContainer.new()
-	tools_panel.anchor_left = 0.34
-	tools_panel.anchor_right = 0.98
-	tools_panel.anchor_top = 0.022
-	tools_panel.anchor_bottom = 0.078
-	var t_sb := GenshinTheme.make_hud_panel(999)
-	t_sb.content_margin_left = 10
-	t_sb.content_margin_right = 10
-	t_sb.content_margin_top = 6
-	t_sb.content_margin_bottom = 6
-	tools_panel.add_theme_stylebox_override("panel", t_sb)
-	add_child(tools_panel)
-
-	var tools_row := HBoxContainer.new()
-	tools_row.alignment = BoxContainer.ALIGNMENT_END
-	tools_row.add_theme_constant_override("separation", 8)
-	tools_panel.add_child(tools_row)
-
-	_auto_btn = _add_tool_btn(tools_row, "Авто: Выкл", "play", _toggle_auto)
-	_add_tool_btn(tools_row, "История", "history", _open_history)
-	_add_tool_btn(tools_row, "Сохранить", "save", func() -> void: add_child(SaveLoadModal.new("save")))
-	_add_tool_btn(tools_row, "Загрузить", "folder-open", func() -> void: add_child(SaveLoadModal.new("load")))
-	_add_tool_btn(tools_row, "Настройки", "settings", func() -> void: add_child(SettingsModal.new()))
-	_add_tool_btn(tools_row, "В меню", "log-out", func() -> void:
-		SaveManager.save_profile()
-		SceneRouter.go_to_main_menu()
-	)
-
-	# Нижняя строка диалогового окна: подсказка продолжения с иконкой
+	# Нижняя строка: компактный иконочный тулбар + мигающий ▼
 	var bottom_row := HBoxContainer.new()
 	bottom_row.add_theme_constant_override("separation", 6)
 	dlg_vbox.add_child(bottom_row)
@@ -134,47 +168,150 @@ func _build_ui() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom_row.add_child(spacer)
 
+	var tools_row := HBoxContainer.new()
+	tools_row.add_theme_constant_override("separation", 2)
+	bottom_row.add_child(tools_row)
+
+	_back_btn = _add_icon_tool(tools_row, "Назад", "arrow-left", _step_back)
+	_auto_btn = _add_icon_tool(tools_row, "Авто", "play", _toggle_auto)
+	_skip_btn = _add_icon_tool(tools_row, "Пропуск", "arrow-right", _toggle_skip)
+	_add_icon_tool(tools_row, "История", "history", _open_history)
+	_add_icon_tool(tools_row, "Сохранить", "save", func() -> void: add_child(SaveLoadModal.new("save")))
+	_add_icon_tool(tools_row, "Загрузить", "folder-open", func() -> void: add_child(SaveLoadModal.new("load")))
+	_add_icon_tool(tools_row, "Настройки", "settings", func() -> void: add_child(SettingsModal.new()))
+	_add_icon_tool(tools_row, "Скрыть интерфейс", "eye-off", _toggle_ui_visibility)
+	_add_icon_tool(tools_row, "В меню", "log-out", func() -> void:
+		SaveManager.save_profile()
+		SceneRouter.go_to_main_menu()
+	)
+
+	var sep := ColorRect.new()
+	sep.custom_minimum_size = Vector2(1, 20)
+	sep.color = TRCTheme.PARCHMENT_DIM
+	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bottom_row.add_child(sep)
+
 	_next_hint_lbl = Label.new()
-	_next_hint_lbl.text = "Далее [Пробел / Клик]"
-	_next_hint_lbl.add_theme_font_size_override("font_size", 14)
-	_next_hint_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
-	GenshinTheme.apply_font(_next_hint_lbl, GenshinTheme.font_ui_semibold())
+	_next_hint_lbl.text = "▼"
+	_next_hint_lbl.custom_minimum_size = Vector2(26, 26)
+	_next_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_next_hint_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_next_hint_lbl.add_theme_font_size_override("font_size", 16)
+	_next_hint_lbl.add_theme_color_override("font_color", TRCTheme.GOLD_DEEP)
+	TRCTheme.apply_font(_next_hint_lbl, TRCTheme.font_ui_bold())
+	_next_hint_lbl.visible = false
 	bottom_row.add_child(_next_hint_lbl)
 
-	var n_ic := GenshinTheme.make_icon_rect("chevron-right", 16, GenshinTheme.ACCENT_HYDRO)
-	n_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	bottom_row.add_child(n_ic)
-
-	# Плашка имени говорящего поверх верхнего края диалога
+	# Плашка имени говорящего (левый верх окна диалога, цвет нации)
 	_speaker_panel = PanelContainer.new()
 	_speaker_panel.position = Vector2(28, 0)
 	_speaker_panel.custom_minimum_size = Vector2(240, 44)
-	var sp_sb := StyleBoxFlat.new()
-	sp_sb.bg_color = GenshinTheme.ACCENT_PRIMARY
-	sp_sb.border_color = Color("#BAE6FD")
-	sp_sb.set_border_width_all(1)
-	sp_sb.set_corner_radius_all(999)
-	sp_sb.shadow_color = Color(0.09, 0.53, 1.0, 0.32)
-	sp_sb.shadow_size = 10
-	sp_sb.content_margin_left = 22
-	sp_sb.content_margin_right = 22
-	_speaker_panel.add_theme_stylebox_override("panel", sp_sb)
-	dlg_anchor.add_child(_speaker_panel)
+	_speaker_panel.grow_horizontal = Control.GROW_DIRECTION_END
+	_speaker_style = StyleBoxFlat.new()
+	_speaker_style.bg_color = TRCTheme.INK_800
+	_speaker_style.border_color = TRCTheme.GOLD
+	_speaker_style.border_width_left = 4
+	_speaker_style.border_width_top = 1
+	_speaker_style.border_width_right = 1
+	_speaker_style.border_width_bottom = 1
+	_speaker_style.set_corner_radius_all(4)
+	_speaker_style.shadow_color = Color(0.0, 0.0, 0.0, 0.35)
+	_speaker_style.shadow_size = 8
+	_speaker_style.content_margin_left = 20
+	_speaker_style.content_margin_right = 20
+	_speaker_style.content_margin_top = 6
+	_speaker_style.content_margin_bottom = 6
+	_speaker_panel.add_theme_stylebox_override("panel", _speaker_style)
+	_dlg_anchor.add_child(_speaker_panel)
 
 	_speaker_lbl = Label.new()
 	_speaker_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_speaker_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_speaker_lbl.add_theme_font_size_override("font_size", 19)
-	_speaker_lbl.add_theme_color_override("font_color", Color("#FFFFFF"))
-	GenshinTheme.apply_font(_speaker_lbl, GenshinTheme.font_display())
+	_speaker_lbl.add_theme_font_size_override("font_size", 22)
+	_speaker_lbl.add_theme_color_override("font_color", TRCTheme.TEXT)
+	TRCTheme.apply_font(_speaker_lbl, TRCTheme.font_paddock_display())
 	_speaker_panel.add_child(_speaker_lbl)
 
+	# Полноэкранный экран-интерлюдия (чёрная пауза, перелёты, «Тем временем...»)
+	_interlude_overlay = Control.new()
+	_interlude_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_interlude_overlay.visible = false
+	_interlude_overlay.gui_input.connect(_on_interlude_gui_input)
+	add_child(_interlude_overlay)
 
-func _add_tool_btn(parent: Control, text: String, icon_name: String, cb: Callable) -> Button:
+	var int_bg := ColorRect.new()
+	int_bg.color = TRCTheme.INK_900
+	int_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	int_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_interlude_overlay.add_child(int_bg)
+
+	var int_center := CenterContainer.new()
+	int_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	int_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_interlude_overlay.add_child(int_center)
+
+	var int_box := VBoxContainer.new()
+	int_box.custom_minimum_size = Vector2(960, 0)
+	int_box.add_theme_constant_override("separation", 18)
+	int_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	int_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	int_center.add_child(int_box)
+
+	_interlude_kicker_lbl = Label.new()
+	_interlude_kicker_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_interlude_kicker_lbl.add_theme_font_size_override("font_size", 14)
+	_interlude_kicker_lbl.add_theme_color_override("font_color", TRCTheme.GOLD)
+	TRCTheme.apply_font(_interlude_kicker_lbl, TRCTheme.font_ui_semibold())
+	int_box.add_child(_interlude_kicker_lbl)
+
+	_interlude_line_top = TRCTheme.make_divider(TRCTheme.GOLD_HAIRLINE)
+	int_box.add_child(_interlude_line_top)
+
+	_interlude_title_lbl = Label.new()
+	_interlude_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_interlude_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_interlude_title_lbl.add_theme_font_size_override("font_size", 44)
+	_interlude_title_lbl.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(_interlude_title_lbl, TRCTheme.font_paddock_display())
+	int_box.add_child(_interlude_title_lbl)
+
+	_interlude_sub_lbl = Label.new()
+	_interlude_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_interlude_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_interlude_sub_lbl.add_theme_font_size_override("font_size", 19)
+	_interlude_sub_lbl.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
+	TRCTheme.apply_font(_interlude_sub_lbl, TRCTheme.font_ui())
+	int_box.add_child(_interlude_sub_lbl)
+
+	_interlude_line_bot = TRCTheme.make_divider(TRCTheme.GOLD_HAIRLINE)
+	int_box.add_child(_interlude_line_bot)
+
+	_interlude_hint_lbl = Label.new()
+	_interlude_hint_lbl.text = "Нажмите Пробел или кликните, чтобы продолжить ▼"
+	_interlude_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_interlude_hint_lbl.add_theme_font_size_override("font_size", 14)
+	_interlude_hint_lbl.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
+	_interlude_hint_lbl.anchor_left = 0.0
+	_interlude_hint_lbl.anchor_right = 1.0
+	_interlude_hint_lbl.anchor_top = 1.0
+	_interlude_hint_lbl.anchor_bottom = 1.0
+	_interlude_hint_lbl.offset_top = -64
+	_interlude_hint_lbl.offset_bottom = -28
+	_interlude_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_interlude_overlay.add_child(_interlude_hint_lbl)
+
+
+func _add_icon_tool(parent: Control, tip: String, icon_name: String, cb: Callable) -> Button:
 	var btn := Button.new()
-	btn.text = text
-	btn.custom_minimum_size = Vector2(108, 34)
-	GenshinTheme.style_button(btn, false, 13, icon_name, true)
+	btn.text = ""
+	btn.tooltip_text = tip
+	btn.custom_minimum_size = Vector2(34, 32)
+	TRCTheme.style_button(btn, "ghost", 14, icon_name)
+	# На кремовом пергаменте иконки делаем тёмными для контраста
+	btn.add_theme_color_override("icon_normal_color", Color(TRCTheme.TEXT_ON_CREAM.r, TRCTheme.TEXT_ON_CREAM.g, TRCTheme.TEXT_ON_CREAM.b, 0.65))
+	btn.add_theme_color_override("icon_hover_color", TRCTheme.TEXT_ON_CREAM)
+	btn.add_theme_color_override("icon_pressed_color", TRCTheme.GOLD_DEEP)
+	btn.add_theme_color_override("icon_focus_color", TRCTheme.TEXT_ON_CREAM)
 	btn.pressed.connect(cb)
 	parent.add_child(btn)
 	return btn
@@ -301,6 +438,9 @@ func _run_until_wait() -> void:
 					GameState.car_upgrades[stat] = mini(5, int(GameState.car_upgrades[stat]) + amount)
 					GameState.story_flags[once_flag] = true
 				_step_idx += 1
+			"interlude":
+				_show_interlude(step)
+				return
 			"say":
 				_show_say(step)
 				return
@@ -346,13 +486,21 @@ func _set_bg(bg_id: String, location: String) -> void:
 	for ch: Node in _bg_container.get_children():
 		ch.queue_free()
 	var path := "res://assets/2d/backgrounds/%s.png" % bg_id if bg_id != "" else ""
-	GenshinTheme.create_backdrop(_bg_container, path, location)
+	TRCTheme.create_backdrop(_bg_container, path, "")
+	if location != "" and _location_lbl != null:
+		_location_lbl.text = location.to_upper()
+		_location_badge.visible = not _ui_hidden
+	elif location == "":
+		_location_badge.visible = false
 
 
 func _set_portrait(slot_name: String, char_id: String, char_name: String, emotion: String) -> void:
 	if not _portrait_slots.has(slot_name):
 		return
 	var slot: Control = _portrait_slots[slot_name]
+	var was_visible := slot.visible
+	var prev_char := str(slot.get_meta("char_id", ""))
+	slot.set_meta("char_id", char_id)
 	for ch: Node in slot.get_children():
 		ch.queue_free()
 
@@ -371,66 +519,154 @@ func _set_portrait(slot_name: String, char_id: String, char_name: String, emotio
 		tr.texture = tex
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		slot.add_child(tr)
-		return
+	else:
+		# Graceful Fallback: силуэт-плашка в цвете нации с именем (без отладочного текста эмоции)
+		var nation_col := TRCTheme.get_nation_color(char_id)
+		var card := PanelContainer.new()
+		card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		card.offset_left = 48
+		card.offset_right = -48
+		card.offset_top = 80
+		card.offset_bottom = 0
+		var c_sb := TRCTheme.make_paddock_panel(false, 6)
+		c_sb.border_color = nation_col
+		c_sb.border_width_top = 4
+		card.add_theme_stylebox_override("panel", c_sb)
+		slot.add_child(card)
+		TRCTheme.attach_paddock_ornament(card, Color(nation_col.r, nation_col.g, nation_col.b, 0.35), nation_col)
 
-	# Стилизованная стеклянная карточка персонажа (Graceful Fallback без PNG)
-	var card := PanelContainer.new()
-	card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	card.offset_left = 40
-	card.offset_right = -40
-	card.offset_top = 40
-	card.offset_bottom = -40
-	card.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 22))
-	slot.add_child(card)
+		var vbox := VBoxContainer.new()
+		vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		vbox.add_theme_constant_override("separation", 12)
+		card.add_child(vbox)
 
-	var vbox := VBoxContainer.new()
-	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_theme_constant_override("separation", 14)
-	card.add_child(vbox)
+		var crest := TRCTheme.make_icon_rect("sparkles", 42, nation_col)
+		crest.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		vbox.add_child(crest)
 
-	var crest := GenshinTheme.make_icon_rect("sparkles", 40, GenshinTheme.ACCENT_HYDRO)
-	crest.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	vbox.add_child(crest)
+		var nm := Label.new()
+		nm.text = _format_text(char_name)
+		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		nm.add_theme_font_size_override("font_size", 28)
+		nm.add_theme_color_override("font_color", TRCTheme.TEXT)
+		TRCTheme.apply_font(nm, TRCTheme.font_paddock_display())
+		vbox.add_child(nm)
 
-	var nm := Label.new()
-	nm.text = _format_text(char_name)
-	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	nm.add_theme_font_size_override("font_size", 28)
-	nm.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
-	GenshinTheme.apply_font(nm, GenshinTheme.font_display())
-	vbox.add_child(nm)
-
-	var emo := Label.new()
-	emo.text = emotion.to_upper()
-	emo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	emo.add_theme_font_size_override("font_size", 13)
-	emo.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
-	GenshinTheme.apply_font(emo, GenshinTheme.font_mono())
-	vbox.add_child(emo)
+	# Плавное появление fade + slide (0.2 s) при смене персонажа
+	if DisplayServer.get_name() != "headless" and (not was_visible or prev_char != char_id):
+		slot.modulate.a = 0.0
+		slot.offset_top = 20
+		slot.offset_bottom = 20
+		var tw := create_tween().set_parallel(true)
+		tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(slot, "modulate:a", 1.0, 0.20)
+		tw.tween_property(slot, "offset_top", 0.0, 0.20)
+		tw.tween_property(slot, "offset_bottom", 0.0, 0.20)
 
 
-func _show_say(step: Dictionary) -> void:
+func _show_interlude(step: Dictionary) -> void:
 	_waiting_choice = false
-	_choice_box.visible = false
+	_typing = false
+	_showing_interlude = true
+	_choice_overlay.visible = false
+	_dlg_anchor.visible = false
+	if _location_badge != null:
+		_location_badge.visible = false
+	var tone := str(step.get("tone", "travel"))
+	var accent := TRCTheme.GOLD_BRIGHT
+	var line_col := TRCTheme.GOLD_HAIRLINE
+	match tone:
+		"mystery":
+			accent = TRCTheme.HYDRO
+			line_col = Color(TRCTheme.HYDRO.r, TRCTheme.HYDRO.g, TRCTheme.HYDRO.b, 0.45)
+		"tragedy":
+			accent = TRCTheme.PYRO
+			line_col = Color(TRCTheme.PYRO.r, TRCTheme.PYRO.g, TRCTheme.PYRO.b, 0.55)
+		_:
+			accent = TRCTheme.GOLD_BRIGHT
+			line_col = TRCTheme.GOLD_HAIRLINE
+
+	var kicker := _format_text(str(step.get("kicker", "ТЕМ ВРЕМЕНЕМ")))
+	var title := _format_text(str(step.get("title", "")))
+	var subtitle := _format_text(str(step.get("subtitle", "")))
+	_interlude_kicker_lbl.text = kicker.to_upper()
+	_interlude_kicker_lbl.add_theme_color_override("font_color", accent)
+	_interlude_title_lbl.text = title
+	_interlude_title_lbl.add_theme_color_override("font_color", accent if tone == "tragedy" else TRCTheme.TEXT)
+	_interlude_sub_lbl.text = subtitle
+	_interlude_sub_lbl.visible = subtitle != ""
+	_interlude_line_top.color = line_col
+	_interlude_line_bot.color = line_col
+	_interlude_overlay.visible = true
+	_history.append({"speaker": "— %s —" % kicker.to_upper(), "text": "%s %s" % [title, subtitle]})
+	_auto_timer = 0.0
+	_skip_timer = 0.0
+	if DisplayServer.get_name() != "headless":
+		_interlude_overlay.modulate.a = 0.0
+		var tw := create_tween()
+		tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(_interlude_overlay, "modulate:a", 1.0, 0.25)
+
+
+func _on_interlude_gui_input(event: InputEvent) -> void:
+	if not _showing_interlude:
+		return
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		_advance_step()
+
+
+func _show_say(step: Dictionary, push_history: bool = true) -> void:
+	_waiting_choice = false
+	_showing_interlude = false
+	_interlude_overlay.visible = false
+	_choice_overlay.visible = false
+	_dlg_anchor.visible = not _ui_hidden
+	if _location_badge != null:
+		_location_badge.visible = not _ui_hidden and _location_lbl.text != ""
 	var speaker := _format_text(str(step.get("speaker", "")))
 	_speaker_panel.visible = speaker != ""
 	_speaker_lbl.text = speaker
 
 	var active_slot := str(step.get("speaker_slot", ""))
+	var nation_col := TRCTheme.get_nation_color(speaker)
+	if active_slot != "" and _portrait_slots.has(active_slot):
+		var cid := str((_portrait_slots[active_slot] as Control).get_meta("char_id", ""))
+		if cid != "":
+			nation_col = TRCTheme.get_nation_color(cid)
+	_speaker_style.border_color = nation_col
+
 	for s_name: String in _portrait_slots.keys():
 		var sc: Control = _portrait_slots[s_name]
-		if active_slot == "":
-			sc.modulate = Color.WHITE
+		var is_active := active_slot == "" or s_name == active_slot
+		var target_col := Color.WHITE if is_active else Color(0.62, 0.60, 0.58)
+		var target_y := 0.0 if is_active else 8.0
+		if DisplayServer.get_name() == "headless":
+			sc.modulate = target_col
+			sc.offset_top = target_y
+			sc.offset_bottom = target_y
 		else:
-			sc.modulate = Color.WHITE if s_name == active_slot else Color(0.65, 0.68, 0.76)
+			var tw := create_tween().set_parallel(true)
+			tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			tw.tween_property(sc, "modulate", target_col, 0.18)
+			tw.tween_property(sc, "offset_top", target_y, 0.18)
+			tw.tween_property(sc, "offset_bottom", target_y, 0.18)
 
 	_full_text = _format_text(str(step.get("text", "")))
 	_text_lbl.text = _full_text
-	_history.append({"speaker": speaker, "text": _full_text})
+	if push_history:
+		_history.append({"speaker": speaker, "text": _full_text})
+		if _say_back_stack.is_empty() or _say_back_stack[-1].get("node") != _current_node or int(_say_back_stack[-1].get("idx", -1)) != _step_idx:
+			_say_back_stack.append({"node": _current_node, "idx": _step_idx})
+			if _say_back_stack.size() > 80:
+				_say_back_stack.pop_front()
+	if _back_btn != null:
+		_back_btn.disabled = _say_back_stack.size() <= 1
 
-	if GameState.text_speed >= 3:
+	if GameState.text_speed >= 3 or _skip_mode:
 		_text_lbl.visible_characters = -1
 		_typing = false
 	else:
@@ -438,12 +674,17 @@ func _show_say(step: Dictionary) -> void:
 		_last_blip_char = 0
 		_text_lbl.visible_characters = 0
 		_typing = true
+	_next_hint_lbl.visible = not _typing
 	_auto_timer = 0.0
+	_skip_timer = 0.0
 
 
 func _show_choice(step: Dictionary) -> void:
 	_waiting_choice = true
-	_choice_box.visible = true
+	_skip_mode = false
+	_update_skip_button_visual()
+	_choice_overlay.visible = true
+	_next_hint_lbl.visible = false
 	for ch: Node in _choice_box.get_children():
 		ch.queue_free()
 
@@ -454,15 +695,15 @@ func _show_choice(step: Dictionary) -> void:
 		var od: Dictionary = opt
 		var btn := Button.new()
 		btn.text = _format_text(str(od.get("text", "")))
-		btn.custom_minimum_size = Vector2(700, 56)
-		GenshinTheme.style_button(btn, true, 18, "chevron-right", true)
+		btn.custom_minimum_size = Vector2(620, 50)
+		TRCTheme.style_button(btn, "secondary", 18, "chevron-right")
 		btn.pressed.connect(func() -> void:
 			var flags: Variant = od.get("set_flags", {})
 			if flags is Dictionary:
 				for fk: Variant in (flags as Dictionary).keys():
 					GameState.story_flags[str(fk)] = (flags as Dictionary)[fk]
 			_waiting_choice = false
-			_choice_box.visible = false
+			_choice_overlay.visible = false
 			var next_n := str(od.get("next_node", ""))
 			if next_n != "":
 				_enter_node(next_n, 0)
@@ -496,35 +737,121 @@ func _process(delta: float) -> void:
 		if vis_int >= _full_text.length():
 			_text_lbl.visible_characters = -1
 			_typing = false
+			_next_hint_lbl.visible = not _waiting_choice
 		else:
 			_text_lbl.visible_characters = vis_int
 			if vis_int - _last_blip_char >= 4:
 				_last_blip_char = vis_int
 				AudioManager.play_sfx("res://assets/audio/sfx/vn_text_blip.wav", -12.0, randf_range(0.95, 1.06))
-	elif _auto_mode and not _waiting_choice and _history_overlay == null:
-		_auto_timer += delta
-		if _auto_timer >= GameState.auto_speed:
-			_advance_step()
+	elif _showing_interlude and _history_overlay == null:
+		_blink_time += delta
+		_interlude_hint_lbl.modulate.a = 0.40 + 0.55 * absf(sin(_blink_time * 3.0))
+		if _skip_mode:
+			_skip_timer += delta
+			if _skip_timer >= 0.22:
+				_skip_timer = 0.0
+				_advance_step()
+		elif _auto_mode:
+			_auto_timer += delta
+			if _auto_timer >= maxf(2.6, GameState.auto_speed):
+				_advance_step()
+	elif not _waiting_choice and _history_overlay == null and not _ui_hidden:
+		_blink_time += delta
+		_next_hint_lbl.visible = true
+		_next_hint_lbl.modulate.a = 0.45 + 0.55 * absf(sin(_blink_time * 3.2))
+		if _skip_mode:
+			_skip_timer += delta
+			if _skip_timer >= 0.14:
+				_skip_timer = 0.0
+				_advance_step()
+		elif _auto_mode:
+			_auto_timer += delta
+			if _auto_timer >= GameState.auto_speed:
+				_advance_step()
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _ui_hidden:
+		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+			_toggle_ui_visibility()
+			return
+		if event.is_action_pressed("ui_accept") or event.is_action_pressed("ers_boost") or event.is_action_pressed("pause_toggle"):
+			_toggle_ui_visibility()
+			return
+		return
 	if _waiting_choice or _history_overlay != null:
 		return
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		_advance_step()
+		return
+	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
+		var kc := (event as InputEventKey).physical_keycode
+		if kc == KEY_LEFT or kc == KEY_BACKSPACE:
+			_step_back()
+			return
 	if event.is_action_pressed("ui_accept") or event.is_action_pressed("ers_boost"):
 		_advance_step()
 
 
 func _on_dialogue_gui_input(event: InputEvent) -> void:
-	if _waiting_choice:
+	if _waiting_choice or _ui_hidden:
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		_advance_step()
 
 
+func _step_back() -> void:
+	if _waiting_choice or _history_overlay != null or _showing_interlude or _say_back_stack.size() <= 1:
+		return
+	_auto_mode = false
+	_skip_mode = false
+	_update_skip_button_visual()
+	_say_back_stack.pop_back()
+	var prev: Dictionary = _say_back_stack[-1]
+	var target_node := str(prev.get("node", "start"))
+	var target_idx := int(prev.get("idx", 0))
+	var nodes: Dictionary = _dialogue_data.get("nodes", {})
+	if not nodes.has(target_node):
+		return
+	_current_node = target_node
+	_steps = nodes[target_node] as Array
+	_step_idx = clampi(target_idx, 0, maxi(0, _steps.size() - 1))
+	# Мгновенно восстанавливаем фон и портреты до выбранной реплики
+	for i: int in range(_step_idx):
+		var st: Variant = _steps[i]
+		if not (st is Dictionary):
+			continue
+		var sd := st as Dictionary
+		match str(sd.get("type", "")):
+			"bg":
+				_set_bg(str(sd.get("bg_id", "")), str(sd.get("location", "")))
+			"portrait":
+				_set_portrait(str(sd.get("slot", "left")), str(sd.get("char_id", "")), str(sd.get("name", "")), str(sd.get("emotion", "neutral")))
+			"clear_portraits":
+				for s: Variant in _portrait_slots.values():
+					(s as Control).visible = false
+	var step_data: Variant = _steps[_step_idx]
+	if step_data is Dictionary and str((step_data as Dictionary).get("type", "")) == "say":
+		_show_say(step_data as Dictionary, false)
+		_text_lbl.visible_characters = -1
+		_typing = false
+		_next_hint_lbl.visible = true
+
+
 func _advance_step() -> void:
+	if _showing_interlude:
+		_showing_interlude = false
+		_interlude_overlay.visible = false
+		_dlg_anchor.visible = not _ui_hidden
+		if _location_badge != null:
+			_location_badge.visible = not _ui_hidden and _location_lbl.text != ""
+		_step_idx += 1
+		_run_until_wait()
+		return
 	if _typing:
 		_text_lbl.visible_characters = -1
 		_typing = false
+		_next_hint_lbl.visible = true
 		return
 	_step_idx += 1
 	_run_until_wait()
@@ -532,8 +859,35 @@ func _advance_step() -> void:
 
 func _toggle_auto() -> void:
 	_auto_mode = not _auto_mode
-	_auto_btn.text = "Авто: Вкл" if _auto_mode else "Авто: Выкл"
-	GenshinTheme.style_button(_auto_btn, _auto_mode, 13, "pause" if _auto_mode else "play", true)
+	if _auto_mode:
+		_skip_mode = false
+		_update_skip_button_visual()
+	_auto_btn.icon = TRCTheme.get_icon("pause" if _auto_mode else "play")
+	_auto_btn.tooltip_text = "Авто: Вкл" if _auto_mode else "Авто: Выкл"
+	_auto_btn.add_theme_color_override("icon_normal_color", TRCTheme.GOLD_DEEP if _auto_mode else Color(TRCTheme.TEXT_ON_CREAM.r, TRCTheme.TEXT_ON_CREAM.g, TRCTheme.TEXT_ON_CREAM.b, 0.65))
+
+
+func _toggle_skip() -> void:
+	_skip_mode = not _skip_mode
+	if _skip_mode:
+		_auto_mode = false
+		_auto_btn.icon = TRCTheme.get_icon("play")
+		_auto_btn.tooltip_text = "Авто: Выкл"
+	_update_skip_button_visual()
+
+
+func _update_skip_button_visual() -> void:
+	if _skip_btn == null:
+		return
+	_skip_btn.tooltip_text = "Пропуск: Вкл" if _skip_mode else "Пропуск"
+	_skip_btn.add_theme_color_override("icon_normal_color", TRCTheme.GOLD_DEEP if _skip_mode else Color(TRCTheme.TEXT_ON_CREAM.r, TRCTheme.TEXT_ON_CREAM.g, TRCTheme.TEXT_ON_CREAM.b, 0.65))
+
+
+func _toggle_ui_visibility() -> void:
+	_ui_hidden = not _ui_hidden
+	_dlg_anchor.visible = not _ui_hidden
+	if _location_badge != null:
+		_location_badge.visible = not _ui_hidden and _location_lbl.text != ""
 
 
 func _open_history() -> void:
@@ -543,7 +897,7 @@ func _open_history() -> void:
 	_history_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_history_overlay)
 
-	GenshinTheme.create_modal_backdrop(_history_overlay, 0.64)
+	TRCTheme.create_modal_backdrop(_history_overlay, 0.64)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -551,8 +905,9 @@ func _open_history() -> void:
 
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(880, 620)
-	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 20))
+	panel.add_theme_stylebox_override("panel", TRCTheme.make_paddock_panel(false, 6))
 	center.add_child(panel)
+	TRCTheme.attach_paddock_ornament(panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 12)
@@ -562,18 +917,18 @@ func _open_history() -> void:
 	hrow.add_theme_constant_override("separation", 10)
 	vbox.add_child(hrow)
 
-	var hic := GenshinTheme.make_icon_rect("history", 22, GenshinTheme.ACCENT_HYDRO)
+	var hic := TRCTheme.make_icon_rect("history", 22, TRCTheme.GOLD)
 	hic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hrow.add_child(hic)
 
 	var hdr := Label.new()
 	hdr.text = "ИСТОРИЯ ДИАЛОГОВ"
-	hdr.add_theme_font_size_override("font_size", 24)
-	hdr.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
-	GenshinTheme.apply_font(hdr, GenshinTheme.font_display())
+	hdr.add_theme_font_size_override("font_size", 28)
+	hdr.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(hdr, TRCTheme.font_paddock_display())
 	hrow.add_child(hdr)
 
-	vbox.add_child(GenshinTheme.make_divider())
+	vbox.add_child(TRCTheme.make_divider())
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -590,16 +945,16 @@ func _open_history() -> void:
 		lbl.text = ("%s: %s" % [sp, str(h.get("text", ""))]) if sp != "" else str(h.get("text", ""))
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lbl.add_theme_font_size_override("font_size", 16)
-		lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+		lbl.add_theme_color_override("font_color", TRCTheme.TEXT)
 		list.add_child(lbl)
 
 	var close_btn := Button.new()
 	close_btn.text = "Закрыть"
 	close_btn.custom_minimum_size = Vector2(0, 46)
-	GenshinTheme.style_button(close_btn, true, 17, "x", true)
+	TRCTheme.style_button(close_btn, "primary", 17, "x")
 	close_btn.pressed.connect(func() -> void:
 		_history_overlay.queue_free()
 		_history_overlay = null
 	)
 	vbox.add_child(close_btn)
-	GenshinTheme.animate_panel_enter(panel)
+	TRCTheme.animate_panel_enter(panel)

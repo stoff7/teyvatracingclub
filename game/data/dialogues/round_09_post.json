@@ -96,22 +96,23 @@
       {"type": "jump", "node": "chocolate_receipt"}
     ],
     "chocolate_receipt": [
+      {"type": "interlude", "kicker": "После клетчатого флага", "title": "ЧЕК К НОВОМУ ГОДУ", "subtitle": "Все расследования закрыты, салюты отгремели — осталась одна праздничная формальность в Опере Хроникс.", "tone": "travel"},
       {"type": "bg", "bg_id": "steward_office", "location": "Опера Хроникс • Официальный Чек FIA на шоколадки"},
       {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},
       {"type": "portrait", "slot": "center", "char_id": "neuvillette", "name": "Стюард Нёвиллет", "emotion": "neutral"},
       {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
-      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Сезон Teyvat Racing Club объявляется закрытым. Осталась последняя судебная формальность — итоговый чек апелляций перед Тайным Сантой."},
-      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "По нашим официальным книгам учёта твой долг составляет ровно {chocolate_debt} шоколадок."},
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Сезон Teyvat Racing Club объявляется закрытым. Кроме того, по делу о саботаже и «Операции Туча» господин Панталоне получает пожизненный запрет на приближение к барометрам."},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "А теперь последняя формальность: по нашим книгам учёта (с учётом бесплатной первой переигровки на каждом этапе) твой долг составляет ровно {chocolate_debt} шоколадок."},
       {"type": "branch_by_chocolate", "zero": "choc_0", "low": "choc_1_3", "high": "choc_4_plus"}
     ],
     "choc_0": [
       {"type": "portrait", "slot": "center", "char_id": "neuvillette", "name": "Стюард Нёвиллет", "emotion": "happy"},
-      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Ноль переигровок. Идеальная чистота судопроизводства! В таком случае Тайный Санта сам вручает тебе подарочную плитку!"},
+      {"type": "say", "speaker": "Стюард Нёвиллет", "speaker_slot": "center", "text": "Ноль лишних переигровок. Идеальная чистота судопроизводства! В таком случае к Новому году Тайный Санта сам вручает тебе подарочную плитку!"},
       {"type": "jump", "node": "finale_end"}
     ],
     "choc_1_3": [
       {"type": "portrait", "slot": "center", "char_id": "varka", "name": "Магистр Варка", "emotion": "happy"},
-      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "center", "text": "Всего {chocolate_debt} шок. за весь девятиэтапный сезон? Да это скромнее счета за утренний кофе в Мондштадте! Выдаём официальный чек к оплате!"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "center", "text": "Всего {chocolate_debt} шок. за весь девятиэтапный сезон? Да это скромнее счёта за северный чай! Выдаём праздничный чек к Новому году!"},
       {"type": "jump", "node": "finale_end"}
     ],
     "choc_4_plus": [
@@ -120,9 +121,9 @@
       {"type": "jump", "node": "finale_end"}
     ],
     "finale_end": [
-      {"type": "say", "speaker": "Тайный Санта", "speaker_slot": "center", "text": "[МЕМ-СЛОТ #10] С наступающим Тайным Сантой! Оплатить чек можно лично — и обязательно в хорошем настроении."},
+      {"type": "say", "speaker": "Тайный Санта", "speaker_slot": "center", "text": "Эта игра — мой подарок тебе от Тайного Санты на Новый год. С наступающим Новым годом! Пусть в новом сезоне будет больше побед, чем штрафов."},
       {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
-      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Счастливого Тайного Санты и до встречи на новом круге!"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "С наступающим Новым годом — и до встречи на новом круге!"},
       {"type": "open_season_finale"}
     ]
   }

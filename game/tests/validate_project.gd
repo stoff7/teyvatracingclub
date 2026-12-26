@@ -23,9 +23,19 @@ func _run_all() -> void:
 	_test_season_weekend_flow()
 	_test_cutscenes_and_finale()
 	_test_phase_4d_visuals_and_hitboxes()
+	_test_log_manager()
 	_test_save_manager_roundtrip()
 	_test_settings_roundtrip()
+	_test_graphics_settings()
+	_test_handling_and_physics_e4()
+	_test_upgrade_balance_and_story_sim()
+	_test_ai_racing_line_and_nations()
+	_test_audio_buses_e3()
+	_test_e2_e3_e4_extras()
 	_test_multiplayer_systems()
+	_test_mp_chat_and_prank()
+	_test_blender_3d_assets_and_ui_s5()
+	_test_windows_compat_quali_soft_and_ai_balance()
 	_test_scenes_load()
 
 	if _failures > 0:
@@ -486,9 +496,8 @@ func _test_race_gameplay_fixes() -> void:
 	var col_disabled := col_node == null or col_node.collision_layer == 0
 	for _c: int in range(40):
 		bot_fast.call("step_ai", 0.05, 0.0, false, Vector3(9999, 0, 9999), [bot_fast])
-	var moved_m := fposmod(float(bot_fast.get("progress")) - start_prog, 1.0) * tb.get_track_length()
 	var metrics_frozen := is_equal_approx(float(bot_fast.get("finish_time")), fin_time) and is_equal_approx(float(bot_fast.get("total_progress")), fin_tprog)
-	_assert(fin_ok and col_disabled and moved_m >= 40.0 and metrics_frozen, "Finished AI disables collider & drives cooldown lap past finish line (moved %.1fm)" % moved_m)
+	_assert(fin_ok and col_disabled and not bot_fast.visible and is_equal_approx(float(bot_fast.get("current_speed")), 0.0) and metrics_frozen, "Finished AI disables collider, hides off track, stops, and freezes metrics")
 	bot_fast.free()
 
 	# 7. Реальное применение штрафа +15с на финише против недоехавшего близкого бота
@@ -687,6 +696,11 @@ func _test_dialogues_json() -> void:
 	]
 
 	for d_id: String in dialogue_ids:
+		var raw_text := ""
+		var rf := FileAccess.open("res://data/dialogues/%s.json" % d_id, FileAccess.READ)
+		if rf != null:
+			raw_text = rf.get_as_text()
+		_assert(not raw_text.contains("МЕМ-СЛОТ"), "Dialogue %s.json contains no leftover [МЕМ-СЛОТ] markers" % d_id)
 		var d: Variant = _read_json("res://data/dialogues/%s.json" % d_id)
 		_assert(d is Dictionary and (d as Dictionary).has("nodes"), "Dialogue %s.json has 'nodes'" % d_id)
 		if not (d is Dictionary):
@@ -789,6 +803,47 @@ func _test_season_weekend_flow() -> void:
 	_assert(int(sm.call("get_player_season_rank")) == 1, "Season rank is P1 when player leads driver_points")
 	dp["red_boar_lead"] = 43
 	_assert(int(sm.call("get_player_season_rank")) == 2, "Season rank drops to P2 when rival leads driver_points")
+
+	# Регрессия WeekendHub Q1: подсказка об улучшениях не сжимается по 1 символу и скрывается при 5/5
+	var wh_packed: PackedScene = load("res://scenes/weekend/WeekendHub.tscn")
+	if wh_packed != null:
+		var prev_prac := bool(sm.get("practice_done"))
+		var prev_q1 := bool(sm.get("q1_done"))
+		var prev_pts := int(gs.get("development_points"))
+		var prev_upg := (gs.get("car_upgrades") as Dictionary).duplicate(true)
+
+		sm.set("practice_done", true)
+		sm.set("q1_done", false)
+		gs.set("development_points", 1)
+		gs.set("car_upgrades", {"speed": 2, "downforce": 2, "tire_wear": 2, "ers_capacity": 2})
+
+		var wh1 := wh_packed.instantiate() as Control
+		root.add_child(wh1)
+		var pbox1 := wh1.get("_phase_box") as Control
+		var hint1 := pbox1.get_node_or_null("UpgradeHintRow/UpgradeHintLabel") as Label if pbox1 != null else null
+		_assert(
+			hint1 != null and (hint1.size_flags_horizontal & Control.SIZE_EXPAND_FILL) != 0,
+			"WeekendHub Q1 UpgradeHintLabel uses SIZE_EXPAND_FILL so text never collapses vertically"
+		)
+		root.remove_child(wh1)
+		wh1.free()
+
+		gs.set("car_upgrades", {"speed": 5, "downforce": 5, "tire_wear": 5, "ers_capacity": 5})
+		var wh2 := wh_packed.instantiate() as Control
+		root.add_child(wh2)
+		var pbox2 := wh2.get("_phase_box") as Control
+		var hint2 := pbox2.get_node_or_null("UpgradeHintRow") if pbox2 != null else null
+		_assert(
+			not bool(wh2.call("_has_available_upgrades")) and hint2 == null,
+			"WeekendHub Q1 hides UpgradeHintRow when all upgrades are maxed (5/5)"
+		)
+		root.remove_child(wh2)
+		wh2.free()
+
+		sm.set("practice_done", prev_prac)
+		sm.set("q1_done", prev_q1)
+		gs.set("development_points", prev_pts)
+		gs.set("car_upgrades", prev_upg)
 
 	var vn_packed: PackedScene = load("res://scenes/vn/VNScene.tscn")
 	if vn_packed != null:
@@ -935,8 +990,18 @@ func _test_scenes_load() -> void:
 		var prev_team := str(root.get_node("GameState").get("selected_team_id"))
 		var ts_inst := ts_packed.instantiate() as Control
 		root.add_child(ts_inst)
-		var holders: Variant = ts_inst.get("_car_holders")
-		_assert(holders is Array and (holders as Array).size() == 9, "TeamSelect builds 3D car drum with 9 F1 cars")
+		var hero_vis: Variant = ts_inst.get("_hero_car_visual")
+		_assert(hero_vis != null, "TeamSelect builds single Hero F1CarVisual in showroom")
+		ts_inst.call("_set_camera_preset", 1)
+		ts_inst.call("_set_camera_preset", 2)
+		ts_inst.call("_set_preview_compound", "inter")
+		ts_inst.call("_toggle_preview_drs")
+		_assert(
+			int(ts_inst.get("_active_cam_idx")) == 2
+			and str(ts_inst.get("_preview_compound")) == "inter"
+			and bool(ts_inst.get("_preview_drs_open")),
+			"TeamSelect showroom camera presets, compound preview, and DRS toggle work cleanly"
+		)
 		ts_inst.call("_step_team", 1)
 		ts_inst.call("_process", 0.1)
 		_assert(str(ts_inst.get("_current_bg_path")).begins_with("res://assets/2d/backgrounds/track_"), "TeamSelect switches regional track backdrop dynamically")
@@ -1068,17 +1133,36 @@ func _test_phase_4d_visuals_and_hitboxes() -> void:
 	# 2. Высокополигональный болид и цветовые кольца шин Pirelli
 	var vis: Node3D = vis_script.new()
 	root.add_child(vis)
-	var parts_ok := (
-		vis.get_node_or_null("Monocoque") != null
-		and vis.get_node_or_null("Halo") != null
-		and vis.get_node_or_null("Helmet") != null
-		and vis.get_node_or_null("Diffuser") != null
-		and vis.get_node_or_null("WheelPivot_0/WheelHub_0/TireRing") != null
-	)
+	var glb_rings: Array = vis.get("_glb_tire_ring_mats") as Array
+	var is_glb := not glb_rings.is_empty()
+	var parts_ok := false
+	if is_glb:
+		parts_ok = (
+			vis.find_child("Monocoque", true, false) != null
+			and vis.find_child("Halo", true, false) != null
+			and vis.find_child("Helmet", true, false) != null
+			and vis.find_child("DiffuserRamp", true, false) != null
+			and vis.find_child("Wheel_FL", true, false) != null
+		)
+	else:
+		parts_ok = (
+			vis.get_node_or_null("Monocoque") != null
+			and vis.get_node_or_null("Halo") != null
+			and vis.get_node_or_null("Helmet") != null
+			and vis.get_node_or_null("Diffuser") != null
+			and vis.get_node_or_null("WheelPivot_0/WheelHub_0/TireRing") != null
+		)
 	_assert(parts_ok, "F1CarVisual spawns sculpted Monocoque, Halo, Helmet, Diffuser, and TireRing")
 	vis.call("set_tire_compound", "inter")
-	var ring_mat := vis.get("_tire_ring_mat") as StandardMaterial3D
-	_assert(ring_mat != null and ring_mat.albedo_color.is_equal_approx(Color("#22C55E")), "TireRing updates compound color to green for Inter")
+	var ring_mat: StandardMaterial3D = (glb_rings[0] as StandardMaterial3D) if is_glb else (vis.get("_tire_ring_mat") as StandardMaterial3D)
+	_assert(ring_mat != null and ring_mat.albedo_color.is_equal_approx(TRCTheme.TIRE_INTER), "TireRing updates compound color to green for Inter")
+	# Проверка отсутствия платформ над передними колёсами и правильной ориентации пола (без разворота на 180°)
+	_assert(vis.get_node_or_null("WheelPivot_0/WheelWinglet_FL") == null, "No WheelWinglet_FL platform above front wheels")
+	var car_cls: GDScript = load("res://scripts/physics/F1CarController.gd")
+	var id_basis := car_cls.call("compute_floor_tilt_basis", Vector3.UP) as Basis
+	_assert(id_basis.is_equal_approx(Basis.IDENTITY), "compute_floor_tilt_basis(UP) returns IDENTITY (no 180-deg flip on start)")
+	_assert(not FileAccess.file_exists("res://scripts/ui/PhysicsTuningModal.gd"), "PhysicsTuningModal removed cleanly")
+
 	root.remove_child(vis)
 	vis.free()
 
@@ -1122,7 +1206,7 @@ func _test_phase_4d_visuals_and_hitboxes() -> void:
 	]:
 		var lg_path := "res://assets/2d/logos/%s.png" % logo_tid
 		_assert(FileAccess.file_exists(lg_path), "Team logo PNG exists: %s" % logo_tid)
-	_assert(GenshinTheme.get_team_logo("barbatos_williams") != null, "GenshinTheme.get_team_logo loads team emblem cleanly")
+	_assert(TRCTheme.get_team_logo("barbatos_williams") != null, "TRCTheme.get_team_logo loads team emblem cleanly")
 
 	for bg_tid: String in [
 		"mondstadt", "liyue", "inazuma", "sumeru_forest", "sumeru_desert",
@@ -1231,6 +1315,425 @@ func _test_phase_4d_visuals_and_hitboxes() -> void:
 		_assert(lpf_eff != null and lpf_eff.cutoff_hz > 600.0 and int(eng_audio.get("_prev_gear_num")) == 3, "F1EngineAudio steps RPM layers, LPF cutoff & gear shifts smoothly")
 	root.remove_child(test_car)
 	test_car.free()
+
+
+func _test_graphics_settings() -> void:
+	var gfx: Node = root.get_node_or_null("GraphicsSettings")
+	var sm: Node = root.get_node_or_null("SaveManager")
+	var ar: Node = root.get_node_or_null("AssetResolver")
+	_assert(gfx != null and sm != null and ar != null, "GraphicsSettings, SaveManager and AssetResolver autoloads present")
+	if gfx == null or sm == null or ar == null:
+		return
+
+	var prev_state: Dictionary = gfx.call("to_dict") as Dictionary
+	var presets: Dictionary = gfx.get("PRESETS") as Dictionary
+	for pid: String in ["low", "medium", "high", "ultra"]:
+		_assert(presets.has(pid), "GraphicsSettings has preset '%s'" % pid)
+
+	# Roundtrip сохранения и загрузки настроек графики на временном файле
+	var tmp_path := "user://_test_gfx_settings.json"
+	gfx.set("preset", "low")
+	gfx.set("vsync_enabled", false)
+	gfx.set("fps_cap", 60)
+	gfx.set("resolution", "1600x900")
+	gfx.set("show_fps", true)
+	var saved_ok := bool(sm.call("save_settings", tmp_path))
+	gfx.set("preset", "high")
+	gfx.set("vsync_enabled", true)
+	gfx.set("fps_cap", 0)
+	gfx.set("resolution", "1280x720")
+	gfx.set("show_fps", false)
+	var loaded_ok := bool(sm.call("load_settings", tmp_path))
+	_assert(
+		saved_ok and loaded_ok
+		and str(gfx.get("preset")) == "low"
+		and not bool(gfx.get("vsync_enabled"))
+		and int(gfx.get("fps_cap")) == 60
+		and str(gfx.get("resolution")) == "1600x900"
+		and bool(gfx.get("show_fps")),
+		"GraphicsSettings persists & restores preset/vsync/fps_cap/resolution/show_fps via SaveManager"
+	)
+	if FileAccess.file_exists(tmp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_path))
+
+	# Применение пресетов к трассе, Environment, Sun и Camera3D (mondstadt + snezhnaya)
+	var env := Environment.new()
+	var sun := DirectionalLight3D.new()
+	var cam := Camera3D.new()
+	var tb := TrackBuilder.new()
+	root.add_child(sun)
+	root.add_child(cam)
+	root.add_child(tb)
+	tb.build_from_track_id("snezhnaya")
+
+	gfx.call("set_preset", "low", false)
+	gfx.call("apply_to_scene", env, sun, tb, cam)
+	var clouds_low := tb.get_node_or_null("GeneratedTrack/OffTrackDecor/CloudLayer") as MultiMeshInstance3D
+	var aurora_low := tb.get_node_or_null("GeneratedTrack/OffTrackDecor/SkyCelestial/AuroraRibbon_0") as Node3D
+	var low_tree_ok := true
+	var saw_tree := false
+	var offtrack := tb.get_node_or_null("GeneratedTrack/OffTrackDecor")
+	if offtrack != null:
+		for ch: Node in offtrack.get_children():
+			if ch is MultiMeshInstance3D and String(ch.name).begins_with("TreeTrunks_"):
+				var mmi := ch as MultiMeshInstance3D
+				if mmi.multimesh != null and mmi.multimesh.instance_count > 3:
+					saw_tree = true
+					if mmi.multimesh.visible_instance_count <= 0 or mmi.multimesh.visible_instance_count >= mmi.multimesh.instance_count:
+						low_tree_ok = false
+	_assert(
+		(not env.glow_enabled) and (not env.ssao_enabled) and (not sun.shadow_enabled)
+		and is_equal_approx(cam.far, 900.0)
+		and (clouds_low == null or not clouds_low.visible)
+		and (aurora_low == null or not aurora_low.visible)
+		and saw_tree and low_tree_ok,
+		"Low preset disables glow/ssao/shadows/clouds/aurora, sets far=900, reduces MultiMesh visible_instance_count"
+	)
+
+	gfx.call("set_preset", "high", false)
+	gfx.call("apply_to_scene", env, sun, tb, cam)
+	var high_tree_ok := true
+	if offtrack != null:
+		for ch: Node in offtrack.get_children():
+			if ch is MultiMeshInstance3D and String(ch.name).begins_with("TreeTrunks_"):
+				var mmi := ch as MultiMeshInstance3D
+				if mmi.multimesh != null and mmi.multimesh.visible_instance_count != -1:
+					high_tree_ok = false
+	_assert(
+		env.glow_enabled and env.ssao_enabled and sun.shadow_enabled
+		and is_equal_approx(cam.far, 1800.0)
+		and (clouds_low == null or clouds_low.visible)
+		and (aurora_low == null or aurora_low.visible)
+		and high_tree_ok,
+		"High preset enables glow/ssao/shadows/clouds/aurora, sets far=1800, restores full MultiMesh count"
+	)
+
+	root.remove_child(tb)
+	root.remove_child(cam)
+	root.remove_child(sun)
+	tb.free()
+	cam.free()
+	sun.free()
+
+	# Проверка graceful fallback для HDRI и внешних PBR-текстур при отсутствии assets/3d/
+	var hdri_res: Variant = ar.call("load_hdri_or_null", "mondstadt", "day")
+	var pbr_res: Dictionary = TrackMaterialLibrary.get_asphalt_pbr_set()
+	_assert(hdri_res == null or hdri_res is Texture2D, "AssetResolver.load_hdri_or_null returns Texture2D or null cleanly")
+	_assert(pbr_res is Dictionary, "TrackMaterialLibrary.get_asphalt_pbr_set returns Dictionary cleanly")
+
+	# Проверка 4 вкладок в SettingsModal
+	var sm_script: GDScript = load("res://scripts/ui/SettingsModal.gd")
+	var smodal: Control = sm_script.new()
+	root.add_child(smodal)
+	var tab_pages := smodal.get("_tab_pages") as Dictionary
+	var tab_btns := smodal.get("_tab_buttons") as Dictionary
+	_assert(
+		tab_pages != null and tab_pages.size() == 4
+		and tab_btns != null and tab_btns.size() == 4
+		and tab_pages.has("graphics") and tab_pages.has("audio")
+		and tab_pages.has("controls") and tab_pages.has("assists"),
+		"SettingsModal builds 4 tabs: graphics, audio, controls, assists"
+	)
+	root.remove_child(smodal)
+	smodal.free()
+
+	# Восстанавливаем исходное состояние GraphicsSettings
+	gfx.call("from_dict", prev_state)
+	gfx.call("apply_all", false)
+
+
+func _test_log_manager() -> void:
+	var lm: Node = root.get_node_or_null("LogManager")
+	_assert(lm != null, "LogManager autoload is registered")
+	if lm == null:
+		return
+	var log_dir := str(lm.call("get_log_dir"))
+	var latest_path := str(lm.call("get_latest_log_path"))
+	lm.call("info", "Test", "validation ping")
+	_assert(log_dir != "" and latest_path != "" and FileAccess.file_exists(latest_path), "LogManager writes session_latest.log to %s" % latest_path)
+
+
+func _test_handling_and_physics_e4() -> void:
+	var h_data: Variant = _read_json("res://data/handling.json")
+	_assert(h_data is Dictionary, "handling.json parses as Dictionary")
+	if h_data is Dictionary:
+		var hd: Dictionary = h_data
+		for req: String in ["aero_downforce_k", "offtrack_gravel_grip_mult", "gravity", "floor_snap_length", "steer_speed_sensitivity"]:
+			_assert(hd.has(req), "handling.json has '%s'" % req)
+		_assert(
+			is_equal_approx(float(hd.get("brake_decel", 0.0)), 59.0)
+			and is_equal_approx(float(hd.get("lateral_grip_scale", 0.0)), 3.05)
+			and is_equal_approx(float(hd.get("no_tc_oversteer_gain", 0.0)), 0.09)
+			and is_equal_approx(float(hd.get("steer_low_speed_yaw", 0.0)), 1.9)
+			and is_equal_approx(float(hd.get("steer_high_speed_yaw", 0.0)), 1.46)
+			and is_equal_approx(float(hd.get("steer_speed_sensitivity", 0.0)), 0.26),
+			"handling.json matches tuned 'тест2' preset (reduced base rear slide)"
+		)
+
+	var tb := TrackBuilder.new()
+	root.add_child(tb)
+	tb.build_from_track_id("mondstadt")
+
+	var car_script: GDScript = load("res://scripts/physics/F1CarController.gd")
+	var car: CharacterBody3D = car_script.new()
+	car.set("track_builder", tb)
+	root.add_child(car)
+	car.call("apply_handling_dict", car_script.get("HANDLING_DEFAULTS"))
+
+	var half_w := tb.get_half_road_width()
+	var xf := tb.get_transform_at_progress(0.35)
+	var on_center: Dictionary = car.call("compute_surface_modifiers", xf.origin)
+	var on_curb: Dictionary = car.call("compute_surface_modifiers", xf * Vector3(half_w + 1.0, 0.0, 0.0))
+	var on_gravel: Dictionary = car.call("compute_surface_modifiers", xf * Vector3(half_w + 3.0, 0.0, 0.0))
+	var pit_xf := tb.get_transform_at_progress(0.95)
+	var on_pit: Dictionary = car.call("compute_surface_modifiers", pit_xf * Vector3(TrackBuilder.PIT_FAST_LANE_X, 0.0, 0.0))
+	_assert(
+		str(on_center["surface"]) == "asphalt" and is_equal_approx(float(on_center["grip_mult"]), 1.0)
+		and str(on_curb["surface"]) == "curb" and float(on_curb["grip_mult"]) < 1.0
+		and str(on_gravel["surface"]) == "gravel" and float(on_gravel["grip_mult"]) < 0.65 and float(on_gravel["drag"]) > 8.0
+		and str(on_pit["surface"]) == "asphalt",
+		"Off-track surface modifiers: asphalt -> curb -> gravel (pit stays asphalt)"
+	)
+
+	var aero_slow: Dictionary = car.call("compute_aero_multipliers", 25.0, 1.0)
+	var aero_fast: Dictionary = car.call("compute_aero_multipliers", 80.0, 1.0)
+	_assert(
+		float(aero_fast["grip_mult"]) > float(aero_slow["grip_mult"]) + 0.35
+		and float(aero_fast["brake_mult"]) > float(aero_slow["brake_mult"]) + 0.25,
+		"Aero downforce increases grip and braking at high speed (80 vs 25 m/s)"
+	)
+
+	var imp_headon := float(car_script.call("compute_impact_speed", Vector3(0, 0, -40), Vector3(0, 0, 1)))
+	var imp_graze := float(car_script.call("compute_impact_speed", Vector3(40, 0, -10), Vector3(0, 0, 1)))
+	var imp_away := float(car_script.call("compute_impact_speed", Vector3(0, 0, 30), Vector3(0, 0, 1)))
+	_assert(
+		is_equal_approx(imp_headon, 40.0)
+		and is_equal_approx(imp_graze, 10.0)
+		and is_equal_approx(imp_away, 0.0),
+		"Pre-slide impact speed projection matches head-on (40), graze (10), away (0)"
+	)
+
+	var s_two := float(car.call("step_steer_smooth", 0.0, 1.0, 30.0, 0.0, 0.016))
+	s_two = float(car.call("step_steer_smooth", s_two, 1.0, 30.0, 0.0, 0.016))
+	var s_one := float(car.call("step_steer_smooth", 0.0, 1.0, 30.0, 0.0, 0.032))
+	var s_low_spd := float(car.call("step_steer_smooth", 0.0, 1.0, 10.0, 0.0, 0.25))
+	var s_high_spd := float(car.call("step_steer_smooth", 0.0, 1.0, 82.0, 0.0, 0.25))
+	_assert(
+		absf(s_two - s_one) < 0.002 and s_high_spd < s_low_spd - 0.05,
+		"Steering smoothing is frame-independent (diff=%.5f) and mildly speed-sensitive (low=%.2f > high=%.2f)" % [absf(s_two - s_one), s_low_spd, s_high_spd]
+	)
+
+	var slide_fresh: Dictionary = car.call("compute_worn_tire_slide_factors", 75.0)
+	var slide_worn: Dictionary = car.call("compute_worn_tire_slide_factors", 22.0)
+	var slide_dead: Dictionary = car.call("compute_worn_tire_slide_factors", 5.0)
+	_assert(
+		is_equal_approx(float(slide_fresh["lat_grip_mult"]), 1.0)
+		and is_equal_approx(float(slide_fresh["oversteer_gain"]), 0.0)
+		and float(slide_worn["lat_grip_mult"]) < 0.95 and float(slide_worn["oversteer_gain"]) > 0.05
+		and float(slide_dead["lat_grip_mult"]) < float(slide_worn["lat_grip_mult"])
+		and float(slide_dead["oversteer_gain"]) > float(slide_worn["oversteer_gain"]),
+		"Dead/worn tires progressively drop rear lateral grip and increase oversteer"
+	)
+
+	root.remove_child(car)
+	root.remove_child(tb)
+	car.free()
+	tb.free()
+
+
+func _test_upgrade_balance_and_story_sim() -> void:
+	var sm: Node = root.get_node_or_null("SeasonManager")
+	var gs: Node = root.get_node_or_null("GameState")
+	_assert(sm != null and gs != null, "SeasonManager and GameState present for balance & sim tests")
+	if sm == null or gs == null:
+		return
+
+	var prev_career := bool(gs.get("in_career_mode"))
+	var prev_upg := (gs.get("car_upgrades") as Dictionary).duplicate(true)
+	var prev_round := int(sm.get("current_round"))
+	var prev_phase := str(sm.get("weekend_phase"))
+
+	gs.set("in_career_mode", true)
+	gs.set("car_upgrades", {"speed": 5, "downforce": 5, "tire_wear": 5, "ers_capacity": 5})
+
+	var base_team := {"id": "red_boar", "stats": {"speed": 8, "downforce": 8, "ers": 8, "tire_care": 8}}
+	var rival_r9: Dictionary = sm.call("get_upgraded_team_dict", base_team, 8, false) as Dictionary
+	var player_r9: Dictionary = sm.call("get_upgraded_team_dict", base_team, 8, true) as Dictionary
+	var r_spd := float((rival_r9["stats"] as Dictionary)["speed"])
+	var p_spd := float((player_r9["stats"] as Dictionary)["speed"])
+	_assert(
+		r_spd >= 9.0 and r_spd <= 9.6 and (p_spd - r_spd) <= 0.6,
+		"AI R&D keeps season competitive at Round 9 (player_max=%.2f vs rival=%.2f)" % [p_spd, r_spd]
+	)
+
+	sm.call("start_new_season")
+	var res1: RaceResult = sm.call("simulate_career_race", 1) as RaceResult
+	_assert(
+		res1 != null and res1.completed and res1.player_position == 1
+		and res1.standings.size() == 10 and str(sm.get("weekend_phase")) == "vn_post",
+		"simulate_career_race(1) produces valid P1 result and advances phase to vn_post"
+	)
+	var res9: RaceResult = sm.call("simulate_career_race", 9) as RaceResult
+	_assert(res9 != null and res9.player_position == 9, "simulate_career_race(9) produces forced P9 result")
+
+	var sim_modal_script: GDScript = load("res://scripts/ui/StorySimulatorModal.gd")
+	var sim_modal: Control = sim_modal_script.new()
+	root.add_child(sim_modal)
+	_assert(sim_modal.get("_summary_lbl") != null, "StorySimulatorModal instantiates cleanly")
+	root.remove_child(sim_modal)
+	sim_modal.free()
+
+	gs.set("in_career_mode", prev_career)
+	gs.set("car_upgrades", prev_upg)
+	sm.set("current_round", prev_round)
+	sm.set("weekend_phase", prev_phase)
+
+
+func _test_audio_buses_e3() -> void:
+	var am: Node = root.get_node_or_null("AudioManager")
+	var sm: Node = root.get_node_or_null("SaveManager")
+	_assert(am != null and sm != null, "AudioManager and SaveManager present for E3 bus tests")
+	if am == null or sm == null:
+		return
+
+	var missing_buses: Array[String] = []
+	for bus_name: String in ["Master", "Music", "SFX", "Engine", "UI", "Jingles"]:
+		if AudioServer.get_bus_index(bus_name) < 0:
+			missing_buses.append(bus_name)
+	_assert(missing_buses.is_empty(), "All 6 audio buses exist (missing: %s)" % str(missing_buses))
+
+	var am_script: GDScript = load("res://autoload/AudioManager.gd")
+	var db_half := float(am_script.call("perceptual_volume_db", 0.5))
+	var db_zero := float(am_script.call("perceptual_volume_db", 0.0))
+	_assert(db_half >= -12.5 and db_half <= -11.5 and db_zero <= -79.0, "Perceptual volume curve maps 0.5 -> %.2fdB and 0.0 -> %.1fdB" % [db_half, db_zero])
+
+	var prev_eng := float(am.get("engine_volume"))
+	var prev_ui := float(am.get("ui_volume"))
+	var prev_jng := float(am.get("jingles_volume"))
+	var tmp_path := "user://_test_audio_e3_settings.json"
+	am.set("engine_volume", 0.45)
+	am.set("ui_volume", 0.30)
+	am.set("jingles_volume", 0.60)
+	var saved_ok := bool(sm.call("save_settings", tmp_path))
+	am.set("engine_volume", 0.90)
+	am.set("ui_volume", 0.90)
+	am.set("jingles_volume", 0.90)
+	var loaded_ok := bool(sm.call("load_settings", tmp_path))
+	_assert(
+		saved_ok and loaded_ok
+		and is_equal_approx(float(am.get("engine_volume")), 0.45)
+		and is_equal_approx(float(am.get("ui_volume")), 0.30)
+		and is_equal_approx(float(am.get("jingles_volume")), 0.60),
+		"Engine/UI/Jingles bus volumes roundtrip via SaveManager"
+	)
+
+	# Проверка разрешения путей озвучки радио и graceful fallback
+	var c_steward: Array = am_script.call("resolve_radio_candidates", "steward_penalty", "barbatos_williams", "steward")
+	var c_eng_m: Array = am_script.call("resolve_radio_candidates", "pit_ready", "barbatos_williams", "engineer")
+	var c_eng_f: Array = am_script.call("resolve_radio_candidates", "dmg_critical_front_wing_left", "narukami_electro", "engineer", "dmg_critical")
+	_assert(
+		c_steward.size() >= 2 and str(c_steward[0]).ends_with("/steward/steward_penalty.ogg")
+		and c_eng_m.size() >= 4 and str(c_eng_m[0]).ends_with("/barbatos_williams/pit_ready.ogg") and str(c_eng_m[2]).ends_with("/engineer_m/pit_ready.ogg")
+		and c_eng_f.size() >= 6 and str(c_eng_f[2]).ends_with("/engineer_f/dmg_critical_front_wing_left.ogg") and c_eng_f.has("res://assets/audio/radio/engineer_f/dmg_critical.ogg"),
+		"AudioManager.resolve_radio_candidates resolves steward/team/gender/fallback order"
+	)
+	var fallback_len := float(am.call("play_radio_voice", "nonexistent_radio_clip", "barbatos_williams", "engineer"))
+	_assert(is_equal_approx(fallback_len, 0.0), "AudioManager.play_radio_voice gracefully returns 0.0 when audio files are missing")
+
+	var wc := WeatherController.new()
+	wc.configure({"mode": "fake_shamachurl", "is_fake_shamachurl": true})
+	wc.on_lap_changed(2)
+	var id_shaman := wc.last_warning_voice_id
+	wc.configure({"mode": "planned_rain", "rain_start_lap": 4, "rain_end_lap": 6})
+	wc.on_lap_changed(3)
+	var id_soon := wc.last_warning_voice_id
+	wc.on_lap_changed(4)
+	var id_now := wc.last_warning_voice_id
+	wc.on_lap_changed(7)
+	var id_dry := wc.last_warning_voice_id
+	wc.free()
+	_assert(
+		id_shaman == "weather_shaman_warn" and id_soon == "weather_rain_soon"
+		and id_now == "weather_rain_now" and id_dry == "weather_dry",
+		"WeatherController sets voice_id for shaman/soon/now/dry warnings"
+	)
+
+	var root_docs := ProjectSettings.globalize_path("res://").path_join("..")
+	_assert(FileAccess.file_exists(root_docs.path_join("docs/RADIO_VOICE_SCRIPT.md")), "docs/RADIO_VOICE_SCRIPT.md exists")
+	_assert(FileAccess.file_exists(root_docs.path_join("tools/audio/process_f1_radio.py")), "tools/audio/process_f1_radio.py exists")
+	if FileAccess.file_exists(tmp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_path))
+	am.set("engine_volume", prev_eng)
+	am.set("ui_volume", prev_ui)
+	am.set("jingles_volume", prev_jng)
+	am.call("apply_volumes")
+
+
+func _test_e2_e3_e4_extras() -> void:
+	# E2: наличие CREDITS.md, tools/blender/prepare_asset.py и fallback для пропов
+	var root_dir := ProjectSettings.globalize_path("res://").path_join("..")
+	_assert(FileAccess.file_exists(root_dir.path_join("CREDITS.md")), "CREDITS.md exists at repo root")
+	_assert(FileAccess.file_exists(root_dir.path_join("tools/blender/prepare_asset.py")), "tools/blender/prepare_asset.py exists")
+	var ar: Node = root.get_node_or_null("AssetResolver")
+	_assert(ar != null and ar.call("load_prop_mesh_or_null", "nonexistent_prop") == null, "AssetResolver.load_prop_mesh_or_null returns null cleanly when assets/3d is absent")
+
+	# E3.3: OpponentEngineAudio3D на AIDriver и RemoteCarProxy
+	var ai_script: GDScript = load("res://scripts/ai/AIDriver.gd")
+	var bot: Node3D = ai_script.new()
+	bot.set("simulation_only", false)
+	root.add_child(bot)
+	var bot_audio := bot.get_node_or_null("OpponentEngineAudio3D") as AudioStreamPlayer3D
+	_assert(
+		bot_audio != null
+		and bot_audio.bus == "Engine"
+		and bot_audio.doppler_tracking == AudioStreamPlayer3D.DOPPLER_TRACKING_PHYSICS_STEP,
+		"AIDriver attaches OpponentEngineAudio3D on Engine bus with physics Doppler tracking"
+	)
+	if bot_audio != null:
+		bot_audio.call("update_opponent_audio", 60.0, true)
+		bot_audio.call("update_opponent_audio", 0.0, false)
+	root.remove_child(bot)
+	bot.free()
+
+	var proxy_script: GDScript = load("res://scripts/multiplayer/RemoteCarProxy.gd")
+	var proxy: Node3D = proxy_script.new()
+	root.add_child(proxy)
+	var proxy_audio := proxy.get_node_or_null("OpponentEngineAudio3D") as AudioStreamPlayer3D
+	_assert(proxy_audio != null and proxy_audio.bus == "Engine", "RemoteCarProxy attaches OpponentEngineAudio3D on Engine bus")
+	root.remove_child(proxy)
+	proxy.free()
+
+	# Проверка скрытия HUD во время стартового пролёта и показа после завершения катсцены
+	var gs: Node = root.get_node_or_null("GameState")
+	var sm: Node = root.get_node_or_null("SeasonManager")
+	var race_packed: PackedScene = load("res://scenes/race/RaceScene.tscn")
+	if gs != null and sm != null and race_packed != null:
+		var prev_cfg: Variant = gs.get("pending_race_config")
+		var sp_cfg: RaceConfig = sm.call("build_race_config", "mondstadt", "race", 3) as RaceConfig
+		gs.set("pending_race_config", sp_cfg)
+		var rs := race_packed.instantiate()
+		root.add_child(rs)
+		var hud_layer := rs.get("_hud_layer") as CanvasLayer
+		var hidden_during_cutscene := (hud_layer != null and not hud_layer.visible)
+		rs.call("_on_cutscene_finished", "start_grid")
+		var shown_after_cutscene := (hud_layer != null and hud_layer.visible)
+		var has_big_cd := rs.get("_countdown_big_label") != null
+		_assert(
+			hidden_during_cutscene and shown_after_cutscene and has_big_cd,
+			"RaceScene hides HUD during track flyover, shows HUD + big countdown on start lights"
+		)
+		root.remove_child(rs)
+		rs.free()
+		gs.set("pending_race_config", prev_cfg)
+
+	# E4.6: события геймпада в InputMap
+	for act_name: String in ["accelerate", "brake", "steer_left", "steer_right", "ers_boost", "drs_toggle"]:
+		var has_joy := false
+		for ev: InputEvent in InputMap.action_get_events(act_name):
+			if ev is InputEventJoypadMotion or ev is InputEventJoypadButton:
+				has_joy = true
+				break
+		_assert(has_joy, "InputMap action '%s' has gamepad binding" % act_name)
 
 
 func _test_multiplayer_systems() -> void:
@@ -1362,3 +1865,290 @@ func _test_multiplayer_systems() -> void:
 	nm.call("_reset_session_state", false)
 	gs.set("pending_race_config", prev_cfg)
 	_assert(int(gs.get("chocolate_debt")) == prev_debt and int(sm.get("current_round")) == prev_round, "Multiplayer RaceScene leaves chocolate_debt and SeasonManager untouched")
+
+
+func _test_ai_racing_line_and_nations() -> void:
+	var gs: Node = root.get_node_or_null("GameState")
+	var tb := TrackBuilder.new()
+	root.add_child(tb)
+	tb.build_from_track_id("mondstadt")
+
+	var ai_script: GDScript = load("res://scripts/ai/AIDriver.gd")
+	var bot_w: Node3D = ai_script.new()
+	var bot_f: Node3D = ai_script.new()
+	bot_w.set("simulation_only", true)
+	bot_f.set("simulation_only", true)
+	bot_w.set("track_builder", tb)
+	bot_f.set("track_builder", tb)
+	root.add_child(bot_w)
+	root.add_child(bot_f)
+
+	bot_w.call("configure", "w_1", "Diluc", "DIL", gs.call("get_team", "barbatos_williams"), false, "racer", "medium", 5)
+	bot_f.call("configure", "f_1", "Wrio", "WRI", gs.call("get_team", "fontaine_arrows"), false, "racer", "medium", 5)
+
+	var max_lane := maxf(2.5, tb.get_half_road_width() - 1.6)
+	var line_samples: Array[float] = []
+	for i: int in range(20):
+		line_samples.append(float(bot_f.call("compute_optimal_racing_line", float(i) / 20.0, max_lane)))
+	var min_l := 999.0
+	var max_l := -999.0
+	for v: float in line_samples:
+		min_l = minf(min_l, v)
+		max_l = maxf(max_l, v)
+	_assert(
+		(max_l - min_l) > 2.5
+		and float(bot_w.get("_straight_speed_mult")) > float(bot_f.get("_straight_speed_mult"))
+		and float(bot_f.get("_corner_speed_bonus")) > float(bot_w.get("_corner_speed_bonus")),
+		"AI uses optimal racing line (span=%.2fm) and distinct nation profiles (Williams straight > Fontaine corner)" % (max_l - min_l)
+	)
+
+	root.remove_child(bot_w)
+	root.remove_child(bot_f)
+	bot_w.free()
+	bot_f.free()
+	root.remove_child(tb)
+	tb.free()
+
+	# Проверка пост-финишного наблюдения и досимуляции в сюжете
+	var sm: Node = root.get_node_or_null("SeasonManager")
+	var race_packed: PackedScene = load("res://scenes/race/RaceScene.tscn")
+	if gs != null and sm != null and race_packed != null:
+		var prev_cfg: Variant = gs.get("pending_race_config")
+		var prev_career := bool(gs.get("in_career_mode"))
+		gs.set("in_career_mode", false)
+		var sp_cfg: RaceConfig = sm.call("build_race_config", "mondstadt", "race", 3) as RaceConfig
+		gs.set("pending_race_config", sp_cfg)
+		var rs := race_packed.instantiate()
+		root.add_child(rs)
+		rs.call("_on_cutscene_finished", "start_grid")
+		rs.call("_trigger_race_go")
+		rs.call("_finish_race")
+		var entered_spectate := bool(rs.get("_spectating"))
+		var spectate_cam := rs.get("_spectate_cam") as Camera3D
+		rs.call("_simulate_remaining_race_and_finalize")
+		var finalized := bool(rs.get("_results_finalized")) and not bool(rs.get("_spectating")) and bool(rs.call("_all_ai_finished"))
+		_assert(
+			entered_spectate and spectate_cam != null and finalized,
+			"Story RaceScene enters spectator mode after finish and fast-simulates remaining AI race"
+		)
+
+		# Проверка скрытия финишировавших машин, клетчатого флага и глазика наблюдения
+		var tower := F1TimingTower.new()
+		root.add_child(tower)
+		var sample_table: Array[Dictionary] = [
+			{"driver_id": "d_fin", "code": "FIN", "color": Color.WHITE, "is_player": false, "start_grid_pos": 1, "total_progress": 3.0, "finished": true, "penalties_sec": 0, "compound": "soft", "in_pit": false},
+			{"driver_id": "d_eye", "code": "EYE", "color": Color.CYAN, "is_player": false, "start_grid_pos": 2, "total_progress": 2.6, "finished": false, "penalties_sec": 0, "compound": "medium", "in_pit": false},
+		]
+		tower.update_standings(sample_table, 3, 3, "FINISH", "", "--:--.---", "", "d_eye")
+		var t_rows: Array = tower.get("_rows")
+		var fin_flag := (t_rows[0] as Dictionary).get("flag") as Control
+		var eye_icon := (t_rows[1] as Dictionary).get("eye") as Control
+		var hdr_flag := tower.get("_header_flag") as Control
+		_assert(
+			hdr_flag != null and hdr_flag.visible
+			and fin_flag != null and fin_flag.visible
+			and eye_icon != null and eye_icon.visible,
+			"F1TimingTower displays checkered flag on finished rows/header and eye badge on spectated row"
+		)
+		root.remove_child(tower)
+		tower.free()
+
+		var mm_test := MinimapWidget.new()
+		root.add_child(mm_test)
+		mm_test.update_racers([
+			{"world_pos": Vector3.ZERO, "color": Color.WHITE, "is_player": false, "is_leader": true, "finished": true, "is_spectated": false},
+			{"world_pos": Vector3(10, 0, 10), "color": Color.CYAN, "is_player": false, "is_leader": false, "finished": false, "is_spectated": true},
+		])
+		root.remove_child(mm_test)
+		mm_test.free()
+
+		var rp_fin_script: GDScript = load("res://scripts/multiplayer/RemoteCarProxy.gd")
+		var rp_fin: Node3D = rp_fin_script.new()
+		root.add_child(rp_fin)
+		rp_fin.call("push_snapshot", {"pos": Vector3.ZERO, "rot_y": 0.0, "speed": 0.0, "finished": true})
+		_assert(not rp_fin.visible, "RemoteCarProxy hides finished cars off track")
+		root.remove_child(rp_fin)
+		rp_fin.free()
+		root.remove_child(rs)
+		rs.free()
+		gs.set("pending_race_config", prev_cfg)
+		gs.set("in_career_mode", prev_career)
+
+
+func _test_mp_chat_and_prank() -> void:
+	var nm: Node = root.get_node_or_null("NetworkManager")
+	var prank_script: GDScript = load("res://scripts/multiplayer/MultiplayerPrank.gd")
+	var nm_script: GDScript = load("res://autoload/NetworkManager.gd")
+
+	var should_match: Array[String] = [
+		"etoki", "Etoki", "etokij", "етоки", "Етоки", "еtоki", "et0kij",
+		"Дора", "дора", "Dora", "помидора", "Помидора", "pomidora", "п0мид0ра",
+		"Даша", "даша", "Dasha", "dаshа", "Шаповалова", "шаповалова", "Shapovalova", "Дарья",
+	]
+	var bad_match := ""
+	for n: String in should_match:
+		if not bool(prank_script.call("is_target_name", n, [])):
+			bad_match = n
+			break
+	_assert(bad_match == "", "MultiplayerPrank matches all RU/EN/mixed/leet target names (missed: '%s')" % bad_match)
+
+	var safe_names: Array[String] = ["Юрио", "Дилюк", "Кинич", "MaxVerstappen", "Stas", "Пилот"]
+	var false_hit := ""
+	for s: String in safe_names:
+		if bool(prank_script.call("is_target_name", s, [])):
+			false_hit = s
+			break
+	_assert(false_hit == "", "MultiplayerPrank has no false positives on normal names (hit: '%s')" % false_hit)
+
+	# Проверка динамического /bandasha списка
+	_assert(bool(prank_script.call("is_target_name", "CustomFriend", ["customfriend"])), "MultiplayerPrank matches dynamic /bandasha extra nick")
+
+	# Проверка rev-флага в пакете состояния
+	var pkt_rev := nm_script.call("build_player_state_packet", Vector3.ZERO, 0.0, 20.0, 0.0, false, false, 0.1, 0.1, 1, 0.0, "soft", false, false, 0.0, 0, true) as Dictionary
+	var parsed_rev := nm_script.call("parse_player_state_packet", pkt_rev) as Dictionary
+	_assert(bool(parsed_rev.get("visual_reversed", false)), "NetworkManager syncs visual_reversed ('rev') flag")
+
+	# Проверка саботажа шин и оси
+	var car_script: GDScript = load("res://scripts/physics/F1CarController.gd")
+	var car: CharacterBody3D = car_script.new()
+	root.add_child(car)
+	car.call("apply_mp_prank_sabotage")
+	var ts := car.get("tire_system") as TireSystem
+	var ds := car.get("damage_system") as DamageSystem
+	_assert(
+		ts != null and ts.get_min_wear() <= 2.1
+		and ds != null and ds.get_state("suspension") == "critical",
+		"F1CarController.apply_mp_prank_sabotage kills tires and axle/suspension"
+	)
+	root.remove_child(car)
+	car.free()
+
+	# Проверка chat widget инстанцирования (загрузка через load() чтобы не зависеть от порядка autoload)
+	if nm != null:
+		nm.call("add_bandasha_target", "TestTarget", 42)
+		_assert(bool(nm.call("is_bandasha_active_for", "TestTarget", 42)), "NetworkManager tracks /bandasha targets")
+		nm.call("remove_bandasha_target", "TestTarget", 42)
+		_assert(not bool(nm.call("is_bandasha_active_for", "TestTarget", 42)), "NetworkManager removes /bandasha targets")
+		var chat_script: GDScript = load("res://scripts/ui/MultiplayerChatWidget.gd")
+		var chat_ui: Control = chat_script.new()
+		chat_ui.set("mode", "lobby")
+		root.add_child(chat_ui)
+		_assert(chat_ui.get("_secret_popup") != null and not bool(chat_ui.call("is_typing")), "MultiplayerChatWidget instantiates cleanly")
+		root.remove_child(chat_ui)
+		chat_ui.free()
+		nm.call("_reset_session_state", false)
+
+
+func _test_blender_3d_assets_and_ui_s5() -> void:
+	# 1. Blender f1_car.glb загружается и полностью биндится в F1CarVisual
+	var ar: Node = root.get_node_or_null("AssetResolver")
+	var car_scene: PackedScene = ar.call("load_car_scene_or_null") as PackedScene if ar != null else null
+	_assert(car_scene != null, "AssetResolver loads Blender cars/f1_car.glb")
+
+	var vis := F1CarVisual.new()
+	root.add_child(vis)
+	_assert((vis.get("_wheel_hubs") as Array).size() == 4, "F1CarVisual GLB binds 4 wheel hubs")
+	_assert((vis.get("_front_pivots") as Array).size() == 2, "F1CarVisual GLB binds 2 front steering pivots")
+	_assert(vis.get("_drs_flap") != null, "F1CarVisual GLB binds DRS_Flap node")
+	_assert(vis.get("_brake_light_mat") != null, "F1CarVisual GLB binds brake_light material")
+	_assert(
+		not (vis.get("_glb_primary_mats") as Array).is_empty()
+		and not (vis.get("_glb_secondary_mats") as Array).is_empty()
+		and not (vis.get("_glb_accent_mats") as Array).is_empty()
+		and not (vis.get("_glb_tire_ring_mats") as Array).is_empty(),
+		"F1CarVisual GLB binds primary/secondary/accent/tire_ring livery materials"
+	)
+	vis.apply_team_colors({"primary": "#C81E1E", "secondary": "#EAB308", "accent": "#10B981"})
+	vis.set_tire_compound("soft")
+	root.remove_child(vis)
+	vis.free()
+
+	# 2. Blender окружение props/*.glb подхватывается TrackEnvironmentBuilder
+	for pkey: String in ["trunk_pine", "canopy_pine", "boulder_rock", "canopy_sakura", "cloud_cluster"]:
+		_assert(ResourceLoader.exists("res://assets/3d/props/%s.glb" % pkey), "Blender prop %s.glb exists and imports" % pkey)
+		var mesh_obj: Mesh = TrackEnvironmentBuilder._get_mesh(pkey)
+		_assert(mesh_obj != null and mesh_obj.get_surface_count() >= 1, "TrackEnvironmentBuilder loads mesh for %s" % pkey)
+
+	# 3. F1TimingTower: русский язык (нет 'LAP ') и объединённая шапка
+	var tower := F1TimingTower.new()
+	root.add_child(tower)
+	tower.set_session_header("Red Boar • Натлан", "0:42.123", "СУХО (10%)", TRCTheme.TEXT_MUTED, "", false)
+	var lap_lbl := tower.get("_lap_lbl") as Label
+	tower.update_standings([], 2, 5, "GREEN", "", "--:--.---", "")
+	_assert(lap_lbl != null and lap_lbl.text.contains("КРУГ") and not lap_lbl.text.contains("LAP"), "F1TimingTower displays Russian lap label without 'LAP'")
+	root.remove_child(tower)
+	tower.free()
+
+	# 4. Проверка якорной раскладки HUD на 1920x1080, 1920x1200 (16:10), 2560x1080 (21:9)
+	for vp_sz: Vector2 in [Vector2(1920, 1080), Vector2(1920, 1200), Vector2(2560, 1080)]:
+		var tl := Rect2(Vector2(24.0, 24.0), Vector2(348.0, 480.0))
+		var tr := Rect2(Vector2(vp_sz.x - 260.0, 24.0), Vector2(236.0, 210.0))
+		var br_cluster := Rect2(Vector2(vp_sz.x - 466.0, vp_sz.y - 160.0), Vector2(442.0, 136.0))
+		var br_tel := Rect2(Vector2(vp_sz.x - 250.0, vp_sz.y - 396.0), Vector2(226.0, 224.0))
+		var vp_rect := Rect2(Vector2.ZERO, vp_sz)
+		var all_inside := vp_rect.encloses(tl) and vp_rect.encloses(tr) and vp_rect.encloses(br_cluster) and vp_rect.encloses(br_tel)
+		var no_overlap := (not tl.intersects(tr)) and (not br_cluster.intersects(br_tel)) and (not tr.intersects(br_tel))
+		_assert(all_inside and no_overlap, "HUD anchor layout fits cleanly without overlap at %dx%d" % [int(vp_sz.x), int(vp_sz.y)])
+
+
+func _test_windows_compat_quali_soft_and_ai_balance() -> void:
+	# 1. GL Compatibility renderer & no FSR in GraphicsSettings
+	var gfx_src := FileAccess.get_file_as_string("res://autoload/GraphicsSettings.gd")
+	_assert(
+		gfx_src.contains("SCALING_3D_MODE_BILINEAR") and not gfx_src.contains("SCALING_3D_MODE_FSR"),
+		"GraphicsSettings uses SCALING_3D_MODE_BILINEAR without FSR"
+	)
+	var proj_src := FileAccess.get_file_as_string("res://project.godot")
+	_assert(
+		proj_src.contains('renderer/rendering_method="gl_compatibility"') and proj_src.contains("GL Compatibility"),
+		"project.godot uses GL Compatibility renderer for Windows stability"
+	)
+
+	# 2. Qualifying Q1/Q2 automatically fit Soft tires
+	var sm: Node = root.get_node_or_null("SeasonManager")
+	var gs: Node = root.get_node_or_null("GameState")
+	if sm != null:
+		var q1_cfg: RaceConfig = sm.call("build_race_config", "mondstadt", "q1", 1) as RaceConfig
+		var q2_cfg: RaceConfig = sm.call("build_race_config", "mondstadt", "q2", 1) as RaceConfig
+		var race_cfg: RaceConfig = sm.call("build_race_config", "mondstadt", "race", 5) as RaceConfig
+		_assert(
+			str(q1_cfg.player_strategy.get("start_compound", "")) == "soft"
+			and str(q2_cfg.player_strategy.get("start_compound", "")) == "soft"
+			and str(race_cfg.player_strategy.get("start_compound", "")) != "soft",
+			"SeasonManager fits Soft tires automatically on Q1/Q2 and preserves default for Race"
+		)
+
+	# 3. AI rebalance: tight Q1 spread on racer (< 2.5s) and Kinich tutututu straight speed < player DRS+ERS
+	if sm != null and gs != null:
+		var prev_career := bool(gs.get("in_career_mode"))
+		gs.set("in_career_mode", false)
+		var empty_ids: Array[String] = []
+		var q_rows: Array = sm.call("simulate_qualifying_field", "mondstadt", "racer", "q1", empty_ids)
+		gs.set("in_career_mode", prev_career)
+		var min_lap := 9999.0
+		var max_lap := 0.0
+		for row: Variant in q_rows:
+			var t := float((row as Dictionary).get("lap_sec", 0.0))
+			min_lap = minf(min_lap, t)
+			max_lap = maxf(max_lap, t)
+		var spread := max_lap - min_lap
+		_assert(
+			q_rows.size() >= 9 and spread > 0.1 and spread < 2.5,
+			"Racer Q1 AI field spread is tight (%.2fs, target < 2.50s)" % spread
+		)
+
+		var ai_script: GDScript = load("res://scripts/ai/AIDriver.gd")
+		var kinich: Node3D = ai_script.new()
+		kinich.set("simulation_only", true)
+		root.add_child(kinich)
+		var red_boar_team: Dictionary = gs.call("get_team", "red_boar")
+		kinich.call("configure", "rb_lead", "Кинич", "КИН", red_boar_team, false, "tutututu", "soft", 12)
+		var kinich_straight := float(kinich.get("base_speed")) * float(kinich.get("difficulty_mult")) * float(kinich.get("_straight_speed_mult"))
+		var player_base := 76.0 + 7.5 * 1.15
+		var player_drs_ers := player_base * F1CarController.DRS_MANUAL_MULT * F1CarController.ERS_MANUAL_SPEED_MULT
+		_assert(
+			kinich_straight < player_drs_ers,
+			"Kinich tutututu straight speed (%.2f) < player DRS+ERS (%.2f)" % [kinich_straight, player_drs_ers]
+		)
+		root.remove_child(kinich)
+		kinich.free()

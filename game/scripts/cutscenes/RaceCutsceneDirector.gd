@@ -81,7 +81,7 @@ func _build_overlay() -> void:
 	_banner_panel.custom_minimum_size = Vector2(680, 0)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.06, 0.08, 0.14, 0.88)
-	sb.border_color = GenshinTheme.GOLD
+	sb.border_color = TRCTheme.GOLD
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(10)
 	sb.content_margin_left = 18
@@ -97,12 +97,12 @@ func _build_overlay() -> void:
 
 	_title_lbl = Label.new()
 	_title_lbl.add_theme_font_size_override("font_size", 22)
-	_title_lbl.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	_title_lbl.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
 	vbox.add_child(_title_lbl)
 
 	_sub_lbl = Label.new()
 	_sub_lbl.add_theme_font_size_override("font_size", 16)
-	_sub_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+	_sub_lbl.add_theme_color_override("font_color", TRCTheme.TEXT)
 	vbox.add_child(_sub_lbl)
 
 	_skip_lbl = Label.new()
@@ -117,7 +117,7 @@ func _build_overlay() -> void:
 	_skip_lbl.offset_bottom = -20.0
 	_skip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_skip_lbl.add_theme_font_size_override("font_size", 16)
-	_skip_lbl.add_theme_color_override("font_color", Color("#CBD5E1"))
+	_skip_lbl.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
 	root.add_child(_skip_lbl)
 
 
@@ -145,7 +145,8 @@ func play_start_grid(
 	grid_front_xf: Transform3D,
 	title_text: String,
 	subtitle_text: String,
-	return_cam: Camera3D
+	return_cam: Camera3D,
+	track: TrackBuilder = null
 ) -> void:
 	if player_car == null:
 		return
@@ -163,19 +164,40 @@ func play_start_grid(
 	var p_fwd := (-player_car.global_transform.basis.z).normalized()
 	var p_right := player_car.global_transform.basis.x.normalized()
 
-	var dur := 4.8
-	var cam_keys: Array[Dictionary] = [
-		{"t": 0.0, "pos": front_pos + fwd * 14.0 + right * 4.5 + Vector3.UP * 5.2},
-		{"t": 1.7, "pos": front_pos - fwd * 14.0 - right * 7.2 + Vector3.UP * 2.3},
-		{"t": 3.3, "pos": p_pos - p_fwd * 3.8 + p_right * 5.8 + Vector3.UP * 1.9},
-		{"t": dur, "pos": p_pos - p_fwd * 6.2 + Vector3.UP * 2.55},
-	]
-	var look_keys: Array[Dictionary] = [
-		{"t": 0.0, "pos": front_pos - fwd * 10.0 + Vector3.UP * 1.1},
-		{"t": 1.7, "pos": p_pos + Vector3.UP * 0.9},
-		{"t": 3.3, "pos": p_pos + Vector3.UP * 0.85},
-		{"t": dur, "pos": p_pos + p_fwd * 8.0 + Vector3.UP * 0.9},
-	]
+	var dur := 6.0 if track != null else 4.8
+	var cam_keys: Array[Dictionary]
+	var look_keys: Array[Dictionary]
+	if track != null:
+		var xf_mid := track.get_transform_at_progress(0.62)
+		var xf_s3 := track.get_transform_at_progress(0.84)
+		var xf_str := track.get_transform_at_progress(0.015)
+		cam_keys = [
+			{"t": 0.0, "pos": xf_mid.origin + Vector3.UP * 34.0 + xf_mid.basis.x * 16.0},
+			{"t": 1.9, "pos": xf_s3.origin + Vector3.UP * 21.0 - xf_s3.basis.x * 12.0},
+			{"t": 3.5, "pos": xf_str.origin + Vector3.UP * 9.5 + xf_str.basis.x * 8.0},
+			{"t": 4.7, "pos": p_pos - p_fwd * 4.2 + p_right * 5.8 + Vector3.UP * 2.1},
+			{"t": dur, "pos": p_pos - p_fwd * 6.2 + Vector3.UP * 2.55},
+		]
+		look_keys = [
+			{"t": 0.0, "pos": xf_s3.origin + Vector3.UP * 1.5},
+			{"t": 1.9, "pos": front_pos + Vector3.UP * 1.8},
+			{"t": 3.5, "pos": front_pos - fwd * 12.0 + Vector3.UP * 1.2},
+			{"t": 4.7, "pos": p_pos + Vector3.UP * 0.85},
+			{"t": dur, "pos": p_pos + p_fwd * 8.0 + Vector3.UP * 0.9},
+		]
+	else:
+		cam_keys = [
+			{"t": 0.0, "pos": front_pos + fwd * 14.0 + right * 4.5 + Vector3.UP * 5.2},
+			{"t": 1.7, "pos": front_pos - fwd * 14.0 - right * 7.2 + Vector3.UP * 2.3},
+			{"t": 3.3, "pos": p_pos - p_fwd * 3.8 + p_right * 5.8 + Vector3.UP * 1.9},
+			{"t": dur, "pos": p_pos - p_fwd * 6.2 + Vector3.UP * 2.55},
+		]
+		look_keys = [
+			{"t": 0.0, "pos": front_pos - fwd * 10.0 + Vector3.UP * 1.1},
+			{"t": 1.7, "pos": p_pos + Vector3.UP * 0.9},
+			{"t": 3.3, "pos": p_pos + Vector3.UP * 0.85},
+			{"t": dur, "pos": p_pos + p_fwd * 8.0 + Vector3.UP * 0.9},
+		]
 	_install_and_play("start_grid", dur, cam_keys, look_keys, false)
 	_show_banner(true, true, title_text, subtitle_text)
 
@@ -375,7 +397,7 @@ func _build_podium_stage(top3_entries: Array, stage_origin: Vector3) -> void:
 
 	# Задняя арка славы FIA / Тейвата
 	var arch_mat := StandardMaterial3D.new()
-	arch_mat.albedo_color = Color("#D4AF37")
+	arch_mat.albedo_color = TRCTheme.GOLD
 	arch_mat.metallic = 0.65
 	arch_mat.roughness = 0.30
 	for px: float in [-8.4, 8.4]:
@@ -395,9 +417,9 @@ func _build_podium_stage(top3_entries: Array, stage_origin: Vector3) -> void:
 	_podium_stage.add_child(beam)
 
 	var slots: Array[Dictionary] = [
-		{"pos": Vector3(0.0, 0.0, 0.0), "h": 0.75, "rot_y": 0.0, "accent": Color("#FACC15"), "label": "P1"},
-		{"pos": Vector3(-5.6, 0.0, 1.0), "h": 0.45, "rot_y": 14.0, "accent": Color("#CBD5E1"), "label": "P2"},
-		{"pos": Vector3(5.6, 0.0, 1.4), "h": 0.25, "rot_y": -14.0, "accent": Color("#D99B66"), "label": "P3"},
+		{"pos": Vector3(0.0, 0.0, 0.0), "h": 0.75, "rot_y": 0.0, "accent": TRCTheme.GOLD_BRIGHT, "label": "P1"},
+		{"pos": Vector3(-5.6, 0.0, 1.0), "h": 0.45, "rot_y": 14.0, "accent": TRCTheme.LUNAR, "label": "P2"},
+		{"pos": Vector3(5.6, 0.0, 1.4), "h": 0.25, "rot_y": -14.0, "accent": TRCTheme.SAND, "label": "P3"},
 	]
 
 	for i: int in range(slots.size()):
@@ -466,9 +488,9 @@ func _build_podium_stage(top3_entries: Array, stage_origin: Vector3) -> void:
 	var cm := BoxMesh.new()
 	cm.size = Vector3(0.14, 0.03, 0.22)
 	var cmat := StandardMaterial3D.new()
-	cmat.albedo_color = Color("#FACC15")
+	cmat.albedo_color = TRCTheme.GOLD
 	cmat.emission_enabled = true
-	cmat.emission = Color("#FDE047")
+	cmat.emission = TRCTheme.GOLD_BRIGHT
 	cmat.emission_energy_multiplier = 0.65
 	cm.material = cmat
 	confetti.mesh = cm

@@ -11,20 +11,39 @@
     ],
     "res_podium": [
       {"type": "say", "speaker": "Мавуика", "speaker_slot": "right", "text": "Ого! Устоять на раскалённом асфальте и взять P{last_place} против нас дома — у тебя стальные нервы, Юрио!"},
-      {"type": "jump", "node": "bridge_nodkrai"}
+      {"type": "jump", "node": "kinich_debrief"}
     ],
     "res_points": [
       {"type": "say", "speaker": "Мавуика", "speaker_slot": "right", "text": "Хорошая драка, P{last_place}! Здесь шины таяли на глазах, но ты удержала болид в очках."},
-      {"type": "jump", "node": "bridge_nodkrai"}
+      {"type": "jump", "node": "kinich_debrief"}
     ],
     "res_out": [
       {"type": "portrait", "slot": "right", "char_id": "mavuika", "name": "Мавуика", "emotion": "neutral"},
       {"type": "say", "speaker": "Мавуика", "speaker_slot": "right", "text": "P{last_place} — Натлан не прощает перегрева Soft. Но до финала ещё два этапа, а у тебя есть характер!"},
+      {"type": "jump", "node": "kinich_debrief"}
+    ],
+    "kinich_debrief": [
+      {"type": "portrait", "slot": "right", "char_id": "kinich", "name": "Кинич", "emotion": "neutral"},
+      {"type": "say", "speaker": "Кинич", "speaker_slot": "right", "text": "Неплохие торможения в каньонах, Юрио. Мало кто так поздно бьёт по педали и остаётся на чистой траектории."},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "happy"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "После вашей жары в Нод-Крае придётся привыкать к холодному асфальту и совсем другому держаку."},
+      {"type": "say", "speaker": "Кинич", "speaker_slot": "right", "text": "Вот там и проверим, кто лучше чувствует границу сцепления. Увидимся на севере."},
       {"type": "jump", "node": "bridge_nodkrai"}
     ],
     "bridge_nodkrai": [
       {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
       {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Шилонен не ошиблась: это не чит, а лазейка. В Нод-Крае все карты лягут на стол — и мои тоже."},
+      {"type": "interlude", "kicker": "Красный флаг • Последний поворот Натлана", "title": "УДАР В ОТБОЙНИК", "subtitle": "Круг почёта ещё не закончился, когда по всему паддоку разнёсся глухой грохот карбона. Болид экспедиции Нод-Края не вошёл в поворот.", "tone": "tragedy"},
+      {"type": "music", "track": "vn_tension"},
+      {"type": "bg", "bg_id": "garage_pitwall", "location": "Пит-лейн Натлана • Тишина после красного флага"},
+      {"type": "clear_portraits"},
+      {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "tense"},
+      {"type": "portrait", "slot": "right", "char_id": "varka", "name": "Магистр Варка", "emotion": "tense"},
+      {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Варка… что случилось?! Флинс даже не начал тормозить на прямой!"},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "Он жив. Ребра ушиблены, рука в гипсе, в медцентре уже говорят, что сезон для него закончен. А вот «Борей-V10»… от него осталась половина."},
+      {"type": "say", "speaker": "Инеффа (по радио)", "speaker_slot": "right", "text": "Я проверила обломки тормозного контура. Это не износ, капитан. Шланг надрезали в закрытом парке — аккуратно, чтобы он лопнул ровно на высокой нагрузке."},
+      {"type": "say", "speaker": "Магистр Варка", "speaker_slot": "right", "text": "…Когда-то я поклялся, что ни один мой парень не пострадает ради трофея. Может быть, мне вообще не стоило возвращаться в этот паддок."},
+      {"type": "interlude", "kicker": "Перелёт на север • Этап 8", "title": "ТИШИНА В ЧАРТЕРЕ", "subtitle": "Всю дорогу до Нод-Края никто не включает музыку. За окном — серые воды фьорда и холодный рассвет.", "tone": "tragedy"},
       {"type": "advance_round_and_hub"}
     ]
   }

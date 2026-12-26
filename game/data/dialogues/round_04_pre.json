@@ -3,6 +3,7 @@
   "title": "Этап 4 — Зелёная дуга (Сумеру: Лес)",
   "nodes": {
     "start": [
+      {"type": "interlude", "kicker": "Прибытие • Этап 4", "title": "ЗЕЛЁНАЯ ДУГА СУМЕРУ", "subtitle": "Учёные Академии уже выкатывают экспериментальный стенд ERS на пит-лейн.", "tone": "travel"},
       {"type": "music", "track": "vn_paddock"},
       {"type": "bg", "bg_id": "track_sumeru_forest", "location": "Гран-при Сумеру: Лес • Зелёная дуга"},
       {"type": "portrait", "slot": "left", "char_id": "yurio", "name": "Юрио ({player_name})", "emotion": "neutral"},

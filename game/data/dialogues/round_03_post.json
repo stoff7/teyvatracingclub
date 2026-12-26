@@ -12,16 +12,28 @@
     "res_podium": [
       {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
       {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Финиш P{last_place} в ночных связках Инадзумы — настоящее искусство. Над твоим онбордом плачет даже Райдэн Эи — от восхищения."},
-      {"type": "jump", "node": "epilogue"}
+      {"type": "jump", "node": "inazuma_guests"}
     ],
     "res_points": [
       {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
       {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "P{last_place} в копилку {team_name}. В скоростных дугах ты держалась на уровне лидеров."},
-      {"type": "jump", "node": "epilogue"}
+      {"type": "jump", "node": "inazuma_guests"}
     ],
     "res_out": [
       {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "tense"},
       {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "P{last_place}. S-связки не любят спешки, но сейчас важнее подготовить болид к двойному этапу в Сумеру."},
+      {"type": "jump", "node": "inazuma_guests"}
+    ],
+    "inazuma_guests": [
+      {"type": "portrait", "slot": "right", "char_id": "yaemiko", "name": "Яэ Мико", "emotion": "happy"},
+      {"type": "say", "speaker": "Яэ Мико", "speaker_slot": "right", "text": "Ох, какое удовольствие наблюдать за вашими перестановками на торможении! Мой роман о паддоке уже на третьем томе — и ты в нём пока главный герой."},
+      {"type": "portrait", "slot": "right", "char_id": "raiden", "name": "Райдэн Эи", "emotion": "neutral"},
+      {"type": "say", "speaker": "Райдэн Эи", "speaker_slot": "right", "text": "Скорость в эсках требует тишины ума. В этом заезде я видела не только риск, но и точность."},
+      {"type": "branch_by_flag", "flag": "protested_varka", "true_node": "varka_protest_note", "false_node": "epilogue"}
+    ],
+    "varka_protest_note": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "tense"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Кстати, из-за истории с протестом на протокол Варки судьи теперь вдвойне внимательно смотрят на каждый наш сантиметр вне трассы. Держи колёса на асфальте."},
       {"type": "jump", "node": "epilogue"}
     ],
     "epilogue": [
@@ -29,6 +41,7 @@
       {"type": "say", "speaker": "Юрио", "speaker_slot": "left", "text": "Дальше — Лес Сумеру и короткий быстрый круг. Слышала, учёные Академии приготовили там какой-то хитрый апгрейд батареи ERS?"},
       {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "neutral"},
       {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "Да. И будь осторожна: с Нахидой и Кавехом легко получить плюс двадцать лошадиных сил… или дымящийся болид за круг до финиша."},
+      {"type": "interlude", "kicker": "Акт II • Перелёт на запад", "title": "ЮРИО И {team_name} НАПРАВЛЯЮТСЯ В СУМЕРУ", "subtitle": "Впереди — двойной уик-энд среди крон тропического леса и ночных дюн пустыни. Погода перестаёт быть случайностью.", "tone": "travel"},
       {"type": "advance_round_and_hub"}
     ]
   }

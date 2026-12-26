@@ -14,6 +14,7 @@ var assists: Dictionary = {
 }
 var chocolate_debt: int = 0
 var chocolate_log: Array = []
+var free_replays_used: Dictionary = {}
 var story_flags: Dictionary = {}
 var car_upgrades: Dictionary = {
 	"speed": 0,
@@ -43,6 +44,8 @@ var _memes: Dictionary = {}
 
 
 func _ready() -> void:
+	if get_tree() != null and get_tree().root != null:
+		get_tree().root.theme = TRCTheme.build_theme()
 	_register_input_actions()
 	_load_static_data()
 
@@ -69,6 +72,43 @@ func _register_input_actions() -> void:
 			ev.physical_keycode = key_code
 			if not InputMap.action_has_event(action_name, ev):
 				InputMap.action_add_event(action_name, ev)
+
+	# Поддержка геймпада (оси с deadzone + кнопки)
+	var joy_axes: Array[Array] = [
+		["accelerate", JOY_AXIS_TRIGGER_RIGHT, 1.0],
+		["brake", JOY_AXIS_TRIGGER_LEFT, 1.0],
+		["steer_left", JOY_AXIS_LEFT_X, -1.0],
+		["steer_right", JOY_AXIS_LEFT_X, 1.0],
+	]
+	for item: Array in joy_axes:
+		var act: String = item[0]
+		var axis_ev := InputEventJoypadMotion.new()
+		axis_ev.axis = item[1]
+		axis_ev.axis_value = float(item[2])
+		if not InputMap.action_has_event(act, axis_ev):
+			InputMap.action_add_event(act, axis_ev)
+	InputMap.action_set_deadzone("steer_left", 0.15)
+	InputMap.action_set_deadzone("steer_right", 0.15)
+
+	var joy_buttons: Dictionary = {
+		"accelerate": [JOY_BUTTON_A],
+		"brake": [JOY_BUTTON_X],
+		"steer_left": [JOY_BUTTON_DPAD_LEFT],
+		"steer_right": [JOY_BUTTON_DPAD_RIGHT],
+		"ers_boost": [JOY_BUTTON_RIGHT_SHOULDER],
+		"drs_toggle": [JOY_BUTTON_Y],
+		"pit_request": [JOY_BUTTON_LEFT_SHOULDER],
+		"camera_switch": [JOY_BUTTON_B],
+		"pause_toggle": [JOY_BUTTON_START],
+		"reset_car": [JOY_BUTTON_BACK],
+	}
+	for act_name: String in joy_buttons.keys():
+		var btns: Array = joy_buttons[act_name]
+		for btn_idx: JoyButton in btns:
+			var bev := InputEventJoypadButton.new()
+			bev.button_index = btn_idx
+			if not InputMap.action_has_event(act_name, bev):
+				InputMap.action_add_event(act_name, bev)
 
 
 func _load_static_data() -> void:
@@ -135,6 +175,24 @@ func get_random_radio_meme() -> String:
 	return str(templates[randi() % templates.size()])
 
 
+func get_replay_key(track_id: String, session_type: String) -> String:
+	return "r%d_%s_%s" % [SeasonManager.current_round, track_id, session_type]
+
+
+func has_free_replay(track_id: String, session_type: String) -> bool:
+	return not bool(free_replays_used.get(get_replay_key(track_id, session_type), false))
+
+
+func consume_replay_attempt(track_id: String, session_type: String, reason: String = "") -> Dictionary:
+	var key := get_replay_key(track_id, session_type)
+	if not bool(free_replays_used.get(key, false)):
+		free_replays_used[key] = true
+		SaveManager.save_profile()
+		return {"was_free": true, "debt": chocolate_debt}
+	var new_debt := add_chocolate_debt(reason)
+	return {"was_free": false, "debt": new_debt}
+
+
 func add_chocolate_debt(reason: String = "") -> int:
 	chocolate_debt += 1
 	var entry := reason.strip_edges()
@@ -158,6 +216,7 @@ func reset_career_progress(keep_chocolate_debt: bool = true) -> void:
 	if not keep_chocolate_debt:
 		chocolate_debt = 0
 		chocolate_log.clear()
+	free_replays_used.clear()
 	story_flags.clear()
 	car_upgrades = {
 		"speed": 0,

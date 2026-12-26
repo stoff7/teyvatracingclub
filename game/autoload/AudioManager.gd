@@ -1,14 +1,20 @@
 extends Node
-## Полифонический менеджер музыки, мем-джинглов, SFX и динамических лупов с безопасным пропуском отсутствующих файлов.
+## Полифонический менеджер музыки, джинглов, SFX и динамических лупов на звуковых шинах.
 
 const SFX_POOL_SIZE: int = 8
+const BUS_NAMES: Array[String] = ["Master", "Music", "SFX", "Engine", "UI", "Jingles"]
+const FEMALE_ENGINEER_TEAMS: Array[String] = ["narukami_electro", "fontaine_arrows", "red_boar", "nodkrai_gp"]
 
 var master_volume: float = 0.85
 var music_volume: float = 0.70
 var sfx_volume: float = 0.85
+var engine_volume: float = 0.85
+var ui_volume: float = 0.85
+var jingles_volume: float = 0.85
 
 var _music_player: AudioStreamPlayer
 var _jingle_player: AudioStreamPlayer
+var _radio_player: AudioStreamPlayer
 var _sfx_pool: Array[AudioStreamPlayer] = []
 var _sfx_rr_idx: int = 0
 var _loop_players: Dictionary = {} # String channel -> {"player": AudioStreamPlayer, "path": String, "level": float}
@@ -19,25 +25,81 @@ var _jingle_duck_mult: float = 1.0
 var _jingle_volume_scale: float = 1.0
 var _last_ui_click_ms: int = -1000
 var _last_ui_hover_ms: int = -1000
+var _window_unfocused: bool = false
+var _master_pause_lpf: AudioEffectLowPassFilter = null
+var _master_lpf_idx: int = -1
+
+
+static func perceptual_volume_db(linear_v: float) -> float:
+	var v := clampf(linear_v, 0.0, 1.0)
+	if v <= 0.005:
+		return -80.0
+	return linear_to_db(v * v)
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_ensure_audio_buses()
+
 	_music_player = AudioStreamPlayer.new()
 	_music_player.name = "MusicPlayer"
+	_music_player.bus = "Music"
 	add_child(_music_player)
 
 	_jingle_player = AudioStreamPlayer.new()
 	_jingle_player.name = "JinglePlayer"
+	_jingle_player.bus = "Jingles"
 	add_child(_jingle_player)
+
+	_radio_player = AudioStreamPlayer.new()
+	_radio_player.name = "RadioPlayer"
+	_radio_player.bus = "SFX"
+	add_child(_radio_player)
 
 	for i: int in range(SFX_POOL_SIZE):
 		var sp := AudioStreamPlayer.new()
 		sp.name = "SFXPool_%d" % i
+		sp.bus = "SFX"
 		add_child(sp)
 		_sfx_pool.append(sp)
 
 	apply_volumes()
+
+
+func _ensure_audio_buses() -> void:
+	var master_idx := AudioServer.get_bus_index("Master")
+	if master_idx >= 0:
+		_master_lpf_idx = -1
+		for ei: int in range(AudioServer.get_bus_effect_count(master_idx)):
+			var eff := AudioServer.get_bus_effect(master_idx, ei)
+			if eff is AudioEffectLowPassFilter:
+				_master_pause_lpf = eff as AudioEffectLowPassFilter
+				_master_lpf_idx = ei
+				break
+		if _master_pause_lpf == null:
+			var lpf := AudioEffectLowPassFilter.new()
+			lpf.cutoff_hz = 650.0
+			lpf.resonance = 0.45
+			AudioServer.add_bus_effect(master_idx, lpf)
+			_master_pause_lpf = lpf
+			_master_lpf_idx = AudioServer.get_bus_effect_count(master_idx) - 1
+		AudioServer.set_bus_effect_enabled(master_idx, _master_lpf_idx, false)
+
+	for bus_name: String in ["Music", "SFX", "Engine", "UI", "Jingles"]:
+		if AudioServer.get_bus_index(bus_name) < 0:
+			AudioServer.add_bus()
+			var idx := AudioServer.bus_count - 1
+			AudioServer.set_bus_name(idx, bus_name)
+			AudioServer.set_bus_send(idx, "Master")
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_window_unfocused = true
+		apply_volumes()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		_window_unfocused = false
+		apply_volumes()
 
 
 func _exit_tree() -> void:
@@ -47,6 +109,9 @@ func _exit_tree() -> void:
 	if _jingle_player != null:
 		_jingle_player.stop()
 		_jingle_player.stream = null
+	if _radio_player != null:
+		_radio_player.stop()
+		_radio_player.stream = null
 	for sp: AudioStreamPlayer in _sfx_pool:
 		sp.stop()
 		sp.stream = null
@@ -62,52 +127,62 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	var jingle_active := _jingle_player != null and _jingle_player.playing
-	var target_duck := 0.28 if jingle_active else 1.0
+	var radio_active := _radio_player != null and _radio_player.playing
+	var target_duck := 0.28 if (jingle_active or radio_active) else 1.0
 	if not is_equal_approx(_jingle_duck_mult, target_duck):
-		var rate := 8.0 if jingle_active else 2.6
+		var rate := 8.0 if (jingle_active or radio_active) else 2.6
 		_jingle_duck_mult = move_toward(_jingle_duck_mult, target_duck, delta * rate)
 		_apply_music_volume()
 
 	var is_paused := get_tree() != null and get_tree().paused
+	if _master_lpf_idx >= 0:
+		AudioServer.set_bus_effect_enabled(0, _master_lpf_idx, is_paused)
 	for ch_v: Variant in _loop_players.keys():
 		var info: Dictionary = _loop_players[ch_v]
 		var lp := info.get("player") as AudioStreamPlayer
 		if lp == null:
 			continue
-		if is_paused:
+		var lvl := float(info.get("level", 0.0))
+		if lvl <= 0.01:
 			lp.volume_db = -80.0
+		elif is_paused:
+			lp.volume_db = _compute_sfx_db(lvl, -18.0)
 		else:
-			var lvl := float(info.get("level", 0.0))
-			lp.volume_db = _compute_sfx_db(lvl, 0.0) if lvl > 0.01 else -80.0
+			lp.volume_db = _compute_sfx_db(lvl, 0.0)
 
 
 func apply_volumes() -> void:
-	var bus_idx := AudioServer.get_bus_index("Master")
-	if bus_idx >= 0:
-		var m := clampf(master_volume, 0.0, 1.0)
-		AudioServer.set_bus_mute(bus_idx, m <= 0.005)
-		AudioServer.set_bus_volume_db(bus_idx, linear_to_db(maxf(0.001, m)))
+	_apply_bus_volume("Master", master_volume, _window_unfocused or master_volume <= 0.005)
+	_apply_bus_volume("Music", music_volume, music_volume <= 0.005)
+	_apply_bus_volume("SFX", sfx_volume, sfx_volume <= 0.005)
+	_apply_bus_volume("Engine", engine_volume, engine_volume <= 0.005)
+	_apply_bus_volume("UI", ui_volume, ui_volume <= 0.005)
+	_apply_bus_volume("Jingles", jingles_volume, jingles_volume <= 0.005)
+
 	_apply_music_volume()
 	if _jingle_player != null:
-		var jv := clampf(sfx_volume * 0.95 * _jingle_volume_scale, 0.0, 1.2)
-		_jingle_player.volume_db = -80.0 if sfx_volume <= 0.005 else linear_to_db(maxf(0.001, jv))
+		var jv := clampf(0.95 * _jingle_volume_scale, 0.0, 1.3)
+		_jingle_player.volume_db = linear_to_db(maxf(0.001, jv))
+
+
+func _apply_bus_volume(bus_name: String, vol: float, force_mute: bool) -> void:
+	var bus_idx := AudioServer.get_bus_index(bus_name)
+	if bus_idx < 0:
+		return
+	AudioServer.set_bus_mute(bus_idx, force_mute)
+	AudioServer.set_bus_volume_db(bus_idx, perceptual_volume_db(vol))
 
 
 func _apply_music_volume() -> void:
 	if _music_player == null:
 		return
-	var mv := clampf(music_volume, 0.0, 1.0)
-	if mv <= 0.005:
-		_music_player.volume_db = -80.0
-	else:
-		_music_player.volume_db = linear_to_db(maxf(0.001, mv * 0.62 * _jingle_duck_mult))
+	_music_player.volume_db = linear_to_db(maxf(0.001, 0.62 * _jingle_duck_mult))
 
 
 func _compute_sfx_db(linear_scale: float, db_offset: float) -> float:
-	var sv := clampf(sfx_volume, 0.0, 1.0)
-	if sv <= 0.005 or linear_scale <= 0.005:
+	if linear_scale <= 0.005:
 		return -80.0
-	return linear_to_db(maxf(0.001, sv * linear_scale)) + db_offset
+	return linear_to_db(maxf(0.001, linear_scale)) + db_offset
 
 
 func _load_cached_stream(path: String) -> AudioStream:
@@ -182,7 +257,79 @@ func stop_jingle() -> void:
 	_apply_music_volume()
 
 
-func play_sfx(path: String, volume_db_offset: float = 0.0, pitch_scale: float = 1.0) -> void:
+static func resolve_radio_candidates(
+	voice_id: String,
+	team_id: String = "",
+	speaker_role: String = "engineer",
+	fallback_voice_id: String = ""
+) -> Array[String]:
+	var out: Array[String] = []
+	var ids: Array[String] = []
+	if voice_id.strip_edges() != "":
+		ids.append(voice_id.strip_edges())
+	if fallback_voice_id.strip_edges() != "" and fallback_voice_id.strip_edges() != voice_id.strip_edges():
+		ids.append(fallback_voice_id.strip_edges())
+	if ids.is_empty():
+		return out
+
+	var folders: Array[String] = []
+	if speaker_role == "steward":
+		folders.append("steward")
+		folders.append("common")
+	else:
+		if team_id.strip_edges() != "":
+			folders.append(team_id.strip_edges())
+		folders.append("engineer_f" if FEMALE_ENGINEER_TEAMS.has(team_id) else "engineer_m")
+		folders.append("common")
+
+	for vid: String in ids:
+		for folder: String in folders:
+			for ext: String in ["ogg", "wav"]:
+				var p := "res://assets/audio/radio/%s/%s.%s" % [folder, vid, ext]
+				if not out.has(p):
+					out.append(p)
+	return out
+
+
+func play_radio_voice(
+	voice_id: String,
+	team_id: String = "",
+	speaker_role: String = "engineer",
+	fallback_voice_id: String = ""
+) -> float:
+	if _radio_player == null or voice_id.strip_edges() == "":
+		return 0.0
+	var candidates := resolve_radio_candidates(voice_id, team_id, speaker_role, fallback_voice_id)
+	for path: String in candidates:
+		if not ResourceLoader.exists(path):
+			continue
+		var stream := _load_cached_stream(path)
+		if stream == null:
+			continue
+		var play_stream := stream
+		if play_stream is AudioStreamOggVorbis:
+			var ogg := (play_stream as AudioStreamOggVorbis).duplicate() as AudioStreamOggVorbis
+			if ogg != null:
+				ogg.loop = false
+				play_stream = ogg
+		elif play_stream is AudioStreamWAV:
+			var wav := (play_stream as AudioStreamWAV).duplicate() as AudioStreamWAV
+			if wav != null:
+				wav.loop_mode = AudioStreamWAV.LOOP_DISABLED
+				play_stream = wav
+		_radio_player.stream = play_stream
+		_radio_player.volume_db = 2.0
+		_radio_player.play()
+		return maxf(0.0, play_stream.get_length())
+	return 0.0
+
+
+func stop_radio_voice() -> void:
+	if _radio_player != null:
+		_radio_player.stop()
+
+
+func play_sfx(path: String, volume_db_offset: float = 0.0, pitch_scale: float = 1.0, bus_name: String = "SFX") -> void:
 	if _sfx_pool.is_empty():
 		return
 	var stream := _load_cached_stream(path)
@@ -209,6 +356,7 @@ func play_sfx(path: String, volume_db_offset: float = 0.0, pitch_scale: float = 
 		chosen = _sfx_pool[_sfx_rr_idx % _sfx_pool.size()]
 		_sfx_rr_idx = (_sfx_rr_idx + 1) % _sfx_pool.size()
 
+	chosen.bus = bus_name if AudioServer.get_bus_index(bus_name) >= 0 else "SFX"
 	chosen.stream = play_stream
 	chosen.pitch_scale = clampf(pitch_scale, 0.5, 2.0)
 	chosen.volume_db = _compute_sfx_db(1.0, volume_db_offset)
@@ -233,6 +381,7 @@ func update_loop_sfx(channel: String, path: String, level: float, pitch: float =
 				play_stream = wav
 		var lp := AudioStreamPlayer.new()
 		lp.name = "LoopSFX_%s" % channel
+		lp.bus = "SFX"
 		lp.stream = play_stream
 		lp.volume_db = -80.0
 		add_child(lp)
@@ -250,7 +399,7 @@ func update_loop_sfx(channel: String, path: String, level: float, pitch: float =
 		return
 	lp.pitch_scale = clampf(pitch, 0.5, 2.0)
 	var is_paused := get_tree() != null and get_tree().paused
-	lp.volume_db = -80.0 if is_paused else _compute_sfx_db(clamped_lvl, 0.0)
+	lp.volume_db = _compute_sfx_db(clamped_lvl, -18.0 if is_paused else 0.0)
 	if not lp.playing:
 		lp.play()
 
@@ -275,7 +424,7 @@ func play_ui_click() -> void:
 	if (now_ms - _last_ui_click_ms) < 40:
 		return
 	_last_ui_click_ms = now_ms
-	play_sfx("res://assets/audio/sfx/ui_click.wav", -6.0, randf_range(0.97, 1.03))
+	play_sfx("res://assets/audio/sfx/ui_click.wav", -6.0, randf_range(0.97, 1.03), "UI")
 
 
 func play_ui_hover() -> void:
@@ -283,4 +432,4 @@ func play_ui_hover() -> void:
 	if (now_ms - _last_ui_hover_ms) < 60:
 		return
 	_last_ui_hover_ms = now_ms
-	play_sfx("res://assets/audio/sfx/ui_hover.wav", -14.0, randf_range(0.98, 1.04))
+	play_sfx("res://assets/audio/sfx/ui_hover.wav", -14.0, randf_range(0.98, 1.04), "UI")

@@ -15,12 +15,25 @@
       {"type": "portrait", "slot": "right", "char_id": "kinich", "name": "Кинич", "emotion": "tense"},
       {"type": "jingle", "track": "tutututu_meme"},
       {"type": "say", "speaker": "Кинич", "speaker_slot": "right", "text": "Это официальный гимн пит-уолла. Играет каждый раз, когда я впереди. То есть почти всегда."},
-      {"type": "say", "speaker": "Кинич", "speaker_slot": "right", "text": "[МЕМ-СЛОТ #8] Если услышишь этот мотив в зеркалах — прижимайся к апексу и молись за заднее крыло."},
-      {"type": "branch_by_team", "cases": {"red_boar": "home_redboar"}, "default": "xilonen_clue"}
+      {"type": "say", "speaker": "Кинич", "speaker_slot": "right", "text": "Если услышишь этот мотив в зеркалах — прижимайся к апексу и молись за заднее крыло."},
+      {"type": "branch_by_team", "cases": {"red_boar": "home_redboar"}, "default": "orders_check"}
     ],
     "home_redboar": [
       {"type": "portrait", "slot": "right", "char_id": "mavuika", "name": "Мавуика", "emotion": "happy"},
       {"type": "say", "speaker": "Мавуика", "speaker_slot": "right", "text": "Сегодня наши трибуны ревут ради {team_name}! Кинич задаёт темп, Шилонен выжала из движка максимум — зажги так, чтобы каньоны содрогнулись!"},
+      {"type": "jump", "node": "orders_check"}
+    ],
+    "orders_check": [
+      {"type": "branch_by_flag", "flag": "obeyed_team_orders", "true_node": "orders_recall_yes", "false_node": "orders_recall_no"}
+    ],
+    "orders_recall_yes": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "happy"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "В Фонтейне ты показала редкую дисциплину и сработала на команду. В Натлане это окупится — пит-уолл полностью доверяет тебе стратегию."},
+      {"type": "jump", "node": "xilonen_clue"}
+    ],
+    "orders_recall_no": [
+      {"type": "portrait", "slot": "right", "char_id": "ningguang", "name": "Нин Гуан", "emotion": "tense"},
+      {"type": "say", "speaker": "Нин Гуан", "speaker_slot": "right", "text": "После Фонтейна все знают, что ты едешь только за победой для себя. Что ж — в каньонах Натлана характер решает, но не забывай про очки {team_name}."},
       {"type": "jump", "node": "xilonen_clue"}
     ],
     "xilonen_clue": [

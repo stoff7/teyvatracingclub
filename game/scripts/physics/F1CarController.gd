@@ -18,6 +18,41 @@ const ERS_CASUAL_SPEED_MULT: float = 1.04
 const ERS_CASUAL_ACCEL_MULT: float = 1.18
 const ERS_AUTO_ON_PCT: float = 0.60
 const ERS_AUTO_OFF_PCT: float = 0.25
+const HANDLING_PATH: String = "res://data/handling.json"
+const HANDLING_DEFAULTS: Dictionary = {
+	"brake_decel": 59.0,
+	"reverse_accel": 16.0,
+	"max_reverse_speed": 18.0,
+	"coast_drag_base": 6.5,
+	"coast_drag_speed_k": 0.09,
+	"overspeed_drag": 22.0,
+	"aero_downforce_k": 0.00008,
+	"aero_brake_k": 0.00006,
+	"steer_rate_in": 11.5,
+	"steer_rate_out": 15.0,
+	"steer_low_speed_yaw": 1.9,
+	"steer_high_speed_yaw": 1.46,
+	"steer_ref_speed": 82.0,
+	"steer_speed_sensitivity": 0.26,
+	"grip_transfer_rate": 12.0,
+	"lateral_grip_scale": 3.05,
+	"max_lateral_speed": 22.0,
+	"gravity": 26.0,
+	"floor_snap_length": 0.35,
+	"slope_tilt_rate": 10.0,
+	"offtrack_curb_margin": 0.5,
+	"offtrack_gravel_margin": 2.0,
+	"offtrack_curb_grip_mult": 0.9,
+	"offtrack_curb_drag": 1.8,
+	"offtrack_curb_top_speed_mult": 0.96,
+	"offtrack_gravel_grip_mult": 0.52,
+	"offtrack_gravel_drag": 14.5,
+	"offtrack_gravel_top_speed_mult": 0.64,
+	"no_tc_oversteer_gain": 0.09,
+	"worn_tire_slip_threshold": 30.0,
+	"worn_tire_oversteer_gain": 0.42,
+	"impact_threshold_mps": 7.5,
+}
 
 var damage_system: DamageSystem
 var tire_system: TireSystem
@@ -60,11 +95,19 @@ var tire_wear: Array[float] = [100.0, 100.0, 100.0, 100.0] # FL, FR, RL, RR
 var tire_compound: String = "medium"
 var track_lat_vel: float = 0.0
 var track_fwd_speed: float = 0.0
+var current_surface: String = "asphalt"
 
+var _handling: Dictionary = HANDLING_DEFAULTS.duplicate()
+var _visual_tilt_basis: Basis = Basis.IDENTITY
 var _steer_smoothed: float = 0.0
 var _controls_locked: bool = false
+var input_blocked_by_ui: bool = false
+var prank_visual_reversed: bool = false
+var prank_invert_controls: bool = false
+var _prank_visual_yaw: float = 0.0
 var _prev_drs_active: bool = false
 var _prev_pit_limiter: bool = false
+var _gravel_rumble_cooldown: float = 0.0
 var _drs_auto_timer: float = 0.0
 var _auto_ers_latched: bool = false
 var engine_audio: F1EngineAudio
@@ -75,6 +118,7 @@ func _exit_tree() -> void:
 
 
 func _ready() -> void:
+	_load_handling_config()
 	_setup_collision()
 	damage_system = DamageSystem.new()
 	damage_system.name = "DamageSystem"
@@ -104,6 +148,122 @@ func _setup_engine_audio() -> void:
 	engine_audio.setup()
 
 
+func _load_handling_config() -> void:
+	_handling = HANDLING_DEFAULTS.duplicate()
+	if not FileAccess.file_exists(HANDLING_PATH):
+		return
+	var f := FileAccess.open(HANDLING_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	if parsed is Dictionary:
+		apply_handling_dict(parsed as Dictionary)
+
+
+func get_handling_dict() -> Dictionary:
+	return _handling.duplicate()
+
+
+func apply_handling_dict(d: Dictionary) -> void:
+	for k: String in HANDLING_DEFAULTS.keys():
+		if d.has(k):
+			_handling[k] = float(d[k])
+	floor_snap_length = float(_handling.get("floor_snap_length", 0.35))
+
+
+static func compute_floor_tilt_basis(local_up: Vector3) -> Basis:
+	if local_up.length_squared() < 0.0001:
+		return Basis.IDENTITY
+	var up := local_up.normalized()
+	if up.y <= 0.5:
+		return Basis.IDENTITY
+	var local_right := up.cross(Vector3.BACK).normalized()
+	var local_back := local_right.cross(up).normalized()
+	return Basis(local_right, up, local_back).orthonormalized()
+
+
+func compute_surface_modifiers(world_pos: Vector3) -> Dictionary:
+	if track_builder == null or track_builder.is_on_pit_lane(world_pos):
+		return {"surface": "asphalt", "grip_mult": 1.0, "drag": 0.0, "top_speed_mult": 1.0}
+	var lat_off := absf(track_builder.get_lateral_offset_at(world_pos))
+	var half_w := track_builder.get_half_road_width()
+	if lat_off <= half_w + float(_handling["offtrack_curb_margin"]):
+		return {"surface": "asphalt", "grip_mult": 1.0, "drag": 0.0, "top_speed_mult": 1.0}
+	if lat_off <= half_w + float(_handling["offtrack_gravel_margin"]):
+		return {
+			"surface": "curb",
+			"grip_mult": float(_handling["offtrack_curb_grip_mult"]),
+			"drag": float(_handling["offtrack_curb_drag"]),
+			"top_speed_mult": float(_handling["offtrack_curb_top_speed_mult"]),
+		}
+	return {
+		"surface": "gravel",
+		"grip_mult": float(_handling["offtrack_gravel_grip_mult"]),
+		"drag": float(_handling["offtrack_gravel_drag"]),
+		"top_speed_mult": float(_handling["offtrack_gravel_top_speed_mult"]),
+	}
+
+
+func compute_aero_multipliers(abs_speed: float, downforce_mult: float) -> Dictionary:
+	var v2 := abs_speed * abs_speed
+	var df := clampf(downforce_mult, 0.25, 1.35)
+	return {
+		"grip_mult": 1.0 + float(_handling["aero_downforce_k"]) * v2 * df,
+		"brake_mult": 1.0 + float(_handling["aero_brake_k"]) * v2 * df,
+	}
+
+
+static func compute_impact_speed(pre_vel: Vector3, collision_normal: Vector3) -> float:
+	if collision_normal.length_squared() < 0.0001:
+		return 0.0
+	var n := collision_normal.normalized()
+	return maxf(0.0, -pre_vel.dot(n))
+
+
+func compute_worn_tire_slide_factors(min_wear: float) -> Dictionary:
+	var thr := maxf(1.0, float(_handling.get("worn_tire_slip_threshold", 30.0)))
+	if min_wear >= thr:
+		return {"lat_grip_mult": 1.0, "oversteer_gain": 0.0}
+	var u := clampf((thr - min_wear) / thr, 0.0, 1.0)
+	var severe := clampf((15.0 - min_wear) / 15.0, 0.0, 1.0)
+	var gain := float(_handling.get("worn_tire_oversteer_gain", 0.42))
+	return {
+		"lat_grip_mult": clampf(1.0 - u * 0.36 - severe * 0.24, 0.36, 1.0),
+		"oversteer_gain": gain * (u * 0.55 + severe * 0.85),
+	}
+
+
+func apply_mp_prank_sabotage() -> void:
+	if tire_system != null:
+		tire_system.wear = [2.0, 2.0, 2.0, 2.0]
+		if not tire_system.cliff_triggered:
+			tire_system.cliff_triggered = true
+			tire_system.cliff_reached.emit(tire_system.compound)
+		tire_wear = tire_system.wear.duplicate()
+	if damage_system != null and damage_system.health.has("suspension"):
+		var prev_hp := float(damage_system.health["suspension"])
+		var prev_state := damage_system.get_state("suspension")
+		damage_system.health["suspension"] = 0.0
+		var next_state := damage_system.get_state("suspension")
+		damage_system.damage_updated.emit("suspension", 0.0, next_state, -prev_hp)
+		if next_state != prev_state:
+			damage_system.part_state_changed.emit("suspension", next_state)
+
+
+func step_steer_smooth(
+	current_steer: float,
+	raw_steer: float,
+	abs_speed: float,
+	steer_bias: float,
+	delta: float
+) -> float:
+	var speed_ratio := clampf(abs_speed / maxf(1.0, float(_handling["steer_ref_speed"])), 0.0, 1.0)
+	var steer_limit := lerpf(1.0, 1.0 - float(_handling["steer_speed_sensitivity"]), speed_ratio)
+	var target := raw_steer * steer_limit + steer_bias * clampf(abs_speed / 45.0, 0.0, 1.0)
+	var rate := float(_handling["steer_rate_in"]) if absf(target) > absf(current_steer) else float(_handling["steer_rate_out"])
+	return lerpf(current_steer, target, 1.0 - exp(-rate * delta))
+
+
 func _setup_collision() -> void:
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -112,20 +272,21 @@ func _setup_collision() -> void:
 	col.position = Vector3(0, 0.50, -0.10)
 	add_child(col)
 	floor_max_angle = deg_to_rad(30.0)
+	floor_snap_length = float(_handling["floor_snap_length"])
 
 
 func configure_from_team(team: Dictionary, upgrades: Dictionary, assists: Dictionary) -> void:
 	var stats: Dictionary = team.get("stats", {})
-	var spd := float(stats.get("speed", 7)) + float(upgrades.get("speed", 0)) * 0.4
-	var df := float(stats.get("downforce", 7)) + float(upgrades.get("downforce", 0)) * 0.4
-	var ers := float(stats.get("ers", 7)) + float(upgrades.get("ers_capacity", 0)) * 0.5
+	var spd := float(stats.get("speed", 7)) + float(upgrades.get("speed", 0)) * 0.30
+	var df := float(stats.get("downforce", 7)) + float(upgrades.get("downforce", 0)) * 0.30
+	var ers := float(stats.get("ers", 7)) + float(upgrades.get("ers_capacity", 0)) * 0.35
 
 	base_top_speed = 76.0 + spd * 1.15
 	base_accel = 29.0 + spd * 0.85
 	base_grip = 13.2 + df * 0.52
 	base_ers_capacity = 90.0 + ers * 2.5
 	ers_charge = base_ers_capacity
-	tire_care_stat = float(stats.get("tire_care", 7)) + float(upgrades.get("tire_wear", 0)) * 0.5
+	tire_care_stat = float(stats.get("tire_care", 7)) + float(upgrades.get("tire_wear", 0)) * 0.35
 
 	assist_tc = bool(assists.get("tc", true))
 	assist_abs = bool(assists.get("abs", true))
@@ -210,15 +371,32 @@ func _physics_process(delta: float) -> void:
 		_silence_car_loops()
 		return
 
-	if Input.is_action_just_pressed("camera_switch"):
+	if not input_blocked_by_ui and Input.is_action_just_pressed("camera_switch"):
 		cycle_camera()
 
-	var steer_raw := Input.get_axis("steer_right", "steer_left")
-	throttle_val = Input.get_action_strength("accelerate")
-	brake_val = Input.get_action_strength("brake")
+	var steer_raw := 0.0
+	if input_blocked_by_ui:
+		throttle_val = 0.0
+		brake_val = 0.0
+	else:
+		steer_raw = Input.get_axis("steer_right", "steer_left")
+		throttle_val = Input.get_action_strength("accelerate")
+		brake_val = Input.get_action_strength("brake")
+		if prank_invert_controls:
+			var tmp_t := throttle_val
+			throttle_val = brake_val
+			brake_val = tmp_t
+			steer_raw = -steer_raw
 
 	var dmg_mods := damage_system.get_physics_modifiers()
+	var surf := compute_surface_modifiers(global_position)
+	current_surface = str(surf["surface"])
+	var surf_grip_mult := float(surf["grip_mult"])
+	var surf_drag := float(surf["drag"])
+	var surf_top_mult := float(surf["top_speed_mult"])
+
 	var tire_grip := tire_system.get_grip_multiplier(track_wetness)
+	var effective_tire_grip := tire_grip * surf_grip_mult
 	var forward := -global_transform.basis.z
 	forward.y = 0.0
 	forward = forward.normalized()
@@ -227,8 +405,10 @@ func _physics_process(delta: float) -> void:
 	right = right.normalized()
 
 	var fwd_speed := velocity.dot(forward)
+	var start_fwd_speed := fwd_speed
 	var lat_speed := velocity.dot(right)
 	var abs_speed := absf(fwd_speed)
+	var aero := compute_aero_multipliers(abs_speed, float(dmg_mods["downforce_mult"]))
 
 	# Проверка зоны DRS и логика Казуал-режима (Вариант A)
 	drs_available = false
@@ -245,7 +425,7 @@ func _physics_process(delta: float) -> void:
 			drs_active = false
 	else:
 		_drs_auto_timer = 0.0
-		if Input.is_action_just_pressed("drs_toggle") and drs_available and fwd_speed > 25.0:
+		if not input_blocked_by_ui and Input.is_action_just_pressed("drs_toggle") and drs_available and fwd_speed > 25.0:
 			drs_active = not drs_active
 		if not drs_available or brake_val > 0.15 or fwd_speed < 20.0:
 			drs_active = false
@@ -261,7 +441,7 @@ func _physics_process(delta: float) -> void:
 		ers_active = _auto_ers_latched and ers_charge > 1.0
 	else:
 		_auto_ers_latched = false
-		ers_active = Input.is_action_pressed("ers_boost") and ers_charge > 1.0 and throttle_val > 0.2
+		ers_active = (not input_blocked_by_ui) and Input.is_action_pressed("ers_boost") and ers_charge > 1.0 and throttle_val > 0.2
 
 	if ers_active:
 		ers_charge = maxf(0.0, ers_charge - 22.0 * delta)
@@ -280,8 +460,10 @@ func _physics_process(delta: float) -> void:
 		top_speed *= 1.05
 	if pit_limiter_active:
 		top_speed = minf(top_speed, 22.2) # 80 км/ч на пит-лейне
+	else:
+		top_speed *= surf_top_mult
 
-	var accel_force := base_accel * float(dmg_mods["accel_mult"]) * clampf(tire_grip, 0.32, 1.1)
+	var accel_force := base_accel * float(dmg_mods["accel_mult"]) * clampf(effective_tire_grip, 0.30, 1.1)
 	if ers_active:
 		accel_force *= (ERS_CASUAL_ACCEL_MULT if assist_casual_mode else ERS_MANUAL_ACCEL_MULT)
 	if slipstream_active:
@@ -290,34 +472,35 @@ func _physics_process(delta: float) -> void:
 	# Ускорение / торможение / задний ход
 	if throttle_val > 0.05 and (not pit_limiter_active or fwd_speed < top_speed):
 		var tc_mult := 1.0 if assist_tc else (0.94 if absf(steer_raw) > 0.5 and fwd_speed < 25.0 else 1.04)
-		var speed_factor := clampf(1.0 - (fwd_speed / top_speed) * 0.45, 0.2, 1.0)
+		var speed_factor := clampf(1.0 - (fwd_speed / maxf(1.0, top_speed)) * 0.45, 0.2, 1.0)
 		fwd_speed += throttle_val * accel_force * speed_factor * tc_mult * delta
 		if pit_limiter_active:
 			fwd_speed = minf(fwd_speed, top_speed)
 	if brake_val > 0.05:
 		if fwd_speed > 1.5:
 			var abs_mult := 1.0 if assist_abs else 0.92
-			var brake_grip := clampf(tire_grip, 0.35, 1.08)
-			fwd_speed = maxf(0.0, fwd_speed - brake_val * 54.0 * float(dmg_mods["brake_mult"]) * brake_grip * abs_mult * delta)
+			var brake_grip := clampf(effective_tire_grip, 0.32, 1.08)
+			fwd_speed = maxf(0.0, fwd_speed - brake_val * float(_handling["brake_decel"]) * float(dmg_mods["brake_mult"]) * brake_grip * float(aero["brake_mult"]) * abs_mult * delta)
 		else:
 			# Задний ход
-			fwd_speed = maxf(-18.0, fwd_speed - brake_val * 16.0 * delta)
+			fwd_speed = maxf(-float(_handling["max_reverse_speed"]), fwd_speed - brake_val * float(_handling["reverse_accel"]) * delta)
 
-	# Жёсткий пит-лимитер, аэродинамическое сопротивление и накат
+	# Жёсткий пит-лимитер, сопротивление офф-трека, аэродинамическое сопротивление и накат
+	if surf_drag > 0.0 and not pit_limiter_active:
+		fwd_speed = move_toward(fwd_speed, 0.0, surf_drag * delta)
 	if pit_limiter_active and fwd_speed > top_speed:
 		fwd_speed = move_toward(fwd_speed, top_speed, 75.0 * delta)
 	elif throttle_val < 0.05 and brake_val < 0.05:
-		fwd_speed = move_toward(fwd_speed, 0.0, (5.5 + abs_speed * 0.09) * delta)
+		fwd_speed = move_toward(fwd_speed, 0.0, (float(_handling["coast_drag_base"]) + abs_speed * float(_handling["coast_drag_speed_k"])) * delta)
 	elif fwd_speed > top_speed:
-		fwd_speed = move_toward(fwd_speed, top_speed, 22.0 * delta)
+		fwd_speed = move_toward(fwd_speed, top_speed, float(_handling["overspeed_drag"]) * delta)
 
-	# Рулевое управление (острое в медленных поворотах, стабильное на высокой скорости)
-	var target_steer := steer_raw + float(dmg_mods["steer_bias"]) * clampf(abs_speed / 45.0, 0.0, 1.0)
-	_steer_smoothed = lerpf(_steer_smoothed, target_steer, clampf(delta * 11.5, 0.0, 1.0))
+	# Рулевое управление (пресет тест2: speed-sensitive + frame-independent сглаживание)
+	_steer_smoothed = step_steer_smooth(_steer_smoothed, steer_raw, abs_speed, float(dmg_mods["steer_bias"]), delta)
 
-	var corner_authority := clampf(tire_grip * float(dmg_mods["downforce_mult"]), 0.34, 1.12)
+	var corner_authority := clampf(effective_tire_grip * float(dmg_mods["downforce_mult"]) * float(aero["grip_mult"]), 0.30, 1.25)
 	var speed_turn_window := clampf(abs_speed / 6.0, 0.0, 1.0)
-	var high_speed_damp := lerpf(2.35, 1.12, clampf(abs_speed / 82.0, 0.0, 1.0))
+	var high_speed_damp := lerpf(float(_handling["steer_low_speed_yaw"]), float(_handling["steer_high_speed_yaw"]), clampf(abs_speed / maxf(1.0, float(_handling["steer_ref_speed"])), 0.0, 1.0))
 	var turn_direction := 1.0 if fwd_speed >= -0.5 else -1.0
 	var yaw_rate := _steer_smoothed * high_speed_damp * speed_turn_window * turn_direction * clampf(0.45 + corner_authority * 0.55, 0.55, 1.08)
 	var pre_vel_h := Vector3(velocity.x, 0.0, velocity.z)
@@ -333,18 +516,36 @@ func _physics_process(delta: float) -> void:
 
 	var rotated_fwd := pre_vel_h.dot(updated_fwd)
 	var rotated_lat := pre_vel_h.dot(updated_right)
-	var grip_transfer := clampf(corner_authority * 0.85, 0.32, 0.90)
-	fwd_speed = lerpf(rotated_fwd, fwd_speed, grip_transfer)
-	lat_speed = lerpf(rotated_lat, lat_speed, grip_transfer)
-	var scrub := absf(yaw_rate) * abs_speed * lerpf(0.26, 0.07, clampf(corner_authority, 0.0, 1.0))
+	var long_dv := fwd_speed - start_fwd_speed
+	fwd_speed = lerpf(rotated_fwd, start_fwd_speed, 0.85) + long_dv
+	var scrub := absf(yaw_rate) * abs_speed * lerpf(0.18, 0.05, clampf(corner_authority, 0.0, 1.0))
 	fwd_speed = move_toward(fwd_speed, 0.0, scrub * delta)
+	var worn_slide := compute_worn_tire_slide_factors(tire_system.get_min_wear())
+	var lateral_grip := base_grip * float(_handling["lateral_grip_scale"]) * effective_tire_grip * float(worn_slide["lat_grip_mult"]) * float(aero["grip_mult"]) * float(dmg_mods["downforce_mult"]) * float(dmg_mods["rear_stability_mult"])
+	lat_speed = move_toward(rotated_lat, 0.0, lateral_grip * delta)
 
-	var grip := base_grip * tire_grip * float(dmg_mods["downforce_mult"]) * float(dmg_mods["rear_stability_mult"])
-	lat_speed = move_toward(lat_speed, 0.0, grip * delta)
-	lat_speed = clampf(lat_speed, -22.0, 22.0)
+	# Лёгкий контролируемый намёк на занос при газе в повороте с выключенным TC
+	if float(_handling["no_tc_oversteer_gain"]) > 0.001 and not assist_tc and throttle_val > 0.65 and absf(_steer_smoothed) > 0.35 and abs_speed > 12.0 and abs_speed < 55.0:
+		if effective_tire_grip < 0.95 or throttle_val > 0.85:
+			lat_speed -= signf(_steer_smoothed) * float(_handling["no_tc_oversteer_gain"]) * throttle_val * 6.0 * delta
+
+	# Заметный срыв задней оси на почти мёртвых (<30%) и убитых (<15%) шинах
+	var worn_gain := float(worn_slide["oversteer_gain"])
+	if worn_gain > 0.001 and absf(_steer_smoothed) > 0.20 and abs_speed > 10.0:
+		var drive_load := 0.45 + throttle_val * 0.85
+		var tc_damp := 0.65 if assist_tc else 1.15
+		lat_speed -= signf(_steer_smoothed) * worn_gain * drive_load * tc_damp * clampf(abs_speed / 35.0, 0.4, 1.35) * 9.5 * delta
+
+	var max_lat := float(_handling["max_lateral_speed"])
+	lat_speed = clampf(lat_speed, -max_lat, max_lat)
 
 	var new_vel := updated_fwd * fwd_speed + updated_right * lat_speed
-	new_vel.y = -4.0 if not is_on_floor() else 0.0
+	var vert_vel := velocity.y
+	if is_on_floor():
+		vert_vel = minf(0.0, vert_vel)
+	else:
+		vert_vel = maxf(-45.0, vert_vel - float(_handling["gravity"]) * delta)
+	new_vel.y = vert_vel
 	velocity = new_vel
 
 	if track_builder != null:
@@ -353,12 +554,33 @@ func _physics_process(delta: float) -> void:
 		track_lat_vel = t_xf.basis.x.dot(new_vel)
 		track_fwd_speed = (-t_xf.basis.z).dot(new_vel)
 
-	var pre_speed := velocity.length()
+	var pre_velocity := velocity
 	move_and_slide()
 
 	# Обработка столкновений и повреждений
 	if get_slide_collision_count() > 0:
-		_handle_collisions(pre_speed)
+		_handle_collisions(pre_velocity)
+
+	# Плавный наклон визуала по нормали пола (исправленный порядок cross — без разворота на 180°)
+	if car_visual != null:
+		var target_tilt := Basis.IDENTITY
+		if is_on_floor():
+			var local_up := (global_transform.basis.inverse() * get_floor_normal()).normalized()
+			target_tilt = compute_floor_tilt_basis(local_up)
+		var tilt_alpha := 1.0 - exp(-float(_handling["slope_tilt_rate"]) * delta)
+		_visual_tilt_basis = _visual_tilt_basis.slerp(target_tilt, tilt_alpha)
+		var target_prank_yaw := PI if prank_visual_reversed else 0.0
+		_prank_visual_yaw = lerp_angle(_prank_visual_yaw, target_prank_yaw, 1.0 - exp(-7.5 * delta))
+		if absf(_prank_visual_yaw) > 0.001:
+			car_visual.transform.basis = _visual_tilt_basis * Basis(Vector3.UP, _prank_visual_yaw)
+		else:
+			car_visual.transform.basis = _visual_tilt_basis
+
+	# Проверка гравийного отклика на геймпад
+	_gravel_rumble_cooldown = maxf(0.0, _gravel_rumble_cooldown - delta)
+	if current_surface == "gravel" and abs_speed > 8.0 and _gravel_rumble_cooldown <= 0.0:
+		_trigger_rumble(0.25, 0.08, 0.08)
+		_gravel_rumble_cooldown = 0.09
 
 	# Обновление износа шин через TireSystem
 	tire_system.update_wear(delta, abs_speed, absf(_steer_smoothed), brake_val > 0.1 and fwd_speed > 2.0, track_wetness, tire_care_stat)
@@ -415,15 +637,15 @@ func _update_car_sfx(abs_speed: float, lat_speed: float) -> void:
 	am.call("update_loop_sfx", "ers_boost", "res://assets/audio/sfx/ers_boost.wav", ers_lvl, clampf(0.95 + speed_kmh / 420.0, 0.95, 1.35))
 
 
-func _handle_collisions(pre_speed: float) -> void:
+func _handle_collisions(pre_velocity: Vector3) -> void:
+	var threshold := float(_handling["impact_threshold_mps"])
 	for i: int in range(get_slide_collision_count()):
 		var col := get_slide_collision(i)
 		var norm := col.get_normal()
 		if norm.y > 0.7:
 			continue
-		var impact_speed := absf(velocity.dot(norm) - pre_speed * 0.5)
-		var approach := maxf(impact_speed, pre_speed * absf((-global_transform.basis.z).dot(-norm)))
-		if approach > 7.5:
+		var approach := compute_impact_speed(pre_velocity, norm)
+		if approach > threshold:
 			var collider := col.get_collider()
 			if collider != null and collider.has_meta("ai_driver"):
 				ai_contact.emit(collider.get_meta("ai_driver"), approach)
@@ -431,13 +653,24 @@ func _handle_collisions(pre_speed: float) -> void:
 			var hit_node := damage_system.apply_impact(local_norm, approach)
 			if hit_node != "":
 				impact_occurred.emit(hit_node, damage_system.get_state(hit_node), approach)
+				_trigger_rumble(clampf(approach / 55.0, 0.15, 0.7), clampf(approach / 40.0, 0.2, 1.0), 0.22)
 				var am := get_node_or_null("/root/AudioManager")
 				if am != null:
 					var crash_path := "res://assets/audio/sfx/crash_heavy.wav" if approach >= 22.0 else "res://assets/audio/sfx/crash_light.wav"
 					am.call("play_sfx", crash_path, 0.0, randf_range(0.94, 1.06))
 			# Упругий отскок от стены чтобы не прилипать
-			velocity = velocity.slide(norm) * 0.78 + norm * 2.5
+			velocity = pre_velocity.slide(norm) * 0.78 + norm * 2.5
 			break
+
+
+func _trigger_rumble(weak: float, strong: float, duration: float) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var pads := Input.get_connected_joypads()
+	if pads.is_empty():
+		return
+	for jid: int in pads:
+		Input.start_joy_vibration(jid, clampf(weak, 0.0, 1.0), clampf(strong, 0.0, 1.0), maxf(0.02, duration))
 
 
 func _update_telemetry(fwd_speed: float) -> void:
@@ -484,10 +717,11 @@ func _update_camera(delta: float, fwd_speed: float) -> void:
 			target_look = Vector3(0.0, 0.55, -20.0)
 			target_fov = 78.0
 
-	var t := clampf(delta * 14.0, 0.0, 1.0)
+	var t := 1.0 if delta >= 0.99 else (1.0 - exp(-14.0 * delta))
 	camera.position = camera.position.lerp(target_pos, t)
 	camera.look_at(to_global(target_look), Vector3.UP)
-	camera.fov = lerpf(camera.fov, target_fov, clampf(delta * 6.0, 0.0, 1.0))
+	var fov_t := 1.0 if delta >= 0.99 else (1.0 - exp(-6.0 * delta))
+	camera.fov = lerpf(camera.fov, target_fov, fov_t)
 
 
 func _snap_camera_immediately() -> void:

@@ -24,6 +24,7 @@ var _countdown_timer: float = 0.7
 var _start_hold_duration: float = 0.75
 var _race_started: bool = false
 var _race_finished: bool = false
+var _player_finish_time: float = -1.0
 
 # Телеметрия игрока
 var _player_lap: int = 0
@@ -50,6 +51,7 @@ var _fastest_lap_code: String = ""
 
 # Пит-стоп игрока
 var _pit_requested: bool = false
+var _tutorial_overlay: DrivingTutorialOverlay = null
 var _pit_target_compound: String = "hard"
 var _pit_repair_all: bool = false
 var _pit_key5_was_down: bool = false
@@ -59,17 +61,16 @@ var _pit_stops_count: int = 0
 var _pit_exit_cooldown: float = 0.0
 
 # HUD-узлы
+var _hud_layer: CanvasLayer
 var _telemetry_widget: CarTelemetryWidget
 var _minimap_widget: MinimapWidget
 var _timing_tower: F1TimingTower
-var _lap_label: Label
-var _time_label: Label
-var _best_label: Label
-var _weather_label: Label
-var _practice_hint_label: Label
+var _session_hint_text: String = ""
+var _lap_label_text: String = ""
 var _drs_panel: PanelContainer
 var _drs_label: Label
 var _slipstream_label: Label
+var _driver_cluster: PanelContainer
 var _speed_label: Label
 var _gear_label: Label
 var _cam_label: Label
@@ -82,6 +83,7 @@ var _rpm_leds: Array[ColorRect] = []
 # Стартовые огни (HUD) + Пит-меню
 var _lights_panel: PanelContainer
 var _light_dots: Array[Panel] = []
+var _countdown_big_label: Label
 var _tower_refresh_timer: float = 0.0
 var _pit_panel: PanelContainer
 var _pit_status_lbl: Label
@@ -123,6 +125,29 @@ var _mp_local_display_name: String = ""
 var _mp_local_code: String = "YUR"
 var _last_remote_contact_ms: int = -10000
 var _mp_max_leader_lap: int = 1
+var _mp_chat_layer: CanvasLayer = null
+var _mp_chat_widget: Control = null
+var _mp_prank_active: bool = false
+var _mp_prank_pending_timer: float = -1.0
+
+# Пост-финишное наблюдение и досимуляция
+var _results_finalized: bool = false
+var _spectating: bool = false
+var _spectate_cam: Camera3D = null
+var _spectate_hud: PanelContainer = null
+var _spectate_info_lbl: Label = null
+var _spectate_cam_lbl: Label = null
+var _spectate_targets: Array[Dictionary] = []
+var _spectate_index: int = 0
+var _spectate_yaw: float = 0.0
+var _spectate_pitch: float = 0.28
+var _spectate_dist: float = 7.4
+var _spectate_cam_mode: int = 0 # 0 = Orbit, 1 = Chase, 2 = T-Cam
+var _spectate_dragging: bool = false
+var _spectate_auto_finish_timer: float = -1.0
+var _spectate_chase_dir: Vector3 = Vector3.BACK
+var _spectate_last_driver_id: String = ""
+var _finish_layer: CanvasLayer = null
 
 
 func _ready() -> void:
@@ -130,6 +155,7 @@ func _ready() -> void:
 	if _config == null:
 		_config = SeasonManager.build_race_config("mondstadt", "race", SeasonManager.get_track_default_laps("mondstadt"))
 	_is_mp = _config.multiplayer_mode
+	LogManager.info("RaceScene", "Start track=%s session=%s laps=%d team=%s mp=%s" % [_config.track_id, _config.session_type, _config.laps, _config.player_team_id, str(_is_mp)])
 	_team = GameState.get_team(_config.player_team_id)
 	_pit_target_compound = str(_config.player_strategy.get("next_compound", "hard"))
 	if _is_mp:
@@ -146,6 +172,8 @@ func _ready() -> void:
 		_spawn_ai_grid()
 	_build_hud()
 	_build_pause_menu()
+	if _is_mp:
+		_build_mp_chat()
 
 	if _is_mp:
 		_connect_mp_signals()
@@ -164,7 +192,8 @@ func _ready() -> void:
 		_show_radio(
 			"ДИРЕКЦИЯ ГОНКИ",
 			"Онлайн Гран-при! Стартуешь P%d, %s. Ждём 5 стартовых огней." % [_player_grid_slot + 1, _mp_local_display_name],
-			4.5
+			4.5,
+			"race_start_mp"
 		)
 	elif _config.session_type != "race":
 		_race_started = true
@@ -174,46 +203,103 @@ func _ready() -> void:
 		_track.set_start_lights(0, true)
 		_car.set_controls_locked(false)
 		AudioManager.play_music(_get_race_music_path())
-		var roll_xf := _track.get_transform_at_progress(0.90)
+		var roll_xf := _track.get_transform_at_progress(0.02 if _config.session_type == "tutorial" else 0.90)
 		roll_xf.origin.y = 0.12
 		_car.global_transform = roll_xf
-		_car.velocity = -roll_xf.basis.z * 46.0
-		_prev_progress = 0.90
-		_player_total_progress = -0.10
-		if _config.session_type == "practice":
-			_lap_label.text = "ПРАКТИКА • ПРОГРЕВ (∞)"
+		if _config.session_type == "tutorial":
+			_car.velocity = Vector3.ZERO
+			_prev_progress = 0.02
+			_player_lap = 1
+			_player_total_progress = 0.02
+			_lap_label_text = "ОБУЧЕНИЕ • ШЕЙКДАУН (1 КРУГ)"
+			_session_hint_text = "Следуй подсказкам на экране\n[ESC] Пауза или пропуск обучения"
+			_tutorial_overlay = DrivingTutorialOverlay.new()
+			_tutorial_overlay.skip_requested.connect(_finish_tutorial_and_continue)
+			_tutorial_overlay.set_hud_targets({
+				"ers": _driver_cluster,
+				"drs": _drs_panel,
+				"pit": _telemetry_widget,
+				"camera": _minimap_widget,
+			})
+			add_child(_tutorial_overlay)
+		elif _config.session_type == "practice":
+			_car.velocity = -roll_xf.basis.z * 46.0
+			_prev_progress = 0.90
+			_player_total_progress = -0.10
+			_lap_label_text = "ПРАКТИКА • ПРОГРЕВ (∞)"
 			var targets := SeasonManager.get_practice_targets()
-			_practice_hint_label.text = "Золото <= %.1fс • Серебро <= %.1fс\n[ESC] Завершить или перезапустить бесплатно" % [float(targets["gold"]), float(targets["silver"])]
-			_practice_hint_label.visible = true
-			_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(), "Свободная практика: катайся сколько угодно кругов! [ESC] — завершить (в зачёт лучший круг) или перезапустить бесплатно.", 4.8)
+			_session_hint_text = "Золото <= %.1fс • Серебро <= %.1fс\n[ESC] Завершить или перезапустить бесплатно" % [float(targets["gold"]), float(targets["silver"])]
+			_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(), "Свободная практика: катайся сколько угодно кругов! [ESC] — завершить (в зачёт лучший круг) или перезапустить бесплатно.", 4.8, "practice_start")
 		else:
-			_lap_label.text = "%s • 1 КРУГ" % _config.session_type.to_upper()
-			_practice_hint_label.visible = false
-			_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(), "Старт с хода! Покажи чистое время круга.", 4.0)
+			_car.velocity = -roll_xf.basis.z * 46.0
+			_prev_progress = 0.90
+			_player_total_progress = -0.10
+			_lap_label_text = "%s • 1 КРУГ" % _config.session_type.to_upper()
+			_session_hint_text = ""
+			_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(), "Старт с хода! Покажи чистое время круга.", 4.0, "quali_start")
 	else:
 		_weather.on_lap_changed(1)
 		if _cutscene != null:
 			_in_start_cutscene = true
+			if _hud_layer != null:
+				_hud_layer.visible = false
 			_lights_panel.visible = false
+			if _countdown_big_label != null:
+				_countdown_big_label.visible = false
 			_cutscene.play_start_grid(
 				_car,
 				_track.get_start_transform(0),
 				"ГРАН-ПРИ: %s" % str(_track.track_config.get("nation", "ТЕЙВАТ")).to_upper(),
 				"Стартовая решётка • %s стартует P%d" % [GameState.player_name, _player_grid_slot + 1],
-				_car.camera
+				_car.camera,
+				_track
 			)
 		else:
+			var radio_msg := "Стартуем P%d, %s! Следи за 5 огнями. [P] — пит-стоп, [E] — DRS со 2-го круга." % [_player_grid_slot + 1, GameState.player_name]
+			var story_info := _build_story_radio_info()
+			var story_hint := str(story_info["text"])
+			if story_hint != "":
+				radio_msg += " " + story_hint
 			_show_radio(
 				"ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(),
-				"Стартуем P%d, %s! Следи за 5 огнями. [P] — пит-стоп, [E] — DRS со 2-го круга." % [_player_grid_slot + 1, GameState.player_name],
-				4.5
+				radio_msg,
+				5.2 if story_hint != "" else 4.5,
+				str(story_info["voice_id"]) if story_hint != "" else "race_start_sp",
+				"engineer",
+				"race_start_sp"
 			)
+
+
+func _build_story_radio_info() -> Dictionary:
+	var flags: Dictionary = GameState.story_flags
+	if bool(flags.get("varka_secret_exposed", false)) and _config != null and _config.round_index >= 7:
+		return {"text": "Регламент чист — сегодня всё решает только темп.", "voice_id": "story_varka_clean"}
+	if bool(flags.get("risky_upgrade", false)):
+		return {"text": "Помни: экспериментальный чип ERS даёт лишний рывок на прямых.", "voice_id": "story_risky_ers"}
+	if bool(flags.get("obeyed_team_orders", false)):
+		return {"text": "После командной работы в Фонтейне пит-уолл полностью доверяет твоей тактике.", "voice_id": "story_fontaine_trust"}
+	if bool(flags.get("protested_varka", false)):
+		return {"text": "Судьи следят пристально — держи траекторию чисто.", "voice_id": "story_stewards_watch"}
+	if bool(flags.get("r1_aggressive", false)):
+		return {"text": "Береги переднее крыло на атаке поребриков.", "voice_id": "story_curbs_wing"}
+	return {"text": "", "voice_id": ""}
+
+
+func _build_story_radio_hint() -> String:
+	return str(_build_story_radio_info()["text"])
 
 
 func _exit_tree() -> void:
+	if GraphicsSettings.settings_changed.is_connected(_apply_graphics_settings):
+		GraphicsSettings.settings_changed.disconnect(_apply_graphics_settings)
 	_disconnect_mp_signals()
 	AudioManager.stop_all_loops()
 	AudioManager.stop_jingle()
+	AudioManager.stop_radio_voice()
+
+
+func _apply_graphics_settings() -> void:
+	GraphicsSettings.apply_to_scene(_env, _sun, _track, _car.camera if _car != null else null)
 
 
 func _get_race_music_path() -> String:
@@ -242,7 +328,7 @@ func _build_3d_world() -> void:
 	add_child(_weather)
 	_weather.configure(_config.weather_plan)
 	_weather.weather_warning.connect(func(msg: String) -> void:
-		_show_radio("МЕТЕОРОЛОГ / %s" % str(_team.get("engineer", "Инженер")).to_upper(), msg, 5.2)
+		_show_radio("МЕТЕОРОЛОГ / %s" % str(_team.get("engineer", "Инженер")).to_upper(), msg, 5.2, _weather.last_warning_voice_id)
 	)
 	_weather.rain_state_changed.connect(_on_rain_state_changed)
 
@@ -251,34 +337,40 @@ func _build_3d_world() -> void:
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color.from_string(str(cfg_t.get("sky_top", "#2563EB")), Color(0.15, 0.39, 0.92))
-	sky_mat.sky_horizon_color = Color.from_string(str(cfg_t.get("sky_horizon", "#BAE6FD")), Color(0.73, 0.90, 0.99))
-	var sky_gnd := Color.from_string(str(cfg_t.get("sky_ground_color", cfg_t.get("ground_color", "#3F6212"))), Color(0.25, 0.38, 0.07))
-	sky_mat.ground_horizon_color = sky_gnd
-	sky_mat.ground_bottom_color = sky_gnd.darkened(0.35)
-	sky_mat.sun_angle_max = 8.0
-	sky_mat.sun_curve = 0.12
-	sky.sky_material = sky_mat
+	var hdri_tex := AssetResolver.load_hdri_or_null(_config.track_id, str(cfg_t.get("time_of_day", "day")))
+	if hdri_tex != null:
+		var pano_mat := PanoramaSkyMaterial.new()
+		pano_mat.panorama = hdri_tex
+		sky.sky_material = pano_mat
+	else:
+		var sky_mat := ProceduralSkyMaterial.new()
+		sky_mat.sky_top_color = Color.from_string(str(cfg_t.get("sky_top", "#2563EB")), Color(0.15, 0.39, 0.92))
+		sky_mat.sky_horizon_color = Color.from_string(str(cfg_t.get("sky_horizon", "#BAE6FD")), Color(0.73, 0.90, 0.99))
+		var sky_gnd := Color.from_string(str(cfg_t.get("sky_ground_color", cfg_t.get("ground_color", "#3F6212"))), Color(0.25, 0.38, 0.07))
+		sky_mat.ground_horizon_color = sky_gnd
+		sky_mat.ground_bottom_color = sky_gnd.darkened(0.35)
+		sky_mat.sun_angle_max = 8.0
+		sky_mat.sun_curve = 0.12
+		sky.sky_material = sky_mat
 	_env.sky = sky
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	_env.ambient_light_energy = float(cfg_t.get("ambient_energy", 0.72))
-	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	_env.tonemap_exposure = 1.06
+	_env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	_env.tonemap_exposure = 1.04
 	_env.adjustment_enabled = true
-	_env.adjustment_saturation = 1.08
-	_env.adjustment_contrast = 1.03
+	_env.adjustment_saturation = 1.05
+	_env.adjustment_contrast = 1.06
 	_env.glow_enabled = true
-	_env.glow_bloom = 0.15
-	_env.glow_intensity = 0.45
-	_env.glow_hdr_threshold = 1.15
+	_env.glow_bloom = 0.08
+	_env.glow_intensity = 0.36
+	_env.glow_hdr_threshold = 1.25
 
 	var fog_on := bool(cfg_t.get("fog_enabled", false))
 	_base_fog_density = float(cfg_t.get("fog_density", 0.00024)) if fog_on else 0.00022
 	_env.fog_enabled = true
 	_env.fog_light_color = Color.from_string(str(cfg_t.get("fog_color", cfg_t.get("sky_horizon", "#BAE6FD"))), Color(0.7, 0.8, 0.9))
 	_env.fog_density = _base_fog_density
-	_env.fog_aerial_perspective = 0.45 if not fog_on else 0.38
+	_env.fog_aerial_perspective = 0.56 if not fog_on else 0.44
 
 	var world_env := WorldEnvironment.new()
 	world_env.environment = _env
@@ -304,11 +396,15 @@ func _build_3d_world() -> void:
 	_car.global_transform = _track.get_start_transform(_player_grid_slot)
 	_car.reset_physics_interpolation()
 	_car.configure_from_team(_team, _config.upgrades, _config.assists)
-	_car.tire_system.reset(str(_config.player_strategy.get("start_compound", "medium")))
+	var start_comp := str(_config.player_strategy.get("start_compound", "medium"))
+	if _config.session_type in ["q1", "q2"]:
+		start_comp = "soft"
+		_config.player_strategy["start_compound"] = "soft"
+	_car.tire_system.reset(start_comp)
 	if _car.car_visual != null:
 		_car.car_visual.set_tire_compound(_car.tire_system.compound)
 	_car.tire_system.cliff_reached.connect(func(_c: String) -> void:
-		_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Инженер")).to_upper(), "Шины на клиффе! Держак падает — жми [P] и заезжай в боксы!", 4.5)
+		_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Инженер")).to_upper(), "Шины на клиффе! Держак падает — жми [P] и заезжай в боксы!", 4.5, "tire_cliff")
 	)
 	_car.impact_occurred.connect(_on_car_impact)
 	_car.ai_contact.connect(_on_ai_contact)
@@ -344,6 +440,10 @@ func _build_3d_world() -> void:
 	_cutscene.name = "RaceCutsceneDirector"
 	add_child(_cutscene)
 	_cutscene.cutscene_finished.connect(_on_cutscene_finished)
+
+	_apply_graphics_settings()
+	if not GraphicsSettings.settings_changed.is_connected(_apply_graphics_settings):
+		GraphicsSettings.settings_changed.connect(_apply_graphics_settings)
 
 
 func _setup_biome_particles(biome: String) -> void:
@@ -496,11 +596,12 @@ func _spawn_ai_grid() -> void:
 		bot.track_builder = _track
 		add_child(bot)
 		var comp := compounds[slot_idx % compounds.size()]
+		var bot_team: Dictionary = SeasonManager.get_upgraded_team_dict(entry["team"] as Dictionary, _config.round_index, bool(entry["teammate"]))
 		bot.configure(
 			str(entry["driver_id"]),
 			str(entry["name"]),
 			str(entry["code"]),
-			entry["team"] as Dictionary,
+			bot_team,
 			bool(entry["teammate"]),
 			_config.difficulty,
 			comp,
@@ -521,101 +622,101 @@ func _make_code(driver_name: String) -> String:
 
 
 func _build_hud() -> void:
-	var hud_layer := CanvasLayer.new()
-	hud_layer.name = "RaceHUD"
-	add_child(hud_layer)
+	_hud_layer = CanvasLayer.new()
+	_hud_layer.name = "RaceHUD"
+	add_child(_hud_layer)
 
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud_layer.add_child(root)
+	_hud_layer.add_child(root)
 
-	# Верх-лево: информация о заезде, кругах и погоде
-	var top_left := _make_panel(Vector2(370, 174))
-	top_left.position = Vector2(28, 24)
-	root.add_child(top_left)
+	var team_col := Color.from_string(str(_team.get("colors", {}).get("primary", "#D9B465")), TRCTheme.GOLD)
 
-	var tl_box := VBoxContainer.new()
-	tl_box.add_theme_constant_override("separation", 5)
-	top_left.add_child(tl_box)
-
-	var team_lbl := Label.new()
-	team_lbl.text = "%s • %s" % [str(_team.get("name", "")), str(_track.track_config.get("nation", "Тейват"))]
-	team_lbl.add_theme_font_size_override("font_size", 14)
-	team_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
-	GenshinTheme.apply_font(team_lbl, GenshinTheme.font_ui_bold())
-	tl_box.add_child(team_lbl)
-
-	_lap_label = Label.new()
-	_lap_label.text = "СТАРТ • 1 / %d" % _config.laps
-	_lap_label.add_theme_font_size_override("font_size", 26)
-	_lap_label.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
-	GenshinTheme.apply_font(_lap_label, GenshinTheme.font_display())
-	tl_box.add_child(_lap_label)
-
-	_time_label = Label.new()
-	_time_label.text = "ВРЕМЯ: 0:00.000"
-	_time_label.add_theme_font_size_override("font_size", 17)
-	_time_label.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
-	GenshinTheme.apply_font(_time_label, GenshinTheme.font_mono_bold())
-	tl_box.add_child(_time_label)
-
-	_best_label = Label.new()
-	_best_label.text = "ЛУЧШИЙ: --:--.---"
-	_best_label.add_theme_font_size_override("font_size", 14)
-	_best_label.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
-	GenshinTheme.apply_font(_best_label, GenshinTheme.font_mono())
-	tl_box.add_child(_best_label)
-
-	_weather_label = Label.new()
-	_weather_label.add_theme_font_size_override("font_size", 13)
-	_weather_label.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
-	tl_box.add_child(_weather_label)
-
-	_practice_hint_label = Label.new()
-	_practice_hint_label.visible = false
-	_practice_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_practice_hint_label.add_theme_font_size_override("font_size", 13)
-	_practice_hint_label.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
-	tl_box.add_child(_practice_hint_label)
-
-	# F1 Timing Tower (P1..P10) слева под блоком круга
+	# TL (верх-лево): объединённая таблица позиций + шапка сессии (круг, время, погода, флаг)
 	_timing_tower = F1TimingTower.new()
-	_timing_tower.position = Vector2(28, 210)
-	_timing_tower.size = Vector2(340, 442)
+	_timing_tower.anchor_left = 0.0
+	_timing_tower.anchor_top = 0.0
+	_timing_tower.anchor_right = 0.0
+	_timing_tower.anchor_bottom = 0.0
+	_timing_tower.offset_left = 24.0
+	_timing_tower.offset_top = 24.0
+	_timing_tower.offset_right = 372.0
 	root.add_child(_timing_tower)
 
-	# Верх-центр: стеклянная пилюля DRS + Слипстрим + 5 круглых LED-огней старта
+	# TC (верх-центр): чипы DRS и СЛИПСТРИМ (скрыты в ожидании) + стартовые огни
 	_drs_panel = PanelContainer.new()
-	_drs_panel.custom_minimum_size = Vector2(276, 44)
-	_drs_panel.position = Vector2(822, 24)
-	var drs_sb := GenshinTheme.make_hud_panel(999, GenshinTheme.BORDER_GLASS_BRIGHT)
+	_drs_panel.anchor_left = 0.5
+	_drs_panel.anchor_right = 0.5
+	_drs_panel.anchor_top = 0.0
+	_drs_panel.anchor_bottom = 0.0
+	_drs_panel.offset_left = -132.0
+	_drs_panel.offset_right = 132.0
+	_drs_panel.offset_top = 24.0
+	_drs_panel.offset_bottom = 64.0
+	var drs_sb := TRCTheme.make_broadcast_panel(TRCTheme.DRS_GREEN, 0.18)
 	drs_sb.content_margin_left = 18
 	drs_sb.content_margin_right = 18
 	drs_sb.content_margin_top = 6
 	drs_sb.content_margin_bottom = 6
 	_drs_panel.add_theme_stylebox_override("panel", drs_sb)
+	_drs_panel.visible = false
 	root.add_child(_drs_panel)
 	_drs_label = Label.new()
-	_drs_label.text = "DRS ОЖИДАНИЕ"
+	_drs_label.text = "DRS ГОТОВ [E]"
 	_drs_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_drs_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_drs_label.add_theme_font_size_override("font_size", 16)
-	GenshinTheme.apply_font(_drs_label, GenshinTheme.font_display())
+	TRCTheme.apply_font(_drs_label, TRCTheme.font_broadcast_display())
 	_drs_panel.add_child(_drs_label)
 
 	_slipstream_label = Label.new()
-	_slipstream_label.text = "SLIPSTREAM +SPEED"
-	_slipstream_label.position = Vector2(855, 74)
+	_slipstream_label.text = "СЛИПСТРИМ"
+	_slipstream_label.anchor_left = 0.5
+	_slipstream_label.anchor_right = 0.5
+	_slipstream_label.anchor_top = 0.0
+	_slipstream_label.anchor_bottom = 0.0
+	_slipstream_label.offset_left = -100.0
+	_slipstream_label.offset_right = 100.0
+	_slipstream_label.offset_top = 72.0
+	_slipstream_label.offset_bottom = 96.0
+	_slipstream_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_slipstream_label.add_theme_font_size_override("font_size", 14)
-	_slipstream_label.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
-	GenshinTheme.apply_font(_slipstream_label, GenshinTheme.font_mono_bold())
+	_slipstream_label.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(_slipstream_label, TRCTheme.font_broadcast_display())
 	_slipstream_label.visible = false
 	root.add_child(_slipstream_label)
 
 	_lights_panel = _make_panel(Vector2(320, 74))
-	_lights_panel.position = Vector2(800, 108)
+	_lights_panel.anchor_left = 0.5
+	_lights_panel.anchor_right = 0.5
+	_lights_panel.anchor_top = 0.0
+	_lights_panel.anchor_bottom = 0.0
+	_lights_panel.offset_left = -160.0
+	_lights_panel.offset_right = 160.0
+	_lights_panel.offset_top = 104.0
+	_lights_panel.offset_bottom = 178.0
 	root.add_child(_lights_panel)
+
+	_countdown_big_label = Label.new()
+	_countdown_big_label.name = "CountdownBigLabel"
+	_countdown_big_label.anchor_left = 0.5
+	_countdown_big_label.anchor_right = 0.5
+	_countdown_big_label.offset_left = -260.0
+	_countdown_big_label.offset_right = 260.0
+	_countdown_big_label.offset_top = 192.0
+	_countdown_big_label.offset_bottom = 316.0
+	_countdown_big_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_countdown_big_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_countdown_big_label.add_theme_font_size_override("font_size", 96)
+	_countdown_big_label.add_theme_color_override("font_color", TRCTheme.TEXT)
+	_countdown_big_label.add_theme_color_override("font_outline_color", Color(TRCTheme.INK_900.r, TRCTheme.INK_900.g, TRCTheme.INK_900.b, 0.92))
+	_countdown_big_label.add_theme_constant_override("outline_size", 10)
+	_countdown_big_label.pivot_offset = Vector2(260.0, 62.0)
+	_countdown_big_label.visible = false
+	TRCTheme.apply_font(_countdown_big_label, TRCTheme.font_broadcast_display())
+	root.add_child(_countdown_big_label)
+
 	var lights_row := HBoxContainer.new()
 	lights_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	lights_row.add_theme_constant_override("separation", 18)
@@ -624,8 +725,8 @@ func _build_hud() -> void:
 		var dot := Panel.new()
 		dot.custom_minimum_size = Vector2(36, 36)
 		var dot_sb := StyleBoxFlat.new()
-		dot_sb.bg_color = Color("#1E293B")
-		dot_sb.border_color = GenshinTheme.BORDER_GLASS
+		dot_sb.bg_color = TRCTheme.INK_700
+		dot_sb.border_color = TRCTheme.GOLD_HAIRLINE
 		dot_sb.set_border_width_all(1)
 		dot_sb.set_corner_radius_all(999)
 		dot.add_theme_stylebox_override("panel", dot_sb)
@@ -634,59 +735,138 @@ func _build_hud() -> void:
 		_light_dots.append(dot)
 
 	_mp_status_label = Label.new()
-	_mp_status_label.position = Vector2(660, 194)
-	_mp_status_label.custom_minimum_size = Vector2(600, 32)
+	_mp_status_label.anchor_left = 0.5
+	_mp_status_label.anchor_right = 0.5
+	_mp_status_label.offset_left = -300.0
+	_mp_status_label.offset_right = 300.0
+	_mp_status_label.offset_top = 190.0
+	_mp_status_label.offset_bottom = 224.0
 	_mp_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_mp_status_label.add_theme_font_size_override("font_size", 18)
-	_mp_status_label.add_theme_color_override("font_color", Color("#FACC15"))
+	_mp_status_label.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
 	_mp_status_label.visible = false
 	root.add_child(_mp_status_label)
 
-	# Верх-право (левее миникарты): Тим-радио
-	_radio_panel = _make_panel(Vector2(470, 118))
-	_radio_panel.position = Vector2(1180, 24)
+	# TR (верх-право): Миникарта и под ней тост тим-радио
+	_minimap_widget = MinimapWidget.new()
+	_minimap_widget.anchor_left = 1.0
+	_minimap_widget.anchor_right = 1.0
+	_minimap_widget.anchor_top = 0.0
+	_minimap_widget.anchor_bottom = 0.0
+	_minimap_widget.offset_left = -260.0
+	_minimap_widget.offset_right = -24.0
+	_minimap_widget.offset_top = 24.0
+	_minimap_widget.offset_bottom = 234.0
+	root.add_child(_minimap_widget)
+	_minimap_widget.setup_from_track(_track)
+
+	_radio_panel = PanelContainer.new()
+	_radio_panel.anchor_left = 1.0
+	_radio_panel.anchor_right = 1.0
+	_radio_panel.anchor_top = 0.0
+	_radio_panel.anchor_bottom = 0.0
+	_radio_panel.offset_left = -364.0
+	_radio_panel.offset_right = -24.0
+	_radio_panel.offset_top = 246.0
+	_radio_panel.offset_bottom = 356.0
+	_radio_panel.add_theme_stylebox_override("panel", TRCTheme.make_broadcast_panel(team_col, 0.0))
 	_radio_panel.visible = false
 	root.add_child(_radio_panel)
 
 	var r_box := VBoxContainer.new()
-	r_box.add_theme_constant_override("separation", 6)
+	r_box.add_theme_constant_override("separation", 5)
 	_radio_panel.add_child(r_box)
 
 	_radio_sender_lbl = Label.new()
-	_radio_sender_lbl.add_theme_font_size_override("font_size", 15)
-	_radio_sender_lbl.add_theme_color_override("font_color", Color("#38BDF8"))
+	_radio_sender_lbl.add_theme_font_size_override("font_size", 14)
+	_radio_sender_lbl.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(_radio_sender_lbl, TRCTheme.font_ui_bold())
 	r_box.add_child(_radio_sender_lbl)
 
 	_radio_text_lbl = Label.new()
-	_radio_text_lbl.add_theme_font_size_override("font_size", 17)
-	_radio_text_lbl.add_theme_color_override("font_color", Color("#F8FAFC"))
+	_radio_text_lbl.add_theme_font_size_override("font_size", 15)
+	_radio_text_lbl.add_theme_color_override("font_color", TRCTheme.TEXT)
 	_radio_text_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	r_box.add_child(_radio_text_lbl)
 
-	# Панель запроса пит-стопа (справа под миникартой)
-	_pit_panel = _make_panel(Vector2(340, 190))
-	_pit_panel.position = Vector2(1556, 256)
+	# BC (низ-центр): 5-плиточное пит-меню (появляется только при запросе пит-стопа)
+	_pit_panel = PanelContainer.new()
+	_pit_panel.anchor_left = 0.5
+	_pit_panel.anchor_right = 0.5
+	_pit_panel.anchor_top = 1.0
+	_pit_panel.anchor_bottom = 1.0
+	_pit_panel.offset_left = -280.0
+	_pit_panel.offset_right = 280.0
+	_pit_panel.offset_top = -148.0
+	_pit_panel.offset_bottom = -24.0
+	_pit_panel.add_theme_stylebox_override("panel", TRCTheme.make_broadcast_panel(TRCTheme.FLAG_YELLOW, 0.0))
 	_pit_panel.visible = false
 	root.add_child(_pit_panel)
 
 	var pit_box := VBoxContainer.new()
-	pit_box.add_theme_constant_override("separation", 5)
+	pit_box.add_theme_constant_override("separation", 8)
 	_pit_panel.add_child(pit_box)
 
 	_pit_status_lbl = Label.new()
-	_pit_status_lbl.add_theme_font_size_override("font_size", 16)
-	_pit_status_lbl.add_theme_color_override("font_color", Color("#FACC15"))
+	_pit_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pit_status_lbl.add_theme_font_size_override("font_size", 14)
+	_pit_status_lbl.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(_pit_status_lbl, TRCTheme.font_ui_bold())
 	pit_box.add_child(_pit_status_lbl)
 
-	var pit_hint := Label.new()
-	pit_hint.text = "[1] Soft  [2] Medium  [3] Hard\n[4] Inter (Дождь)\n[5] Полный ремонт (+3с)\nСверни под арку PIT IN в свой бокс!"
-	pit_hint.add_theme_font_size_override("font_size", 14)
-	pit_hint.add_theme_color_override("font_color", Color("#E2E8F0"))
-	pit_box.add_child(pit_hint)
+	var pit_tiles := HBoxContainer.new()
+	pit_tiles.alignment = BoxContainer.ALIGNMENT_CENTER
+	pit_tiles.add_theme_constant_override("separation", 8)
+	pit_box.add_child(pit_tiles)
 
-	# Прогресс-бар пит-стопа по центру экрана
+	for ptile: Array in [
+		["1", "S", "Soft", TRCTheme.TIRE_SOFT],
+		["2", "M", "Med", TRCTheme.TIRE_MEDIUM],
+		["3", "H", "Hard", TRCTheme.TIRE_HARD],
+		["4", "I", "Inter", TRCTheme.TIRE_INTER],
+		["5", "+", "Ремонт", TRCTheme.GOLD_BRIGHT],
+	]:
+		var tile := PanelContainer.new()
+		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var tsb := StyleBoxFlat.new()
+		tsb.bg_color = TRCTheme.INK_700
+		tsb.border_color = ptile[3] as Color
+		tsb.set_border_width_all(1)
+		tsb.set_corner_radius_all(4)
+		tsb.content_margin_left = 8
+		tsb.content_margin_right = 8
+		tsb.content_margin_top = 4
+		tsb.content_margin_bottom = 4
+		tile.add_theme_stylebox_override("panel", tsb)
+		var tv := VBoxContainer.new()
+		tv.alignment = BoxContainer.ALIGNMENT_CENTER
+		tv.add_theme_constant_override("separation", 0)
+		tile.add_child(tv)
+		var k_lbl := Label.new()
+		k_lbl.text = "[%s] %s" % [str(ptile[0]), str(ptile[1])]
+		k_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		k_lbl.add_theme_font_size_override("font_size", 14)
+		k_lbl.add_theme_color_override("font_color", ptile[3] as Color)
+		TRCTheme.apply_font(k_lbl, TRCTheme.font_mono_bold())
+		tv.add_child(k_lbl)
+		var n_lbl := Label.new()
+		n_lbl.text = str(ptile[2])
+		n_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		n_lbl.add_theme_font_size_override("font_size", 12)
+		n_lbl.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
+		tv.add_child(n_lbl)
+		pit_tiles.add_child(tile)
+
+	# Центр экрана: прогресс пит-стопа
 	_pit_progress_panel = _make_panel(Vector2(420, 92))
-	_pit_progress_panel.position = Vector2(750, 480)
+	_pit_progress_panel.anchor_left = 0.5
+	_pit_progress_panel.anchor_right = 0.5
+	_pit_progress_panel.anchor_top = 0.5
+	_pit_progress_panel.anchor_bottom = 0.5
+	_pit_progress_panel.offset_left = -210.0
+	_pit_progress_panel.offset_right = 210.0
+	_pit_progress_panel.offset_top = -46.0
+	_pit_progress_panel.offset_bottom = 46.0
 	_pit_progress_panel.visible = false
 	root.add_child(_pit_progress_panel)
 	var pp_box := VBoxContainer.new()
@@ -695,136 +875,175 @@ func _build_hud() -> void:
 	var pp_lbl := Label.new()
 	pp_lbl.text = "ПИТ-СТОП: СМЕНА ШИН И ОБСЛУЖИВАНИЕ..."
 	pp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pp_lbl.add_theme_font_size_override("font_size", 16)
-	pp_lbl.add_theme_color_override("font_color", Color("#FACC15"))
+	pp_lbl.add_theme_font_size_override("font_size", 14)
+	pp_lbl.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(pp_lbl, TRCTheme.font_ui_bold())
 	pp_box.add_child(pp_lbl)
 	_pit_progress_bar = ProgressBar.new()
 	_pit_progress_bar.max_value = 100.0
-	_pit_progress_bar.custom_minimum_size = Vector2(0, 24)
+	_pit_progress_bar.custom_minimum_size = Vector2(0, 22)
+	_pit_progress_bar.add_theme_stylebox_override("background", TRCTheme.make_progress_bg(2))
+	_pit_progress_bar.add_theme_stylebox_override("fill", TRCTheme.make_progress_fill(TRCTheme.GOLD, 2))
 	pp_box.add_child(_pit_progress_bar)
 
-	# Верх-право: Миникарта трассы и позиций 10 пилотов
-	_minimap_widget = MinimapWidget.new()
-	_minimap_widget.position = Vector2(1666, 24)
-	_minimap_widget.size = Vector2(230, 220)
-	root.add_child(_minimap_widget)
-	_minimap_widget.setup_from_track(_track)
-
-	# Низ-право: Полупрозрачная векторная инфографика повреждений болида и 4 колёс
+	# BR (низ-право): компактная схема повреждений рядом с единым кластером пилота
 	_telemetry_widget = CarTelemetryWidget.new()
-	_telemetry_widget.position = Vector2(1646, 796)
-	_telemetry_widget.size = Vector2(250, 260)
+	_telemetry_widget.anchor_left = 1.0
+	_telemetry_widget.anchor_right = 1.0
+	_telemetry_widget.anchor_top = 1.0
+	_telemetry_widget.anchor_bottom = 1.0
+	_telemetry_widget.offset_left = -250.0
+	_telemetry_widget.offset_right = -24.0
+	_telemetry_widget.offset_top = -396.0
+	_telemetry_widget.offset_bottom = -172.0
 	root.add_child(_telemetry_widget)
 	_telemetry_widget.bind_damage_system(_car.damage_system)
 
-	# Низ-центр: Стеклянный телеметрический док у нижнего края
-	var dash := PanelContainer.new()
-	dash.custom_minimum_size = Vector2(820, 66)
-	dash.position = Vector2(550, 1002)
-	var dash_sb := GenshinTheme.make_hud_panel(16, GenshinTheme.BORDER_GLASS_BRIGHT)
-	dash_sb.content_margin_left = 18
-	dash_sb.content_margin_right = 18
-	dash_sb.content_margin_top = 6
-	dash_sb.content_margin_bottom = 6
-	dash.add_theme_stylebox_override("panel", dash_sb)
-	root.add_child(dash)
+	# Единый кластер пилота (BR): скорость 72 px, передача 48 px, RPM >= 8 px, ТОРМ / ГАЗ / ERS, камера
+	_driver_cluster = PanelContainer.new()
+	_driver_cluster.anchor_left = 1.0
+	_driver_cluster.anchor_right = 1.0
+	_driver_cluster.anchor_top = 1.0
+	_driver_cluster.anchor_bottom = 1.0
+	_driver_cluster.offset_left = -466.0
+	_driver_cluster.offset_right = -24.0
+	_driver_cluster.offset_top = -160.0
+	_driver_cluster.offset_bottom = -24.0
+	var dc_sb := TRCTheme.make_broadcast_panel(team_col, 0.14)
+	dc_sb.content_margin_left = 18
+	dc_sb.content_margin_right = 18
+	dc_sb.content_margin_top = 10
+	dc_sb.content_margin_bottom = 10
+	_driver_cluster.add_theme_stylebox_override("panel", dc_sb)
+	root.add_child(_driver_cluster)
 
 	var d_box := VBoxContainer.new()
-	d_box.add_theme_constant_override("separation", 5)
-	dash.add_child(d_box)
+	d_box.add_theme_constant_override("separation", 6)
+	_driver_cluster.add_child(d_box)
 
 	var rpm_row := HBoxContainer.new()
-	rpm_row.add_theme_constant_override("separation", 5)
+	rpm_row.add_theme_constant_override("separation", 4)
 	d_box.add_child(rpm_row)
 	for i: int in range(12):
 		var led := ColorRect.new()
-		led.custom_minimum_size = Vector2(0, 5)
+		led.custom_minimum_size = Vector2(0, 8)
 		led.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		led.color = Color("#1E293B")
+		led.color = TRCTheme.INK_700
 		rpm_row.add_child(led)
 		_rpm_leds.append(led)
 
-	var line_row := HBoxContainer.new()
-	line_row.add_theme_constant_override("separation", 12)
-	line_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	d_box.add_child(line_row)
+	var main_row := HBoxContainer.new()
+	main_row.add_theme_constant_override("separation", 14)
+	main_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	d_box.add_child(main_row)
+
+	# Передача (48 px) в скошенной ячейке
+	var gear_panel := PanelContainer.new()
+	var g_sb := StyleBoxFlat.new()
+	g_sb.bg_color = TRCTheme.INK_700
+	g_sb.border_color = TRCTheme.GOLD
+	g_sb.set_border_width_all(1)
+	g_sb.set_corner_radius_all(2)
+	g_sb.content_margin_left = 12
+	g_sb.content_margin_right = 12
+	g_sb.content_margin_top = 2
+	g_sb.content_margin_bottom = 2
+	gear_panel.add_theme_stylebox_override("panel", g_sb)
+	main_row.add_child(gear_panel)
+
+	_gear_label = Label.new()
+	_gear_label.text = "N"
+	_gear_label.custom_minimum_size = Vector2(40, 0)
+	_gear_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_gear_label.add_theme_font_size_override("font_size", 48)
+	_gear_label.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(_gear_label, TRCTheme.font_broadcast_display())
+	gear_panel.add_child(_gear_label)
+
+	# Скорость (72 px) + км/ч
+	var speed_box := HBoxContainer.new()
+	speed_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	speed_box.add_theme_constant_override("separation", 6)
+	speed_box.alignment = BoxContainer.ALIGNMENT_END
+	main_row.add_child(speed_box)
+
+	_speed_label = Label.new()
+	_speed_label.text = "000"
+	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_speed_label.add_theme_font_size_override("font_size", 68)
+	_speed_label.add_theme_color_override("font_color", TRCTheme.TEXT)
+	TRCTheme.apply_font(_speed_label, TRCTheme.font_broadcast_display())
+	speed_box.add_child(_speed_label)
+
+	var kmh_lbl := Label.new()
+	kmh_lbl.text = "км/ч"
+	kmh_lbl.size_flags_vertical = Control.SIZE_SHRINK_END
+	kmh_lbl.add_theme_font_size_override("font_size", 14)
+	kmh_lbl.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
+	TRCTheme.apply_font(kmh_lbl, TRCTheme.font_ui_bold())
+	speed_box.add_child(kmh_lbl)
+
+	# Нижняя полоса педалей, ERS и камеры
+	var bar_row := HBoxContainer.new()
+	bar_row.add_theme_constant_override("separation", 8)
+	d_box.add_child(bar_row)
 
 	var brk_lbl := Label.new()
-	brk_lbl.text = "BRK"
-	brk_lbl.add_theme_font_size_override("font_size", 11)
-	brk_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_PYRO)
-	GenshinTheme.apply_font(brk_lbl, GenshinTheme.font_mono_bold())
-	line_row.add_child(brk_lbl)
+	brk_lbl.text = "ТОРМ"
+	brk_lbl.add_theme_font_size_override("font_size", 12)
+	brk_lbl.add_theme_color_override("font_color", TRCTheme.F1_RED)
+	TRCTheme.apply_font(brk_lbl, TRCTheme.font_ui_bold())
+	bar_row.add_child(brk_lbl)
 
 	_brake_bar = ProgressBar.new()
 	_brake_bar.max_value = 1.0
 	_brake_bar.show_percentage = false
-	_brake_bar.custom_minimum_size = Vector2(92, 10)
+	_brake_bar.custom_minimum_size = Vector2(56, 8)
 	_brake_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	GenshinTheme.style_progress_bar(_brake_bar, GenshinTheme.ACCENT_PYRO)
-	line_row.add_child(_brake_bar)
-
-	_gear_label = Label.new()
-	_gear_label.text = "N"
-	_gear_label.custom_minimum_size = Vector2(34, 0)
-	_gear_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_gear_label.add_theme_font_size_override("font_size", 32)
-	_gear_label.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
-	GenshinTheme.apply_font(_gear_label, GenshinTheme.font_display())
-	line_row.add_child(_gear_label)
-
-	_speed_label = Label.new()
-	_speed_label.text = "000"
-	_speed_label.custom_minimum_size = Vector2(78, 0)
-	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_speed_label.add_theme_font_size_override("font_size", 34)
-	_speed_label.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
-	GenshinTheme.apply_font(_speed_label, GenshinTheme.font_mono_bold())
-	line_row.add_child(_speed_label)
-
-	var kmh_lbl := Label.new()
-	kmh_lbl.text = "КМ/Ч"
-	kmh_lbl.add_theme_font_size_override("font_size", 11)
-	kmh_lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
-	GenshinTheme.apply_font(kmh_lbl, GenshinTheme.font_ui_bold())
-	line_row.add_child(kmh_lbl)
+	_brake_bar.add_theme_stylebox_override("background", TRCTheme.make_progress_bg(2))
+	_brake_bar.add_theme_stylebox_override("fill", TRCTheme.make_progress_fill(TRCTheme.F1_RED, 2))
+	bar_row.add_child(_brake_bar)
 
 	var thr_lbl := Label.new()
-	thr_lbl.text = "THR"
-	thr_lbl.add_theme_font_size_override("font_size", 11)
-	thr_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_DENDRO)
-	GenshinTheme.apply_font(thr_lbl, GenshinTheme.font_mono_bold())
-	line_row.add_child(thr_lbl)
+	thr_lbl.text = "ГАЗ"
+	thr_lbl.add_theme_font_size_override("font_size", 12)
+	thr_lbl.add_theme_color_override("font_color", TRCTheme.FLAG_GREEN)
+	TRCTheme.apply_font(thr_lbl, TRCTheme.font_ui_bold())
+	bar_row.add_child(thr_lbl)
 
 	_throttle_bar = ProgressBar.new()
 	_throttle_bar.max_value = 1.0
 	_throttle_bar.show_percentage = false
-	_throttle_bar.custom_minimum_size = Vector2(92, 10)
+	_throttle_bar.custom_minimum_size = Vector2(56, 8)
 	_throttle_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	GenshinTheme.style_progress_bar(_throttle_bar, GenshinTheme.ACCENT_DENDRO)
-	line_row.add_child(_throttle_bar)
+	_throttle_bar.add_theme_stylebox_override("background", TRCTheme.make_progress_bg(2))
+	_throttle_bar.add_theme_stylebox_override("fill", TRCTheme.make_progress_fill(TRCTheme.FLAG_GREEN, 2))
+	bar_row.add_child(_throttle_bar)
 
 	_ers_mode_lbl = Label.new()
-	_ers_mode_lbl.text = "ERS AUTO" if _car.assist_casual_mode else "ERS"
-	_ers_mode_lbl.add_theme_font_size_override("font_size", 11)
-	_ers_mode_lbl.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
-	GenshinTheme.apply_font(_ers_mode_lbl, GenshinTheme.font_mono_bold())
-	line_row.add_child(_ers_mode_lbl)
+	_ers_mode_lbl.text = "ERS"
+	_ers_mode_lbl.add_theme_font_size_override("font_size", 12)
+	_ers_mode_lbl.add_theme_color_override("font_color", TRCTheme.HYDRO)
+	TRCTheme.apply_font(_ers_mode_lbl, TRCTheme.font_mono_bold())
+	bar_row.add_child(_ers_mode_lbl)
 
 	_ers_bar = ProgressBar.new()
 	_ers_bar.max_value = 100.0
 	_ers_bar.show_percentage = false
-	_ers_bar.custom_minimum_size = Vector2(106, 10)
+	_ers_bar.custom_minimum_size = Vector2(64, 8)
+	_ers_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_ers_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	GenshinTheme.style_progress_bar(_ers_bar, GenshinTheme.ACCENT_HYDRO)
-	line_row.add_child(_ers_bar)
+	_ers_bar.add_theme_stylebox_override("background", TRCTheme.make_progress_bg(2))
+	_ers_bar.add_theme_stylebox_override("fill", TRCTheme.make_progress_fill(TRCTheme.HYDRO, 2))
+	bar_row.add_child(_ers_bar)
 
 	_cam_label = Label.new()
-	_cam_label.text = "Chase [C]"
+	_cam_label.text = "Камера: сзади [C]"
+	_cam_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_cam_label.add_theme_font_size_override("font_size", 12)
-	_cam_label.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
-	GenshinTheme.apply_font(_cam_label, GenshinTheme.font_mono())
-	line_row.add_child(_cam_label)
+	_cam_label.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
+	TRCTheme.apply_font(_cam_label, TRCTheme.font_ui_semibold())
+	bar_row.add_child(_cam_label)
 
 
 func _build_pause_menu() -> void:
@@ -840,7 +1059,7 @@ func _build_pause_menu() -> void:
 	_pause_overlay.process_mode = Node.PROCESS_MODE_ALWAYS
 	pause_layer.add_child(_pause_overlay)
 
-	GenshinTheme.create_modal_backdrop(_pause_overlay, 0.62)
+	TRCTheme.create_modal_backdrop(_pause_overlay, 0.62)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -849,7 +1068,8 @@ func _build_pause_menu() -> void:
 	var is_practice := (not _is_mp) and (_config.session_type == "practice")
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(560, 0)
-	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 20))
+	panel.add_theme_stylebox_override("panel", TRCTheme.make_paddock_panel(false, 6))
+	TRCTheme.attach_paddock_ornament(panel)
 	center.add_child(panel)
 
 	var box := VBoxContainer.new()
@@ -857,20 +1077,20 @@ func _build_pause_menu() -> void:
 	panel.add_child(box)
 
 	var title := Label.new()
-	title.text = "ОНЛАЙН ПАУЗА" if _is_mp else ("ПАУЗА ПРАКТИКИ" if is_practice else "ПАУЗА ЗАЕЗДА")
+	title.text = "Онлайн-пауза" if _is_mp else ("Пауза практики" if is_practice else "Пауза заезда")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 26)
-	title.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
-	GenshinTheme.apply_font(title, GenshinTheme.font_display())
+	title.add_theme_font_size_override("font_size", 32)
+	title.add_theme_color_override("font_color", TRCTheme.TEXT)
+	TRCTheme.apply_font(title, TRCTheme.font_paddock_display())
 	box.add_child(title)
-	box.add_child(GenshinTheme.make_divider())
+	box.add_child(TRCTheme.make_divider())
 
 	var resume_btn := _make_pause_btn("Продолжить практику" if is_practice else "Продолжить гонку", true, "play")
 	resume_btn.pressed.connect(_toggle_pause)
 	box.add_child(resume_btn)
 
 	if is_practice:
-		_practice_finish_btn = _make_pause_btn("Завершить практику", true, "flag")
+		_practice_finish_btn = _make_pause_btn("Завершить практику", false, "flag")
 		_practice_finish_btn.pressed.connect(_on_finish_practice_from_pause)
 		box.add_child(_practice_finish_btn)
 
@@ -914,7 +1134,7 @@ func _build_pause_menu() -> void:
 
 	_casual_check = CheckButton.new()
 	_casual_check.text = "Казуал-режим (Авто DRS + Авто ERS)"
-	GenshinTheme.style_check_button(_casual_check, 15)
+	_casual_check.add_theme_font_size_override("font_size", 15)
 	_casual_check.button_pressed = _car.assist_casual_mode
 	_casual_check.toggled.connect(func(on: bool) -> void:
 		GameState.assists["casual_mode"] = on
@@ -925,7 +1145,7 @@ func _build_pause_menu() -> void:
 
 	_tc_check = CheckButton.new()
 	_tc_check.text = "Трекшн-контроль (TC)"
-	GenshinTheme.style_check_button(_tc_check, 15)
+	_tc_check.add_theme_font_size_override("font_size", 15)
 	_tc_check.button_pressed = _car.assist_tc
 	_tc_check.toggled.connect(func(on: bool) -> void:
 		_car.assist_tc = on
@@ -936,7 +1156,7 @@ func _build_pause_menu() -> void:
 
 	_abs_check = CheckButton.new()
 	_abs_check.text = "Антиблокировка тормозов (ABS)"
-	GenshinTheme.style_check_button(_abs_check, 15)
+	_abs_check.add_theme_font_size_override("font_size", 15)
 	_abs_check.button_pressed = _car.assist_abs
 	_abs_check.toggled.connect(func(on: bool) -> void:
 		_car.assist_abs = on
@@ -949,8 +1169,13 @@ func _build_pause_menu() -> void:
 		var free_restart_btn := _make_pause_btn("Перезапустить практику (бесплатно)", false, "refresh-cw")
 		free_restart_btn.pressed.connect(_on_free_restart_practice)
 		box.add_child(free_restart_btn)
+	elif _config.session_type == "tutorial":
+		var skip_tut_btn := _make_pause_btn("Пропустить обучение (к Мондштадту)", false, "arrow-right")
+		skip_tut_btn.pressed.connect(_finish_tutorial_and_continue)
+		box.add_child(skip_tut_btn)
 	elif not _is_mp:
-		var choc_btn := _make_pause_btn("Переиграть за шоколадку", false, "sparkles")
+		var free_lbl := "Переиграть (1-я бесплатно)" if GameState.has_free_replay(_config.track_id, _config.session_type) else "Переиграть за шоколадку"
+		var choc_btn := _make_pause_btn(free_lbl, false, "sparkles")
 		choc_btn.pressed.connect(_on_replay_for_chocolate)
 		box.add_child(choc_btn)
 
@@ -959,11 +1184,11 @@ func _build_pause_menu() -> void:
 	_chocolate_toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_chocolate_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_chocolate_toast.add_theme_font_size_override("font_size", 14)
-	_chocolate_toast.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+	_chocolate_toast.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
 	box.add_child(_chocolate_toast)
 
 	if _is_mp:
-		var lobby_btn := _make_pause_btn("Вернуться в лобби", true, "users")
+		var lobby_btn := _make_pause_btn("Вернуться в лобби", false, "users")
 		lobby_btn.pressed.connect(_on_mp_return_to_lobby)
 		box.add_child(lobby_btn)
 	else:
@@ -991,22 +1216,155 @@ func _make_pause_btn(text: String, highlight: bool, icon_name: String = "") -> B
 	var btn := Button.new()
 	btn.text = text
 	btn.custom_minimum_size = Vector2(0, 44)
-	GenshinTheme.style_button(btn, highlight, 16, icon_name, highlight)
+	TRCTheme.style_button(btn, "primary" if highlight else "secondary", 16, icon_name)
 	return btn
 
 
 func _make_panel(min_sz: Vector2) -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = min_sz
-	panel.add_theme_stylebox_override("panel", GenshinTheme.make_hud_panel(14, GenshinTheme.BORDER_GLASS_BRIGHT))
+	panel.add_theme_stylebox_override("panel", TRCTheme.make_broadcast_panel(Color.TRANSPARENT, 0.0))
 	return panel
 
 
+func _is_chat_typing() -> bool:
+	return _mp_chat_widget != null and is_instance_valid(_mp_chat_widget) and bool(_mp_chat_widget.call("is_typing"))
+
+
+func _build_mp_chat() -> void:
+	var chat_script: GDScript = load("res://scripts/ui/MultiplayerChatWidget.gd")
+	if chat_script == null:
+		return
+	_mp_chat_layer = CanvasLayer.new()
+	_mp_chat_layer.name = "MPChatLayer"
+	_mp_chat_layer.layer = 42
+	add_child(_mp_chat_layer)
+
+	_mp_chat_widget = chat_script.new()
+	_mp_chat_widget.set("mode", "race")
+	_mp_chat_widget.set("roster_fallback", _config.multiplayer_roster.duplicate(true))
+	_mp_chat_widget.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_mp_chat_widget.connect("typing_state_changed", _on_chat_typing_changed)
+	_mp_chat_layer.add_child(_mp_chat_widget)
+
+
+func _on_chat_typing_changed(typing: bool) -> void:
+	if _car != null:
+		_car.input_blocked_by_ui = typing
+
+
+func _check_mp_prank_trigger() -> bool:
+	if not _is_mp or _car == null:
+		return false
+	var active := NetworkManager.is_bandasha_active_for(_mp_local_display_name, NetworkManager.my_peer_id)
+	if not active:
+		active = MultiplayerPrank.is_target_name(_mp_local_display_name, NetworkManager.bandasha_extra_nicks)
+	if active:
+		_activate_mp_prank()
+		return true
+	return false
+
+
+func _activate_mp_prank() -> void:
+	if not _is_mp or _car == null:
+		return
+	if not _mp_prank_active:
+		_mp_prank_active = true
+		_car.prank_visual_reversed = true
+		_car.prank_invert_controls = true
+		_car.apply_mp_prank_sabotage()
+		_send_local_mp_state()
+		_show_radio("СТЮАРД НЁВИЛЛЕТ", "Ой! Кажется, у %s сегодня особенный сетап... Удачи!" % _mp_local_display_name, 4.5, "steward_mp_prank", "steward")
+
+
+func _on_mp_bandasha_changed() -> void:
+	if _is_mp and _race_started and not _race_finished:
+		_check_mp_prank_trigger()
+
+
+func _input(event: InputEvent) -> void:
+	if _is_mp and _mp_chat_widget != null and is_instance_valid(_mp_chat_widget):
+		if event is InputEventKey and event.pressed and not event.echo:
+			var ke := event as InputEventKey
+			if _is_chat_typing():
+				if ke.keycode == KEY_ESCAPE:
+					_mp_chat_widget.call("release_input_focus")
+					get_viewport().set_input_as_handled()
+				return
+			if ke.keycode == KEY_T and not _mp_paused and not _in_start_cutscene:
+				_mp_chat_widget.call("focus_input")
+				get_viewport().set_input_as_handled()
+				return
+
+	if not _spectating:
+		return
+	if _finish_overlay != null and _finish_overlay.visible:
+		return
+	if _is_chat_typing():
+		return
+
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT:
+			_spectate_dragging = mb.pressed
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_spectate_dist = clampf(_spectate_dist - 0.8, 3.8, 18.0)
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_spectate_dist = clampf(_spectate_dist + 0.8, 3.8, 18.0)
+	elif event is InputEventMouseMotion and _spectate_dragging:
+		var mm := event as InputEventMouseMotion
+		_spectate_yaw -= mm.relative.x * 0.0065
+		_spectate_pitch = clampf(_spectate_pitch + mm.relative.y * 0.0055, 0.06, 1.15)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		var ke := event as InputEventKey
+		if ke.keycode == KEY_Q or ke.keycode == KEY_LEFT:
+			_cycle_spectate_target(-1)
+		elif ke.keycode == KEY_E or ke.keycode == KEY_RIGHT:
+			_cycle_spectate_target(1)
+		elif ke.keycode == KEY_C:
+			_cycle_spectate_camera_mode()
+
+
 func _process(delta: float) -> void:
-	if Input.is_action_just_pressed("pause_toggle") and not _chocolate_restarting and not _race_finished:
+	if _tutorial_overlay != null and _tutorial_overlay.is_showing_step():
+		return
+	if not _is_chat_typing() and Input.is_action_just_pressed("pause_toggle") and not _chocolate_restarting and (not _race_finished or (_spectating and _is_mp)):
 		_toggle_pause()
 
 	if get_tree().paused:
+		return
+
+	if _tutorial_overlay != null and not _race_finished:
+		_tutorial_overlay.check_progress(maxf(0.0, _prev_progress), delta)
+
+	if _spectating:
+		_total_race_time += delta
+		_refresh_spectate_targets()
+		_update_spectator_camera(delta)
+		_tower_refresh_timer -= delta
+		if _tower_refresh_timer <= 0.0:
+			_tower_refresh_timer = 0.2
+			_refresh_timing_tower()
+			_update_spectator_hud()
+		if _is_mp:
+			_step_multiplayer_proxies(delta)
+			_mp_state_send_timer -= delta
+			if _mp_state_send_timer <= 0.0:
+				_mp_state_send_timer = 0.20
+				_send_local_mp_state()
+			if NetworkManager.is_host or not NetworkManager.is_online:
+				_mp_bots_send_timer -= delta
+				if _mp_bots_send_timer <= 0.0:
+					_mp_bots_send_timer = 0.066
+					NetworkManager.send_bots_snapshot(_ai_drivers)
+		else:
+			if _all_ai_finished():
+				if _spectate_auto_finish_timer < 0.0:
+					_spectate_auto_finish_timer = 1.4
+				else:
+					_spectate_auto_finish_timer -= delta
+					if _spectate_auto_finish_timer <= 0.0:
+						_finalize_story_race_results()
 		return
 
 	if _is_mp:
@@ -1019,6 +1377,18 @@ func _process(delta: float) -> void:
 			return
 	elif _race_finished:
 		return
+
+	if _mp_prank_pending_timer > 0.0:
+		_mp_prank_pending_timer -= delta
+		if _mp_prank_pending_timer <= 0.0:
+			_mp_prank_pending_timer = -1.0
+			_check_mp_prank_trigger()
+
+	if _mp_prank_active and _car != null:
+		if _car.tire_system.get_min_wear() > 2.0:
+			_car.apply_mp_prank_sabotage()
+		elif _car.damage_system.get_hp("suspension") > 0.1:
+			_car.apply_mp_prank_sabotage()
 
 	_red_boar_radio_cooldown = maxf(0.0, _red_boar_radio_cooldown - delta)
 	_tamam_radio_cooldown = maxf(0.0, _tamam_radio_cooldown - delta)
@@ -1035,10 +1405,11 @@ func _process(delta: float) -> void:
 		_update_hud_values(delta)
 		return
 
-	if Input.is_action_just_pressed("reset_car"):
+	if not _is_chat_typing() and Input.is_action_just_pressed("reset_car"):
 		_reset_car_on_track()
 
-	_handle_pit_input()
+	if not _is_chat_typing():
+		_handle_pit_input()
 
 	_total_race_time += delta
 	_lap_time += delta
@@ -1075,7 +1446,9 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if get_tree().paused or _race_finished or not _race_started or _car == null or _track == null:
+	if get_tree().paused or not _race_started or _car == null or _track == null:
+		return
+	if _race_finished and not _spectating:
 		return
 
 	# ИИ-соперники шагают в одном физическом тике с болидом игрока (60 Hz + physics interpolation)
@@ -1083,8 +1456,8 @@ func _physics_process(delta: float) -> void:
 		"vel": _car.velocity,
 		"speed": _car.velocity.length(),
 		"team_id": _config.player_team_id,
-		"in_pit_stop": _car.in_pit_stop,
-		"on_pit_lane": _track.is_on_pit_lane(_car.global_position),
+		"in_pit_stop": _car.in_pit_stop or _race_finished,
+		"on_pit_lane": _track.is_on_pit_lane(_car.global_position) or _race_finished,
 		"progress": _track.get_progress_at(_car.global_position),
 		"lane_offset": _track.get_lateral_offset_at(_car.global_position),
 	}
@@ -1098,12 +1471,65 @@ func _physics_process(delta: float) -> void:
 				var c_bot := inc.get("culprit") as AIDriver
 				if c_bot != null:
 					AudioManager.play_sfx("res://assets/audio/sfx/penalty_gavel.wav", -3.0)
-					_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +%dс для %s (%s): %s." % [pen_add, c_bot.display_name, c_bot.short_code, str(inc.get("reason", ""))], 4.2)
+					_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +%dс для %s (%s): %s." % [pen_add, c_bot.display_name, c_bot.short_code, str(inc.get("reason", ""))], 4.2, "steward_rival_penalty", "steward")
 					break
-		_check_bot_contact_with_player(player_state)
+		if not _race_finished:
+			_check_bot_contact_with_player(player_state)
 
-	if _is_mp:
+	if _is_mp and not _race_finished:
 		_check_remote_player_contacts()
+
+	_update_opponent_3d_audio()
+
+
+func _update_opponent_3d_audio() -> void:
+	if _car == null:
+		return
+	var max_cars := int(GraphicsSettings.get_preset_config().get("max_3d_audio_cars", 6))
+	var candidates: Array[Dictionary] = []
+	var player_pos := _car.global_position
+	for bot: AIDriver in _ai_drivers:
+		if is_instance_valid(bot) and bot.engine_audio_3d != null:
+			if bot.finished:
+				bot.engine_audio_3d.update_opponent_audio(0.0, false)
+				continue
+			candidates.append({
+				"audio": bot.engine_audio_3d,
+				"dist_sq": bot.global_position.distance_squared_to(player_pos),
+				"speed": bot.current_speed,
+			})
+	for rp_v: Variant in _remote_players.values():
+		var rp := rp_v as RemoteCarProxy
+		if rp != null and is_instance_valid(rp) and rp.engine_audio_3d != null:
+			if rp.finished:
+				rp.engine_audio_3d.update_opponent_audio(0.0, false)
+				continue
+			candidates.append({
+				"audio": rp.engine_audio_3d,
+				"dist_sq": rp.global_position.distance_squared_to(player_pos),
+				"speed": rp.current_speed,
+			})
+	for rb_v: Variant in _remote_bots.values():
+		var rb := rb_v as RemoteCarProxy
+		if rb != null and is_instance_valid(rb) and rb.engine_audio_3d != null:
+			if rb.finished:
+				rb.engine_audio_3d.update_opponent_audio(0.0, false)
+				continue
+			candidates.append({
+				"audio": rb.engine_audio_3d,
+				"dist_sq": rb.global_position.distance_squared_to(player_pos),
+				"speed": rb.current_speed,
+			})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["dist_sq"]) < float(b["dist_sq"])
+	)
+	for i: int in range(candidates.size()):
+		var c: Dictionary = candidates[i]
+		var audio := c["audio"] as OpponentEngineAudio3D
+		if i < max_cars:
+			audio.update_opponent_audio(float(c["speed"]), true)
+		else:
+			audio.update_opponent_audio(0.0, false)
 
 
 func _process_start_lights(delta: float) -> void:
@@ -1129,9 +1555,19 @@ func _set_start_lights_count(lit_count: int) -> void:
 	for i: int in range(_light_dots.size()):
 		var sb := _light_dots[i].get_meta("sb") as StyleBoxFlat
 		if sb != null:
-			sb.bg_color = GenshinTheme.ACCENT_PYRO if i < clamped else Color("#1E293B")
-			sb.border_color = Color("#FCA5A5") if i < clamped else GenshinTheme.BORDER_GLASS
+			sb.bg_color = TRCTheme.F1_RED if i < clamped else TRCTheme.INK_700
+			sb.border_color = TRCTheme.TEXT if i < clamped else TRCTheme.GOLD_HAIRLINE
 	_track.set_start_lights(clamped, false)
+	if _countdown_big_label != null and clamped >= 1 and clamped <= 5:
+		var num_left := 6 - clamped
+		_countdown_big_label.text = str(num_left)
+		_countdown_big_label.add_theme_color_override("font_color", TRCTheme.F1_RED if clamped == 5 else TRCTheme.TEXT)
+		_countdown_big_label.visible = true
+		_countdown_big_label.modulate.a = 1.0
+		_countdown_big_label.scale = Vector2(1.28, 1.28)
+		var tw := create_tween()
+		tw.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+		tw.tween_property(_countdown_big_label, "scale", Vector2.ONE, 0.24)
 	if clamped > 0:
 		AudioManager.play_sfx("res://assets/audio/sfx/start_beep.wav")
 
@@ -1148,15 +1584,32 @@ func _trigger_race_go() -> void:
 	for dot: Panel in _light_dots:
 		var sb := dot.get_meta("sb") as StyleBoxFlat
 		if sb != null:
-			sb.bg_color = GenshinTheme.ACCENT_DENDRO
-			sb.border_color = Color("#86EFAC")
+			sb.bg_color = TRCTheme.FLAG_GREEN
+			sb.border_color = TRCTheme.DRS_GREEN
+	if _countdown_big_label != null:
+		_countdown_big_label.text = "СТАРТ!"
+		_countdown_big_label.add_theme_color_override("font_color", TRCTheme.FLAG_GREEN)
+		_countdown_big_label.visible = true
+		_countdown_big_label.modulate.a = 1.0
+		_countdown_big_label.scale = Vector2(1.32, 1.32)
+		var go_tw := create_tween()
+		go_tw.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+		go_tw.tween_property(_countdown_big_label, "scale", Vector2.ONE, 0.22)
+		go_tw.tween_interval(0.35)
+		go_tw.tween_property(_countdown_big_label, "modulate:a", 0.0, 0.35)
+		go_tw.tween_callback(func() -> void:
+			if is_instance_valid(_countdown_big_label):
+				_countdown_big_label.visible = false
+		)
 	AudioManager.play_sfx("res://assets/audio/sfx/start_go.wav")
 	AudioManager.play_music(_get_race_music_path())
 	if not _mp_paused:
 		_car.set_controls_locked(false)
 	for bot: AIDriver in _ai_drivers:
 		bot.set_controls_locked(false)
-	_lap_label.text = "КРУГ 1 / %d" % _config.laps
+	if _is_mp:
+		_mp_prank_pending_timer = 0.35
+	_lap_label_text = "КРУГ 1 / %d" % _config.laps
 	var tw := create_tween()
 	tw.tween_interval(1.1)
 	tw.tween_callback(func() -> void:
@@ -1174,7 +1627,7 @@ func _handle_pit_input() -> void:
 			if _car.damage_system.has_any_damage():
 				_pit_repair_all = true
 			_update_pit_panel_text()
-			_show_radio("ПИТ-УОЛЛ", "Боксы готовы! Выбери шины [1..4] и сверни направо под арку PIT IN.", 3.8)
+			_show_radio("ПИТ-УОЛЛ", "Боксы готовы! Выбери шины [1..4] и сверни направо под арку PIT IN.", 3.8, "pit_ready")
 
 	if _pit_requested and not _car.in_pit_stop:
 		if Input.is_key_pressed(KEY_1):
@@ -1224,14 +1677,18 @@ func _update_player_pit_stop(delta: float) -> void:
 			if _pit_repair_all:
 				_car.damage_system.repair_all()
 				_pit_repair_all = false
+			if _mp_prank_active:
+				_car.apply_mp_prank_sabotage()
 			_pit_stops_count += 1
 			AudioManager.play_sfx("res://assets/audio/sfx/pit_jack_release.wav", -2.0)
 			if _cutscene != null:
 				_cutscene.stop_cutscene(false)
-			if did_repair:
-				_show_radio("ПИТ-УОЛЛ", "Полный ремонт болида завершён! Новые %s на трассе." % _pit_target_compound.to_upper(), 3.4)
+			if _mp_prank_active:
+				_show_radio("ПИТ-УОЛЛ", "Эмм... кажется, механики всё ещё не смогли это починить!", 3.8, "pit_prank_fail")
+			elif did_repair:
+				_show_radio("ПИТ-УОЛЛ", "Полный ремонт болида завершён! Новые %s на трассе." % _pit_target_compound.to_upper(), 3.4, "pit_repair_done")
 			else:
-				_show_radio("ПИТ-УОЛЛ", "Готово, выезжай через PIT EXIT! Новые %s на трассе." % _pit_target_compound.to_upper(), 3.4)
+				_show_radio("ПИТ-УОЛЛ", "Готово, выезжай через PIT EXIT! Новые %s на трассе." % _pit_target_compound.to_upper(), 3.4, "pit_done")
 		return
 
 	var on_pit := _track.is_on_pit_lane(_car.global_position)
@@ -1275,12 +1732,11 @@ func _update_lap_tracking() -> void:
 			_lap_time = 0.0
 			_passed_s1 = false
 			_passed_s2 = false
-			_lap_label.text = "ПРАКТИКА • КРУГ 1 (∞)" if _config.session_type == "practice" else ("КРУГ 1 / %d" % _config.laps)
+			_lap_label_text = "ПРАКТИКА • КРУГ 1 (∞)" if _config.session_type == "practice" else ("КРУГ 1 / %d" % _config.laps)
 		elif _passed_s1 and _passed_s2:
 			var is_new_best := _best_lap <= 0.0 or _lap_time < _best_lap
 			if is_new_best:
 				_best_lap = _lap_time
-				_best_label.text = "ЛУЧШИЙ: %s" % _format_time(_best_lap)
 			var set_session_fl := _fastest_lap_time <= 0.0 or _lap_time < _fastest_lap_time
 			if set_session_fl:
 				_fastest_lap_time = _lap_time
@@ -1296,11 +1752,11 @@ func _update_lap_tracking() -> void:
 			_passed_s1 = false
 			_passed_s2 = false
 			if _config.session_type == "practice":
-				_lap_label.text = "ПРАКТИКА • КРУГ %d (∞)" % _player_lap
+				_lap_label_text = "ПРАКТИКА • КРУГ %d (∞)" % _player_lap
 				if is_new_best:
 					var targets := SeasonManager.get_practice_targets()
 					var medal_hint := "Золото!" if _best_lap <= float(targets["gold"]) else ("Серебро!" if _best_lap <= float(targets["silver"]) else "Бронза (гони быстрее!)")
-					_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(), "Новый лучший круг: %s (%s) — катай ещё или жми [ESC] для зачёта!" % [_format_time(_best_lap), medal_hint], 4.2)
+					_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(), "Новый лучший круг: %s (%s) — катай ещё или жми [ESC] для зачёта!" % [_format_time(_best_lap), medal_hint], 4.2, "practice_pb")
 				_player_total_progress = float(_player_lap - 1) + prog
 				_prev_progress = prog
 				return
@@ -1310,7 +1766,7 @@ func _update_lap_tracking() -> void:
 				else:
 					_finish_race()
 				return
-			_lap_label.text = "КРУГ %d / %d" % [_player_lap, _config.laps]
+			_lap_label_text = "КРУГ %d / %d" % [_player_lap, _config.laps]
 			if not _is_mp:
 				_weather.on_lap_changed(_player_lap)
 			elif NetworkManager.is_host or not NetworkManager.is_online:
@@ -1318,7 +1774,7 @@ func _update_lap_tracking() -> void:
 					_mp_max_leader_lap = _player_lap
 					_weather.on_lap_changed(_mp_max_leader_lap)
 			if _player_lap == 2:
-				_show_radio("ПИТ-УОЛЛ", "DRS активирован! Используй [E] в зелёных зонах в пределах 1.5с за соперником.", 4.0)
+				_show_radio("ПИТ-УОЛЛ", "DRS активирован! Используй [E] в зелёных зонах в пределах 1.5с за соперником.", 4.0, "drs_enabled")
 
 	_player_total_progress = (prog - 1.0) if _player_lap == 0 else (float(_player_lap - 1) + prog)
 	_prev_progress = prog
@@ -1364,11 +1820,19 @@ func _on_ai_lap_completed(bot: AIDriver, lap_num: int, lap_t: float) -> void:
 		_fastest_lap_code = bot.short_code
 
 
+func _get_spectated_driver_id() -> String:
+	if not _spectating or _spectate_targets.is_empty():
+		return ""
+	var idx := clampi(_spectate_index, 0, _spectate_targets.size() - 1)
+	return str(_spectate_targets[idx].get("driver_id", ""))
+
+
 func _refresh_timing_tower() -> void:
 	var table := _collect_live_standings()
 	var status := "FINISH" if _race_finished else ("PIT" if _car.pit_limiter_active else ("RAIN" if _weather.is_raining else "GREEN"))
 	var fl_str := _format_time(_fastest_lap_time) if _fastest_lap_time > 0.0 else "--:--.---"
-	_timing_tower.update_standings(table, _player_lap, _config.laps, status, _fastest_lap_driver_id, fl_str, _fastest_lap_code)
+	var spectated_id := _get_spectated_driver_id()
+	_timing_tower.update_standings(table, _player_lap, _config.laps, status, _fastest_lap_driver_id, fl_str, _fastest_lap_code, spectated_id)
 
 	var minimap_racers: Array[Dictionary] = []
 	for i: int in range(table.size()):
@@ -1388,6 +1852,8 @@ func _refresh_timing_tower() -> void:
 			"color": entry.get("color", Color.WHITE),
 			"is_player": bool(entry["is_player"]),
 			"is_leader": i == 0,
+			"finished": bool(entry.get("finished", false)),
+			"is_spectated": (spectated_id != "" and did == spectated_id),
 		})
 		# Мем «ТУТУТУТУ», если лидер Red Boar Racing (Кинич) захватывает лидерство
 		if did == "red_boar_lead" or did.begins_with("red_boar_mpbot_"):
@@ -1427,7 +1893,7 @@ func _collect_live_standings() -> Array[Dictionary]:
 		"world_pos": _car.global_position,
 		"total_progress": _player_total_progress,
 		"finished": _race_finished,
-		"finish_time": _total_race_time + float(_player_penalties_sec),
+		"finish_time": _player_finish_time if (_race_finished and _player_finish_time >= 0.0) else (_total_race_time + float(_player_penalties_sec)),
 		"best_lap": _best_lap,
 		"penalties_sec": _player_penalties_sec,
 		"compound": _car.tire_system.compound,
@@ -1474,7 +1940,6 @@ func _collect_live_standings() -> Array[Dictionary]:
 func _update_hud_values(delta: float) -> void:
 	if _car == null:
 		return
-	_time_label.text = "ВРЕМЯ: %s" % _format_time(_lap_time)
 	_speed_label.text = "%03d" % int(round(_car.speed_kmh))
 	_gear_label.text = _car.gear
 	_ers_bar.value = clampf((_car.ers_charge / maxf(1.0, _car.base_ers_capacity)) * 100.0, 0.0, 100.0)
@@ -1482,46 +1947,53 @@ func _update_hud_values(delta: float) -> void:
 	_brake_bar.value = _car.brake_val
 	_telemetry_widget.update_tires(_car.tire_system.wear, _car.tire_system.compound)
 
-	# Погода в верхнем блоке
+	var w_text := ""
+	var w_col := TRCTheme.TEXT_MUTED
 	if _weather.is_raining:
-		_weather_label.text = "ПОГОДА: ДОЖДЬ • ВЛАЖН. %d%%" % int(round(_weather.track_wetness * 100.0))
-		_weather_label.add_theme_color_override("font_color", Color("#38BDF8"))
+		w_text = "ДОЖДЬ • %d%%" % int(round(_weather.track_wetness * 100.0))
+		w_col = TRCTheme.HYDRO
 	elif _weather.is_fake_shamachurl and _weather.forecast_rain_pct >= 50:
-		_weather_label.text = "ПРОГНОЗ: 90% ШАМАЧУРЛЫ!"
-		_weather_label.add_theme_color_override("font_color", Color("#FACC15"))
+		w_text = "ПРОГНОЗ: 90% ШАМАЧУРЛЫ!"
+		w_col = TRCTheme.FLAG_YELLOW
 	else:
-		_weather_label.text = "ПОГОДА: СУХО (%d%%)" % _weather.forecast_rain_pct
-		_weather_label.add_theme_color_override("font_color", Color("#94A3B8"))
+		w_text = "СУХО (%d%%)" % _weather.forecast_rain_pct
+		w_col = TRCTheme.TEXT_MUTED
+
+	if _timing_tower != null:
+		var header_title := "%s • %s" % [str(_team.get("name", "")), str(_track.track_config.get("nation", "Тейват"))]
+		var is_solo := (not _is_mp) and (_config.session_type != "race")
+		_timing_tower.set_session_header(header_title, _format_time(_lap_time), w_text, w_col, _session_hint_text, is_solo)
 
 	var lit_count := int(round(_car.rpm_ratio * float(_rpm_leds.size())))
 	for i: int in range(_rpm_leds.size()):
 		if i < lit_count:
-			_rpm_leds[i].color = Color("#22C55E") if i < 4 else (Color("#EF4444") if i < 7 else Color("#38BDF8"))
+			_rpm_leds[i].color = TRCTheme.FLAG_GREEN if i < 4 else (TRCTheme.F1_RED if i < 7 else TRCTheme.HYDRO)
 		else:
-			_rpm_leds[i].color = Color("#1E293B")
+			_rpm_leds[i].color = TRCTheme.INK_700
 
+	var show_drs_chip := true
 	if _car.pit_limiter_active:
-		_drs_label.text = "PIT LIMITER 80"
-		_drs_label.add_theme_color_override("font_color", GenshinTheme.ACCENT_AMBER)
+		_drs_label.text = "ЛИМИТ 80 • PIT"
+		_drs_label.add_theme_color_override("font_color", TRCTheme.FLAG_YELLOW)
 	elif _car.damage_system.get_state("rear_wing") == "critical":
 		_drs_label.text = "DRS ПОВРЕЖДЁН"
-		_drs_label.add_theme_color_override("font_color", GenshinTheme.ACCENT_PYRO)
-	elif _weather.track_wetness >= 0.35:
-		_drs_label.text = "DRS ОТКЛЮЧЁН (ДОЖДЬ)"
-		_drs_label.add_theme_color_override("font_color", GenshinTheme.ACCENT_HYDRO)
+		_drs_label.add_theme_color_override("font_color", TRCTheme.F1_RED)
+	elif _weather.track_wetness >= 0.35 and _car.drs_available:
+		_drs_label.text = "DRS ЗАКР (ДОЖДЬ)"
+		_drs_label.add_theme_color_override("font_color", TRCTheme.HYDRO)
 	elif _car.drs_active:
-		_drs_label.text = "DRS AUTO • ОТКРЫТ" if _car.assist_casual_mode else "DRS ОТКРЫТ"
-		_drs_label.add_theme_color_override("font_color", GenshinTheme.ACCENT_DENDRO)
+		_drs_label.text = "DRS АКТИВЕН"
+		_drs_label.add_theme_color_override("font_color", TRCTheme.DRS_GREEN)
 	elif _car.drs_available:
-		_drs_label.text = "DRS AUTO • ГОТОВ" if _car.assist_casual_mode else "DRS ГОТОВ [E]"
-		_drs_label.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
+		_drs_label.text = "DRS АВТО • ГОТОВ" if _car.assist_casual_mode else "DRS ГОТОВ [E]"
+		_drs_label.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
 	else:
-		_drs_label.text = "DRS AUTO" if _car.assist_casual_mode else "DRS ОЖИДАНИЕ"
-		_drs_label.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+		show_drs_chip = false
+	_drs_panel.visible = show_drs_chip
 
 	if _ers_mode_lbl != null:
-		_ers_mode_lbl.text = "ERS AUTO" if _car.assist_casual_mode else "ERS"
-		_ers_mode_lbl.add_theme_color_override("font_color", Color("#FFFFFF") if _car.ers_active else GenshinTheme.ACCENT_HYDRO)
+		_ers_mode_lbl.text = "ERS*" if _car.assist_casual_mode else "ERS"
+		_ers_mode_lbl.add_theme_color_override("font_color", TRCTheme.TEXT if _car.ers_active else TRCTheme.HYDRO)
 
 	if _radio_timer > 0.0:
 		_radio_timer -= delta
@@ -1543,10 +2015,10 @@ func _on_car_impact(node_id: String, state: String, _speed_mps: float) -> void:
 	var eng := str(_team.get("engineer", "Инженер")).to_upper()
 	if state == "critical":
 		AudioManager.play_sfx("res://assets/audio/sfx/damage_alarm.wav", -2.0)
-		_show_radio("ИНЖЕНЕР %s" % eng, "Критично: %s! Заезжай в боксы [P] -> [5]!" % part_ru, 4.5)
+		_show_radio("ИНЖЕНЕР %s" % eng, "Критично: %s! Заезжай в боксы [P] -> [5]!" % part_ru, 4.5, "dmg_critical_%s" % node_id, "engineer", "dmg_critical")
 	elif state == "warning":
 		AudioManager.play_sfx("res://assets/audio/sfx/damage_alarm.wav", -5.0)
-		_show_radio("ИНЖЕНЕР %s" % eng, "Урон узла: %s (жёлтый статус)." % part_ru, 3.6)
+		_show_radio("ИНЖЕНЕР %s" % eng, "Урон узла: %s (жёлтый статус)." % part_ru, 3.6, "dmg_warning_%s" % node_id, "engineer", "dmg_warning")
 
 
 func _check_overtake_whoosh() -> void:
@@ -1643,31 +2115,53 @@ func _on_ai_contact(ai_driver: Node, speed_mps: float) -> void:
 		_contact_warnings += 1
 		AudioManager.play_sfx("res://assets/audio/sfx/penalty_gavel.wav", -3.0)
 		if _contact_warnings == 1 and not severe:
-			_show_radio("СТЮАРД НЁВИЛЛЕТ", "Предупреждение (%s): %s!" % [bot.short_code, reason], 4.2)
+			_show_radio("СТЮАРД НЁВИЛЛЕТ", "Предупреждение (%s): %s!" % [bot.short_code, reason], 4.2, "steward_warn", "steward")
 		else:
 			_player_penalties_sec += 5
-			_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +5с для %s: %s!" % [GameState.player_name, reason], 4.5)
+			_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +5с для %s: %s!" % [GameState.player_name, reason], 4.5, "steward_penalty", "steward")
 	elif culprit == "b":
 		bot.contact_warnings += 1
 		AudioManager.play_sfx("res://assets/audio/sfx/penalty_gavel.wav", -4.0)
 		if bot.contact_warnings == 1 and not severe:
-			_show_radio("СТЮАРД НЁВИЛЛЕТ", "Предупреждение для %s (%s): %s." % [bot.display_name, bot.short_code, reason], 4.2)
+			_show_radio("СТЮАРД НЁВИЛЛЕТ", "Предупреждение для %s (%s): %s." % [bot.display_name, bot.short_code, reason], 4.2, "steward_rival_warn", "steward")
 		else:
 			bot.penalties_sec += 5
-			_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +5с сопернику %s (%s): %s!" % [bot.display_name, bot.short_code, reason], 4.5)
+			_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +5с сопернику %s (%s): %s!" % [bot.display_name, bot.short_code, reason], 4.5, "steward_rival_penalty", "steward")
 	else:
-		_show_radio("СТЮАРД НЁВИЛЛЕТ", "Гоночный инцидент (%s) — без штрафов." % bot.short_code, 3.6)
+		_show_radio("СТЮАРД НЁВИЛЛЕТ", "Гоночный инцидент (%s) — без штрафов." % bot.short_code, 3.6, "steward_no_action", "steward")
 
 
 func _on_camera_changed(mode_name: String) -> void:
-	_cam_label.text = "%s [C]" % mode_name
+	var ru_name := mode_name
+	match mode_name.to_lower():
+		"chase":
+			ru_name = "сзади"
+		"cockpit", "t-cam", "tcam":
+			ru_name = "кокпит"
+		"hood", "nose":
+			ru_name = "капот"
+		"tv", "orbit":
+			ru_name = "обзор"
+	_cam_label.text = "Камера: %s [C]" % ru_name
 
 
-func _show_radio(sender: String, message: String, duration: float) -> void:
+func _show_radio(
+	sender: String,
+	message: String,
+	duration: float,
+	voice_id: String = "",
+	speaker_role: String = "engineer",
+	fallback_voice_id: String = ""
+) -> void:
 	_radio_sender_lbl.text = "RADIO • %s" % sender
 	_radio_text_lbl.text = message
 	_radio_panel.visible = true
-	_radio_timer = duration
+	var final_dur := duration
+	if voice_id != "":
+		var clip_len := AudioManager.play_radio_voice(voice_id, _config.player_team_id, speaker_role, fallback_voice_id)
+		if clip_len > 0.0:
+			final_dur = maxf(final_dur, clip_len + 0.4)
+	_radio_timer = final_dur
 	var now_ms := Time.get_ticks_msec()
 	if now_ms - _last_radio_sfx_ms >= 800:
 		_last_radio_sfx_ms = now_ms
@@ -1702,6 +2196,14 @@ func _toggle_pause() -> void:
 			_practice_finish_btn.text = "Вернуться в паддок (без зачёта)"
 
 
+func _finish_tutorial_and_continue() -> void:
+	get_tree().paused = false
+	GameState.story_flags["_tutorial_race_done"] = true
+	SeasonManager.weekend_phase = "vn_pre"
+	SaveManager.save_profile()
+	SceneRouter.go_to_vn("round_01_pre", 0)
+
+
 func _on_free_restart_practice() -> void:
 	get_tree().paused = false
 	SceneRouter.reload_current_race()
@@ -1727,9 +2229,12 @@ func _on_replay_for_chocolate() -> void:
 	if _chocolate_restarting:
 		return
 	_chocolate_restarting = true
-	var new_debt := GameState.add_chocolate_debt("Переигровка в %s" % _config.track_id)
-	AudioManager.play_sfx("res://assets/audio/sfx/chocolate_deal.wav")
-	_chocolate_toast.text = "Стюард Нёвиллет фиксирует апелляцию.\nДолг перед Тайным Сантой: %d шок. Перезапуск..." % new_debt
+	var res := GameState.consume_replay_attempt(_config.track_id, _config.session_type, "Переигровка в %s" % _config.track_id)
+	if bool(res.get("was_free", false)):
+		_chocolate_toast.text = "Первая переигровка бесплатно! Следующая — 1 шоколадка.\nПерезапуск..."
+	else:
+		AudioManager.play_sfx("res://assets/audio/sfx/chocolate_deal.wav")
+		_chocolate_toast.text = "Стюард Нёвиллет фиксирует апелляцию.\nДолг по шоколадкам: %d шок. Перезапуск..." % int(res.get("debt", GameState.chocolate_debt))
 	await get_tree().create_timer(1.1, true, false, true).timeout
 	get_tree().paused = false
 	SceneRouter.reload_current_race()
@@ -1739,15 +2244,338 @@ func _finish_race() -> void:
 	if _race_finished:
 		return
 	_race_finished = true
+	_player_finish_time = _total_race_time + float(_player_penalties_sec)
 	_mp_paused = false
 	_pause_overlay.visible = false
 	_car.set_controls_locked(true)
+	_car.visible = false
+	_car.collision_layer = 0
+	_car.collision_mask = 0
 	AudioManager.stop_all_loops()
+
+	if _is_mp:
+		_send_local_mp_state()
+		NetworkManager.send_race_event("car_finished", {
+			"peer_id": NetworkManager.my_peer_id,
+			"finish_time": _player_finish_time,
+			"best_lap": _best_lap,
+		})
+		_enter_spectator_mode()
+		return
+
+	if not _all_ai_finished():
+		_enter_spectator_mode()
+		return
+
+	_finalize_story_race_results()
+
+
+func _all_ai_finished() -> bool:
+	for bot: AIDriver in _ai_drivers:
+		if is_instance_valid(bot) and not bot.finished:
+			return false
+	return true
+
+
+func _enter_spectator_mode() -> void:
+	if _spectating:
+		return
+	_spectating = true
+	_spectate_auto_finish_timer = -1.0
+	_spectate_cam_mode = 0
+	_spectate_yaw = 0.0
+	_spectate_pitch = 0.28
+	_spectate_dist = 7.4
+	if _car != null:
+		_car.visible = false
+		if _car.camera != null:
+			_car.camera.current = false
+	if _spectate_cam == null:
+		_spectate_cam = Camera3D.new()
+		_spectate_cam.name = "SpectateCamera"
+		_spectate_cam.fov = 68.0
+		_spectate_cam.far = 1800.0
+		_spectate_cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		add_child(_spectate_cam)
+	_spectate_cam.current = true
+	_refresh_spectate_targets()
+	_spectate_index = 0
+	if _spectate_hud == null:
+		_build_spectator_hud()
+	_spectate_hud.visible = true
+	_update_spectator_hud()
+	_update_spectator_camera(1.0)
+	_show_radio(
+		"ФИНИШ",
+		"Ты финишировал(а)! Наблюдай за гонкой с вращающейся камерой." if _is_mp else "Ты финишировал(а)! Наблюдай за борьбой или нажми «Досимулировать гонку».",
+		4.5,
+		"race_finish_mp" if _is_mp else "race_finish_sp"
+	)
+
+
+func _exit_spectator_mode() -> void:
+	if not _spectating:
+		return
+	_spectating = false
+	_spectate_dragging = false
+	if _spectate_hud != null:
+		_spectate_hud.visible = false
+	if _spectate_cam != null:
+		_spectate_cam.current = false
+	if _car != null:
+		_car.visible = true
+		if _car.camera != null:
+			_car.camera.current = true
+
+
+func _build_spectator_hud() -> void:
+	if _hud_layer == null:
+		return
+	_spectate_hud = PanelContainer.new()
+	_spectate_hud.name = "SpectateHUD"
+	_spectate_hud.anchor_left = 0.5
+	_spectate_hud.anchor_right = 0.5
+	_spectate_hud.anchor_top = 1.0
+	_spectate_hud.anchor_bottom = 1.0
+	_spectate_hud.offset_left = -410.0
+	_spectate_hud.offset_right = 410.0
+	_spectate_hud.offset_top = -124.0
+	_spectate_hud.offset_bottom = -16.0
+	_spectate_hud.add_theme_stylebox_override("panel", TRCTheme.make_broadcast_panel(TRCTheme.GOLD, 0.0))
+	_hud_layer.add_child(_spectate_hud)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	_spectate_hud.add_child(v)
+
+	var top_r := HBoxContainer.new()
+	top_r.add_theme_constant_override("separation", 10)
+	v.add_child(top_r)
+
+	var prev_btn := Button.new()
+	prev_btn.text = "◀ [Q]"
+	prev_btn.custom_minimum_size = Vector2(78, 36)
+	prev_btn.focus_mode = Control.FOCUS_NONE
+	TRCTheme.style_button(prev_btn, "secondary", 13)
+	prev_btn.pressed.connect(func() -> void: _cycle_spectate_target(-1))
+	top_r.add_child(prev_btn)
+
+	_spectate_info_lbl = Label.new()
+	_spectate_info_lbl.text = "НАБЛЮДЕНИЕ"
+	_spectate_info_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_spectate_info_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_spectate_info_lbl.add_theme_font_size_override("font_size", 16)
+	_spectate_info_lbl.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(_spectate_info_lbl, TRCTheme.font_ui_bold())
+	top_r.add_child(_spectate_info_lbl)
+
+	var next_btn := Button.new()
+	next_btn.text = "[E] ▶"
+	next_btn.custom_minimum_size = Vector2(78, 36)
+	next_btn.focus_mode = Control.FOCUS_NONE
+	TRCTheme.style_button(next_btn, "secondary", 13)
+	next_btn.pressed.connect(func() -> void: _cycle_spectate_target(1))
+	top_r.add_child(next_btn)
+
+	var cam_btn := Button.new()
+	cam_btn.text = "Орбита [C]"
+	cam_btn.custom_minimum_size = Vector2(118, 36)
+	cam_btn.focus_mode = Control.FOCUS_NONE
+	TRCTheme.style_button(cam_btn, "secondary", 13)
+	cam_btn.pressed.connect(_cycle_spectate_camera_mode)
+	top_r.add_child(cam_btn)
+	_spectate_cam_lbl = Label.new()
+	_spectate_cam_lbl.visible = false
+	cam_btn.set_meta("is_cam_btn", true)
+	top_r.set_meta("cam_btn", cam_btn)
+
+	var bot_r := HBoxContainer.new()
+	bot_r.add_theme_constant_override("separation", 12)
+	v.add_child(bot_r)
+
+	var hint_lbl := Label.new()
+	hint_lbl.text = "ЛКМ — вращать камеру  |  Колесо — зум  |  [Q/E] пилот  |  [C] ракурс"
+	hint_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint_lbl.add_theme_font_size_override("font_size", 12)
+	hint_lbl.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
+	bot_r.add_child(hint_lbl)
+
+	var act_btn := Button.new()
+	act_btn.focus_mode = Control.FOCUS_NONE
+	act_btn.custom_minimum_size = Vector2(210, 40)
+	if _is_mp:
+		act_btn.text = "Результаты гонки"
+		TRCTheme.style_button(act_btn, "primary", 14, "trophy")
+		act_btn.pressed.connect(_open_mp_results_overlay)
+	else:
+		act_btn.text = "Досимулировать гонку"
+		TRCTheme.style_button(act_btn, "primary", 14, "fast-forward")
+		act_btn.pressed.connect(_simulate_remaining_race_and_finalize)
+	bot_r.add_child(act_btn)
+	_spectate_hud.set_meta("cam_btn", cam_btn)
+
+
+func _refresh_spectate_targets() -> void:
+	var prev_id := ""
+	if not _spectate_targets.is_empty() and _spectate_index < _spectate_targets.size():
+		prev_id = str(_spectate_targets[_spectate_index].get("driver_id", ""))
+
+	var standings := _collect_live_standings()
+	var next_targets: Array[Dictionary] = []
+	for i: int in range(standings.size()):
+		var st := standings[i]
+		if bool(st.get("is_player", false)) or bool(st.get("finished", false)):
+			continue
+		var did := str(st.get("driver_id", ""))
+		var node: Node3D = null
+		for bot: AIDriver in _ai_drivers:
+			if is_instance_valid(bot) and bot.driver_id == did:
+				node = bot
+				break
+		if node == null:
+			for p_var: Variant in _remote_players.values():
+				var rp := p_var as RemoteCarProxy
+				if rp != null and is_instance_valid(rp) and rp.driver_id == did:
+					node = rp
+					break
+		if node == null and _remote_bots.has(did):
+			var rb := _remote_bots[did] as RemoteCarProxy
+			if rb != null and is_instance_valid(rb):
+				node = rb
+		if node != null:
+			next_targets.append({
+				"driver_id": did,
+				"node": node,
+				"name": str(st.get("name", "Пилот")),
+				"team_name": str(st.get("team_name", "")),
+				"rank": i + 1,
+				"compound": str(st.get("compound", "medium")),
+				"finished": bool(st.get("finished", false)),
+			})
+
+	_spectate_targets = next_targets
+	if _spectate_targets.is_empty():
+		_spectate_index = 0
+		return
+	if prev_id != "":
+		for idx: int in range(_spectate_targets.size()):
+			if str(_spectate_targets[idx].get("driver_id", "")) == prev_id:
+				_spectate_index = idx
+				return
+	_spectate_index = clampi(_spectate_index, 0, _spectate_targets.size() - 1)
+
+
+func _cycle_spectate_target(dir_step: int) -> void:
+	_refresh_spectate_targets()
+	if _spectate_targets.is_empty():
+		return
+	_spectate_index = posmod(_spectate_index + dir_step, _spectate_targets.size())
+	_update_spectator_hud()
+
+
+func _cycle_spectate_camera_mode() -> void:
+	_spectate_cam_mode = (_spectate_cam_mode + 1) % 3
+	if _spectate_hud != null and _spectate_hud.has_meta("cam_btn"):
+		var btn := _spectate_hud.get_meta("cam_btn") as Button
+		if btn != null:
+			var mode_names := ["Орбита [C]", "Задний [C]", "T-Cam [C]"]
+			btn.text = mode_names[_spectate_cam_mode]
+
+
+func _update_spectator_hud() -> void:
+	if _spectate_info_lbl == null or _spectate_targets.is_empty():
+		return
+	var t := _spectate_targets[clampi(_spectate_index, 0, _spectate_targets.size() - 1)]
+	var node := t.get("node") as Node3D
+	var spd_kmh := 0
+	if node is AIDriver:
+		spd_kmh = int(round((node as AIDriver).current_speed * 3.6))
+	elif node is RemoteCarProxy:
+		spd_kmh = int(round((node as RemoteCarProxy).current_speed * 3.6))
+	var fin_tag := "  •  ФИНИШ" if bool(t.get("finished", false)) else ""
+	_spectate_info_lbl.text = "P%d  %s  [%s]  •  %d км/ч  •  %s%s" % [
+		int(t.get("rank", 1)),
+		str(t.get("name", "")),
+		str(t.get("team_name", "")),
+		spd_kmh,
+		TireSystem.get_compound_letter(str(t.get("compound", "medium"))),
+		fin_tag,
+	]
+
+
+func _update_spectator_camera(delta: float) -> void:
+	if _spectate_cam == null or _spectate_targets.is_empty():
+		return
+	var entry := _spectate_targets[clampi(_spectate_index, 0, _spectate_targets.size() - 1)]
+	var target_node := entry.get("node") as Node3D
+	if target_node == null or not is_instance_valid(target_node):
+		return
+	var t_xf := target_node.get_global_transform_interpolated()
+	var back := t_xf.basis.z
+	if back.length_squared() < 0.0001:
+		back = Vector3.BACK
+	else:
+		back = back.normalized()
+
+	var did := str(entry.get("driver_id", ""))
+	if did != _spectate_last_driver_id or delta >= 0.99:
+		_spectate_last_driver_id = did
+		_spectate_chase_dir = back
+
+	var anchor := t_xf.origin + Vector3(0.0, 0.9, 0.0)
+	var desired_pos := anchor
+	var look_pos := anchor
+
+	match _spectate_cam_mode:
+		0: # Orbit (жёсткая привязка к интерполированному болиду без отставания)
+			var offset := Vector3(
+				sin(_spectate_yaw) * cos(_spectate_pitch),
+				sin(_spectate_pitch),
+				cos(_spectate_yaw) * cos(_spectate_pitch)
+			) * _spectate_dist
+			desired_pos = anchor + offset
+			look_pos = anchor
+		1: # Chase (плавный только поворот, без продольной тряски)
+			var alpha := 1.0 - exp(-8.0 * delta)
+			_spectate_chase_dir = _spectate_chase_dir.lerp(back, alpha)
+			if _spectate_chase_dir.length_squared() > 0.0001:
+				_spectate_chase_dir = _spectate_chase_dir.normalized()
+			else:
+				_spectate_chase_dir = back
+			desired_pos = t_xf.origin + _spectate_chase_dir * _spectate_dist + Vector3(0.0, 2.8, 0.0)
+			look_pos = t_xf.origin - _spectate_chase_dir * 8.0 + Vector3(0.0, 0.8, 0.0)
+		2: # T-Cam (жёстко закреплена на болиде)
+			desired_pos = t_xf * Vector3(0.0, 1.38, 0.35)
+			look_pos = t_xf * Vector3(0.0, 0.85, -18.0)
+
+	_spectate_cam.global_position = desired_pos
+	_spectate_cam.look_at(look_pos, Vector3.UP)
+
+
+func _simulate_remaining_race_and_finalize() -> void:
+	if _results_finalized or _is_mp:
+		return
+	var dt := 0.05
+	for _step: int in range(6000):
+		if _all_ai_finished():
+			break
+		for bot: AIDriver in _ai_drivers:
+			if is_instance_valid(bot) and not bot.finished:
+				bot.step_ai(dt, _weather.track_wetness, _weather.is_raining, _car.global_position, _ai_drivers, {})
+		AIDriver.resolve_bot_overlaps(_ai_drivers, _track)
+	_finalize_story_race_results()
+
+
+func _finalize_story_race_results() -> void:
+	if _results_finalized:
+		return
+	_results_finalized = true
+	_exit_spectator_mode()
+	for bot: AIDriver in _ai_drivers:
+		if is_instance_valid(bot):
+			bot.set_controls_locked(true)
 	AudioManager.play_music("res://assets/audio/music/podium_fanfare.ogg")
 	AudioManager.play_sfx("res://assets/audio/sfx/crowd_cheer.wav", -2.0)
-	if not _is_mp:
-		for bot: AIDriver in _ai_drivers:
-			bot.set_controls_locked(true)
 
 	var ref_lap := SeasonManager.get_reference_lap_sec(_config.track_id)
 	var final_table := _build_final_classification(_collect_live_standings(), _total_race_time, _config.laps, ref_lap)
@@ -1757,34 +2585,27 @@ func _finish_race() -> void:
 			player_pos = i + 1
 			break
 
-	if _is_mp:
-		_send_local_mp_state()
-		NetworkManager.send_race_event("car_finished", {
-			"peer_id": NetworkManager.my_peer_id,
-			"finish_time": _total_race_time + float(_player_penalties_sec),
-			"best_lap": _best_lap,
-		})
+	var res := RaceResult.new()
+	res.session_type = _config.session_type
+	res.round_index = _config.round_index
+	res.completed = true
+	res.player_position = player_pos
+	res.best_lap_sec = _best_lap
+	res.total_time_sec = _player_finish_time if _player_finish_time >= 0.0 else (_total_race_time + float(_player_penalties_sec))
+	res.standings = final_table
+	res.player_telemetry = {
+		"damage": _car.damage_system.health.duplicate(true),
+		"pit_stops_count": _pit_stops_count,
+		"compounds_used": _car.tire_system.compounds_used.duplicate(),
+		"had_crash": _had_crash,
+		"neuvillette_penalties": maxi(0, _contact_warnings - 1),
+	}
+	GameState.last_race_result = res
+	if GameState.in_career_mode:
+		SeasonManager.record_race_finish(res)
 	else:
-		var res := RaceResult.new()
-		res.session_type = _config.session_type
-		res.round_index = _config.round_index
-		res.completed = true
-		res.player_position = player_pos
-		res.best_lap_sec = _best_lap
-		res.total_time_sec = _total_race_time + float(_player_penalties_sec)
-		res.standings = final_table
-		res.player_telemetry = {
-			"damage": _car.damage_system.health.duplicate(true),
-			"pit_stops_count": _pit_stops_count,
-			"compounds_used": _car.tire_system.compounds_used.duplicate(),
-			"had_crash": _had_crash,
-			"neuvillette_penalties": maxi(0, _contact_warnings - 1),
-		}
-		GameState.last_race_result = res
-		if GameState.in_career_mode:
-			SeasonManager.record_race_finish(res)
-		else:
-			SaveManager.save_profile()
+		SaveManager.save_profile()
+
 	_pending_finish_table = final_table
 	_pending_player_pos = player_pos
 	if _cutscene != null and final_table.size() >= 1:
@@ -1806,16 +2627,38 @@ func _finish_race() -> void:
 		_show_finish_overlay(final_table, player_pos)
 
 
+func _open_mp_results_overlay() -> void:
+	var ref_lap := SeasonManager.get_reference_lap_sec(_config.track_id)
+	var final_table := _build_final_classification(_collect_live_standings(), _total_race_time, _config.laps, ref_lap)
+	var player_pos := 1
+	for i: int in range(final_table.size()):
+		if bool(final_table[i]["is_player"]):
+			player_pos = i + 1
+			break
+	if _finish_layer != null and is_instance_valid(_finish_layer):
+		_finish_layer.queue_free()
+		_finish_layer = null
+		_finish_overlay = null
+	_show_finish_overlay(final_table, player_pos)
+
+
 func _on_cutscene_finished(cutscene_id: String) -> void:
 	if cutscene_id == "start_grid":
 		_in_start_cutscene = false
+		if _hud_layer != null:
+			_hud_layer.visible = true
 		_lights_panel.visible = true
 		_countdown_timer = 0.65
 		var assist_hint := "Казуал-режим активен (Авто DRS/ERS)." if (_car != null and _car.assist_casual_mode) else "[P] — пит-стоп, [E] — DRS со 2-го круга."
+		var story_info := _build_story_radio_info()
+		var story_vid := str(story_info["voice_id"])
 		_show_radio(
 			"ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(),
 			"Стартуем P%d, %s! Следи за 5 огнями. %s" % [_player_grid_slot + 1, GameState.player_name, assist_hint],
-			4.5
+			4.5,
+			story_vid if story_vid != "" else "race_start_sp",
+			"engineer",
+			"race_start_sp"
 		)
 	elif cutscene_id == "podium_top3":
 		if _cutscene != null:
@@ -1838,7 +2681,7 @@ func _finish_solo_session(lap_sec: float) -> void:
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(overlay)
 
-	GenshinTheme.create_modal_backdrop(overlay, 0.64)
+	TRCTheme.create_modal_backdrop(overlay, 0.64)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1846,7 +2689,8 @@ func _finish_solo_session(lap_sec: float) -> void:
 
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(780, 560)
-	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 20))
+	panel.add_theme_stylebox_override("panel", TRCTheme.make_paddock_panel(false, 6))
+	TRCTheme.attach_paddock_ornament(panel)
 	center.add_child(panel)
 
 	var box := VBoxContainer.new()
@@ -1855,12 +2699,28 @@ func _finish_solo_session(lap_sec: float) -> void:
 
 	var title := Label.new()
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 26)
-	title.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT)
-	GenshinTheme.apply_font(title, GenshinTheme.font_display())
+	title.add_theme_font_size_override("font_size", 32)
+	title.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(title, TRCTheme.font_paddock_display())
 	box.add_child(title)
 
-	if _config.session_type == "practice":
+	if _config.session_type == "tutorial":
+		title.text = "ШЕЙКДАУН ПРОЙДЕН!"
+		var tut_lbl := Label.new()
+		tut_lbl.text = "Отличный дебютный круг: %s\nТы освоила управление, торможение, ERS, DRS и пит-стопы. Пора на настоящий старт в Мондштадте!" % _format_time(lap_sec)
+		tut_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tut_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tut_lbl.add_theme_font_size_override("font_size", 20)
+		tut_lbl.add_theme_color_override("font_color", TRCTheme.TEXT)
+		box.add_child(tut_lbl)
+		var start_gp_btn := Button.new()
+		start_gp_btn.text = "На Гран-при Мондштадта →"
+		start_gp_btn.custom_minimum_size = Vector2(0, 50)
+		TRCTheme.style_button(start_gp_btn, "primary", 18, "play")
+		start_gp_btn.pressed.connect(_finish_tutorial_and_continue)
+		box.add_child(start_gp_btn)
+		return
+	elif _config.session_type == "practice":
 		var info := SeasonManager.apply_practice_time(lap_sec)
 		var awarded := int(info["points"])
 		title.text = "ПРАКТИКА ЗАВЕРШЕНА: %s" % str(info["medal"]).to_upper()
@@ -1870,7 +2730,7 @@ func _finish_solo_session(lap_sec: float) -> void:
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lbl.add_theme_font_size_override("font_size", 21)
-		lbl.add_theme_color_override("font_color", GenshinTheme.TEXT_LIGHT)
+		lbl.add_theme_color_override("font_color", TRCTheme.TEXT)
 		box.add_child(lbl)
 	else:
 		var q_res := SeasonManager.evaluate_qualifying(_config.session_type, lap_sec, _track)
@@ -1879,7 +2739,7 @@ func _finish_solo_session(lap_sec: float) -> void:
 		sub.text = "Реальная симуляция круга каждого бота • %s • сложность: %s" % [str(_track.track_config.get("nation", "Тейват")), _config.difficulty.to_upper()]
 		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		sub.add_theme_font_size_override("font_size", 14)
-		sub.add_theme_color_override("font_color", GenshinTheme.TEXT_MUTED)
+		sub.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
 		box.add_child(sub)
 		var table: Array = q_res.get("table", [])
 		var pole_time := float((table[0] as Dictionary)["lap_sec"]) if not table.is_empty() else lap_sec
@@ -1890,7 +2750,7 @@ func _finish_solo_session(lap_sec: float) -> void:
 			var row_lbl := Label.new()
 			row_lbl.text = "P%-2d  %-16s  [%s]   %s  (%s)" % [i + 1, str(e["name"]), str(e["team_name"]), _format_time(lap_t), gap_str]
 			row_lbl.add_theme_font_size_override("font_size", 17)
-			row_lbl.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if bool(e["is_player"]) else GenshinTheme.TEXT_LIGHT)
+			row_lbl.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT if bool(e["is_player"]) else TRCTheme.TEXT)
 			box.add_child(row_lbl)
 
 	var spacer := Control.new()
@@ -1906,19 +2766,20 @@ func _finish_solo_session(lap_sec: float) -> void:
 		retry_btn.text = "Проехать ещё раз (бесплатно)"
 		retry_btn.custom_minimum_size = Vector2(0, 50)
 		retry_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		GenshinTheme.style_button(retry_btn, false, 17)
+		TRCTheme.style_button(retry_btn, "secondary", 17)
 		retry_btn.pressed.connect(func() -> void:
 			SceneRouter.reload_current_race()
 		)
 		btn_row.add_child(retry_btn)
 	else:
+		var is_free := GameState.has_free_replay(_config.track_id, _config.session_type)
 		var choc_btn := Button.new()
-		choc_btn.text = "Переиграть за шоколадку"
+		choc_btn.text = "Переиграть (1-я бесплатно)" if is_free else "Переиграть за шоколадку"
 		choc_btn.custom_minimum_size = Vector2(0, 50)
 		choc_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		GenshinTheme.style_button(choc_btn, false, 17)
+		TRCTheme.style_button(choc_btn, "secondary", 17)
 		choc_btn.pressed.connect(func() -> void:
-			GameState.add_chocolate_debt("Переигровка в %s" % _config.session_type)
+			GameState.consume_replay_attempt(_config.track_id, _config.session_type, "Переигровка в %s" % _config.session_type)
 			SceneRouter.reload_current_race()
 		)
 		btn_row.add_child(choc_btn)
@@ -1927,7 +2788,7 @@ func _finish_solo_session(lap_sec: float) -> void:
 	hub_btn.text = "Вернуться в паддок уик-энда"
 	hub_btn.custom_minimum_size = Vector2(0, 50)
 	hub_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	GenshinTheme.style_button(hub_btn, true, 18)
+	TRCTheme.style_button(hub_btn, "primary", 18)
 	hub_btn.pressed.connect(func() -> void: SceneRouter.go_to_weekend_hub())
 	btn_row.add_child(hub_btn)
 
@@ -1936,12 +2797,13 @@ func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 60
 	add_child(layer)
+	_finish_layer = layer
 
 	_finish_overlay = Control.new()
 	_finish_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(_finish_overlay)
 
-	GenshinTheme.create_modal_backdrop(_finish_overlay, 0.66)
+	TRCTheme.create_modal_backdrop(_finish_overlay, 0.66)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1949,7 +2811,8 @@ func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
 
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(880, 680)
-	panel.add_theme_stylebox_override("panel", GenshinTheme.make_vn_panel(false, 20))
+	panel.add_theme_stylebox_override("panel", TRCTheme.make_paddock_panel(false, 6))
+	TRCTheme.attach_paddock_ornament(panel)
 	center.add_child(panel)
 
 	var box := VBoxContainer.new()
@@ -1959,11 +2822,11 @@ func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
 	var title := Label.new()
 	title.text = "ФИНИШ ГРАН-ПРИ! ТВОЁ МЕСТО: P%d" % player_pos
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 28)
-	title.add_theme_color_override("font_color", GenshinTheme.GOLD_BRIGHT if player_pos <= 3 else GenshinTheme.TEXT_LIGHT)
-	GenshinTheme.apply_font(title, GenshinTheme.font_display())
+	title.add_theme_font_size_override("font_size", 32)
+	title.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT if player_pos <= 3 else TRCTheme.TEXT)
+	TRCTheme.apply_font(title, TRCTheme.font_paddock_display())
 	box.add_child(title)
-	box.add_child(GenshinTheme.make_divider())
+	box.add_child(TRCTheme.make_divider())
 
 	for i: int in range(mini(10, table.size())):
 		var e: Dictionary = table[i]
@@ -1979,7 +2842,7 @@ func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
 			pen_txt,
 		]
 		row_lbl.add_theme_font_size_override("font_size", 18)
-		row_lbl.add_theme_color_override("font_color", Color("#FACC15") if bool(e["is_player"]) else Color("#E2E8F0"))
+		row_lbl.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT if bool(e["is_player"]) else TRCTheme.TEXT)
 		box.add_child(row_lbl)
 
 	var btn_row := HBoxContainer.new()
@@ -1987,6 +2850,17 @@ func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
 	box.add_child(btn_row)
 
 	if _is_mp:
+		var watch_btn := _make_pause_btn("Наблюдать за гонкой", false, "eye")
+		watch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		watch_btn.pressed.connect(func() -> void:
+			if _finish_layer != null and is_instance_valid(_finish_layer):
+				_finish_layer.queue_free()
+				_finish_layer = null
+				_finish_overlay = null
+			_enter_spectator_mode()
+		)
+		btn_row.add_child(watch_btn)
+
 		var lobby_btn := _make_pause_btn("Вернуться в лобби", true, "users")
 		lobby_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lobby_btn.pressed.connect(_on_mp_return_to_lobby)
@@ -2000,18 +2874,20 @@ func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
 		)
 		btn_row.add_child(mp_menu_btn)
 	else:
-		var choc_btn := _make_pause_btn("Переиграть за шоколадку", false, "sparkles")
-		choc_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		choc_btn.pressed.connect(func() -> void:
-			GameState.add_chocolate_debt("Переигровка после финиша")
-			SceneRouter.reload_current_race()
-		)
-		btn_row.add_child(choc_btn)
-
-		var retry_btn := _make_pause_btn("Проехать ещё раз", false, "refresh-cw")
-		retry_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		retry_btn.pressed.connect(func() -> void: SceneRouter.reload_current_race())
-		btn_row.add_child(retry_btn)
+		if GameState.in_career_mode:
+			var is_free := GameState.has_free_replay(_config.track_id, _config.session_type)
+			var choc_btn := _make_pause_btn("Переиграть гонку (1-я бесплатно)" if is_free else "Переиграть за шоколадку", false, "sparkles")
+			choc_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			choc_btn.pressed.connect(func() -> void:
+				GameState.consume_replay_attempt(_config.track_id, _config.session_type, "Переигровка после финиша")
+				SceneRouter.reload_current_race()
+			)
+			btn_row.add_child(choc_btn)
+		else:
+			var retry_btn := _make_pause_btn("Проехать ещё раз", false, "refresh-cw")
+			retry_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			retry_btn.pressed.connect(func() -> void: SceneRouter.reload_current_race())
+			btn_row.add_child(retry_btn)
 
 		var menu_btn := _make_pause_btn("К пост-гоночному разбору (ВН)" if GameState.in_career_mode else "В главное меню", true, "play")
 		menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2140,6 +3016,8 @@ func _connect_mp_signals() -> void:
 		NetworkManager.host_changed.connect(_on_mp_host_changed)
 	if not NetworkManager.disconnected_from_server.is_connected(_on_mp_disconnected):
 		NetworkManager.disconnected_from_server.connect(_on_mp_disconnected)
+	if not NetworkManager.bandasha_targets_changed.is_connected(_on_mp_bandasha_changed):
+		NetworkManager.bandasha_targets_changed.connect(_on_mp_bandasha_changed)
 
 
 func _disconnect_mp_signals() -> void:
@@ -2155,6 +3033,8 @@ func _disconnect_mp_signals() -> void:
 		NetworkManager.host_changed.disconnect(_on_mp_host_changed)
 	if NetworkManager.disconnected_from_server.is_connected(_on_mp_disconnected):
 		NetworkManager.disconnected_from_server.disconnect(_on_mp_disconnected)
+	if NetworkManager.bandasha_targets_changed.is_connected(_on_mp_bandasha_changed):
+		NetworkManager.bandasha_targets_changed.disconnect(_on_mp_bandasha_changed)
 
 
 func _all_mp_peers_loaded() -> bool:
@@ -2210,8 +3090,9 @@ func _send_local_mp_state() -> void:
 		_car.tire_system.compound,
 		_car.in_pit_stop or _car.pit_limiter_active,
 		_race_finished,
-		_total_race_time + float(_player_penalties_sec),
-		_player_penalties_sec
+		_player_finish_time if (_race_finished and _player_finish_time >= 0.0) else (_total_race_time + float(_player_penalties_sec)),
+		_player_penalties_sec,
+		_car.prank_visual_reversed
 	)
 	NetworkManager.send_player_state(pkt)
 
@@ -2351,13 +3232,13 @@ func _on_mp_player_left(peer_id: int, p_name: String) -> void:
 		_remote_players.erase(peer_id)
 		if rp != null and is_instance_valid(rp):
 			rp.queue_free()
-	_show_radio("ДИРЕКЦИЯ ГОНКИ", "%s покинул(а) сессию." % p_name, 3.8)
+	_show_radio("ДИРЕКЦИЯ ГОНКИ", "%s покинул(а) сессию." % p_name, 3.8, "mp_player_left")
 
 
 func _on_mp_host_changed(new_host_id: int) -> void:
 	if new_host_id != NetworkManager.my_peer_id:
 		return
-	_show_radio("ДИРЕКЦИЯ ГОНКИ", "Прежний хост вышел — ты назначен новым хостом гонки!", 4.2)
+	_show_radio("ДИРЕКЦИЯ ГОНКИ", "Прежний хост вышел — ты назначен новым хостом гонки!", 4.2, "mp_host_promoted")
 	# Переносим прокси-ботов в реальные AIDriver на новом хосте
 	var bot_keys := _remote_bots.keys()
 	for did_v: Variant in bot_keys:

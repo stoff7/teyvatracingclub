@@ -24,7 +24,7 @@
       {"type": "say", "speaker": "Венти", "speaker_slot": "right", "text": "Эхе! Домашний Гран-при! Кэйа уступил тебе кресло и пересел к радио, а Дилюк смотрит на нас так, будто мы украли у него лучший виноград."},
       {"type": "portrait", "slot": "right", "char_id": "kaeya", "name": "Кэйа", "emotion": "happy"},
       {"type": "say", "speaker": "Кэйа", "speaker_slot": "right", "text": "Не слушай босса, {player_name} — он просто пытается спрятать бокал под пит-уоллом. Жми газ на прямой, а в поворотах я подскажу по радио."},
-      {"type": "say", "speaker": "Кэйа", "speaker_slot": "right", "text": "[МЕМ-СЛОТ #2] Главное — проходи первый поворот так, как будто за тобой не гонится весь Мондштадт."},
+      {"type": "say", "speaker": "Кэйа", "speaker_slot": "right", "text": "Главное — проходи первый поворот так, как будто за тобой не гонится весь Мондштадт."},
       {"type": "jump", "node": "briefing_choice"}
     ],
     "team_liyue": [
@@ -66,6 +66,7 @@
       {"type": "portrait", "slot": "right", "char_id": "mavuika", "name": "Мавуика", "emotion": "happy"},
       {"type": "say", "speaker": "Мавуика", "speaker_slot": "right", "text": "В Red Boar Racing мы не умеем ездить на втором месте! Оророн отдал тебе своё кресло, так что жду чистого огня на каждом разгоне."},
       {"type": "portrait", "slot": "right", "char_id": "kinich", "name": "Кинич", "emotion": "neutral"},
+      {"type": "jingle", "track": "tutututu_meme"},
       {"type": "say", "speaker": "Кинич", "speaker_slot": "right", "text": "Держись за мной, напарница. Услышишь «ТУТУТУТУ» в эфире — значит, я снова впереди. Попробуй сделать так, чтобы его сыграли для тебя."},
       {"type": "jump", "node": "briefing_choice"}
     ],
