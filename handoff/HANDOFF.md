@@ -81,20 +81,23 @@
       - `mondstadt` (1 283 инстанса), `liyue` (1 074, парящий `Bob_JadeChamber`), `inazuma` (1 110, `460` сакур, Тэнсюкаку, молнии), `sumeru_forest` (1 300, `Spin_Astrolabe`, арки корней), `sumeru_desert` (760, `Spin_DeshretCore`, пирамиды, прожекторы), `fontaine` (680, дворец Мермония, водопады, акведук, 34 дома), `natlan` (960, месы, лавовый разлом `MW_Lava`, арки, тотемы), `nodkrai` (880, 2 маяка `Spin_Lighthouse_*`, айсберги, станция), `snezhnaya` (1 150, собор с 9 луковичными куполами, мост, `520` заснеженных елей, сияние).
     - `TrackBuilder.gd`: добавлена анимация `Spin_*` (`spin_y`) и `Bob_*` (`bob_y`), исключён `MW_Lava` из теней, расширен `_is_foliage_species()` на все новые виды деревьев.
     - Обновлён `CREDITS.md`.
-- **Windows-сборка (2026-12-27 01:31, кандидат на `v1.1.0`):**
-  - Установщик (NSIS MUI2, LZMA): `build/TeyvatRacingClub-Setup.exe` (**`163M`**, SHA-256 `f7d416bb8c3e4c6cd9bda48ad9d348740b736fe0413ae47f1b094fa2bbef4769`).
+  - **Фиксы всех 9 трасс, оптимизация камней и возврат камеры (кандидат на `v1.1.1`, 2026-12-27):**
+    - **15× ускорение рендера камней (Натлан и Пустыня Сумеру):** в `tools/blender/optimize_nature_tris.py` сварены вершины и децимированы `boulder_01`/`red_boulder_01` (`26 612 → 1 762 tris`, `282 KB`) и `dandelion_01` (`19 167 → 1 545 tris`).
+    - **Правки геометрии и коллизий на 9 трассах:** стартовая арка `StartGantry` вынесена за пит-лейн, расширена траншея под трассой (`wall_offset + 18m` на `z = -0.35m`), отключены legacy `SideGrandstand_*` на `CustomWorld`, расширена маска паддока `[-42..+56]` и сдвинут пит-комплекс на `lat = +39.5m`, убраны левитирующие постройки (глубокие фундаменты `-5..-16m`), перенесены ворота Ли Юэ в залив, исправлен каньон Натлана (`ALL CLEAR!` в Blender-аудите).
+    - **Асимметричный возврат динамической камеры (`F1CarController.gd`):** добавлен `step_camera_axis()` — плавный вход в поворот (`4.2/s`, крен `3.6/s`) и быстрый возврат к центру при выходе на прямую или перекладке руля (`12.5/s`, крен `11.5/s`, `camera.position.lerp` ускорен с `10.0` до `14.0`). Уменьшен вклад остаточного бокового скольжения (`lat_speed / 22.0`) и слегка подтянуты амплитуды Chase (`lat_x ±0.34`, `apex_x ±0.85`, `roll ±0.020`). Покрыто юнит-тестами в `validate_project.gd` (остаточное смещение `< 0.04` за `0.25s`).
+- **Windows-сборка (2026-12-27 02:31, кандидат на `v1.1.1`, локально, не запушено):**
+  - Установщик (NSIS MUI2, LZMA): `build/TeyvatRacingClub-Setup.exe` (**`159M`**, SHA-256 `5a9af23c18eea9bbe6208cef79572f589fe0e1e056bba65070e3a8d1f769944f`).
   - Портативный архив: `build/TeyvatRacingClub-Windows-x64.zip` (**`204M`**).
   - Исполняемый файл: `build/windows/TeyvatRacingClub.exe` (**`275M`**, PE32+ x86-64).
   - Пайплайн пересборки: `tools/installer/generate_installer_art.py`, `tools/installer/installer.nsi`, `tools/installer/build_installer.sh`.
 
 ## Проверено vs Не проверено
 - **Проверено (2026-12-27):**
-  - `HOME=/tmp/godot_home godot --headless --path game --import --quit` (93 новых ассета, exit `0`) и `--quit` (exit `0`).
-  - `HOME=/tmp/godot_home godot --headless --path game --script res://tests/validate_project.gd` → **`ALL CHECKS PASSED.`** (`0` падений, `0` `SCRIPT ERROR`), включая новые проверки `look_back`, динамической камеры, 41 ориентира `.glb`, LOD/скрытия `detail` на `low` и обхода арок над трассой.
-  - Визуальный осмотр Blender-рендеров `/tmp/trc_foliage_preview.png` и `/tmp/trc_landmarks_heroes.png` (`read_file`).
-  - Целостность сборки: `file` (PE32+ / PE32 Nullsoft Installer), `unzip -t` OK, `SHA-256` зафиксирован.
+  - `HOME=/tmp/godot_home godot --headless --path game --quit` (exit `0`).
+  - `HOME=/tmp/godot_home godot --headless --path game --script res://tests/validate_project.gd` → **`ALL CHECKS PASSED.`** (`0` падений, `0` `SCRIPT ERROR`), включая новые тесты асимметричного возврата камеры (`step_camera_axis`), `look_back`, динамической камеры, 41 ориентира `.glb`, 9 `CustomWorld` и 15 видов природы Poly Haven.
+  - Пересборка `build/TeyvatRacingClub-Setup.exe` (`159M`, SHA-256 `5a9af23c18eea9bbe6208cef79572f589fe0e1e056bba65070e3a8d1f769944f`).
 - **Не проверено:**
-  - Живой проезд на реальной Windows с Intel UHD Graphics (FPS, визуал PBR/HDRI под `GL Compatibility`, SmartScreen, ощущение динамики камеры и взгляда назад в борьбе).
+  - Живой проезд на реальной Windows с Intel UHD Graphics (FPS, визуал PBR/HDRI под `GL Compatibility`, SmartScreen, ощущение быстрого возврата камеры и взгляда назад в борьбе).
 
 ## Следующие шаги
 1. **Протестировать релиз `v1.0.0`** (`https://github.com/stoff7/teyvatracingclub/releases/tag/v1.0.0`) и лендинг (`https://stoff7.github.io/teyvatracingclub/`) на Windows (в т.ч. Intel UHD Graphics, SmartScreen и баланс ИИ на 12 кругах).

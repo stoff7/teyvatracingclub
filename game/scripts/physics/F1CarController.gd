@@ -712,6 +712,20 @@ func _update_telemetry(fwd_speed: float) -> void:
 		rpm_ratio = clampf(floor_rpm + ((speed_kmh - band_min) / span) * (1.0 - floor_rpm), floor_rpm, 1.0)
 
 
+static func step_camera_axis(
+	current: float,
+	target: float,
+	rate_in: float,
+	rate_out: float,
+	delta: float
+) -> float:
+	if delta >= 0.99:
+		return target
+	var moving_out := absf(target) > absf(current) and (is_zero_approx(current) or signf(target) == signf(current))
+	var rate := rate_in if moving_out else rate_out
+	return lerpf(current, target, 1.0 - exp(-rate * delta))
+
+
 static func compute_dynamic_camera_offsets(
 	mode: int,
 	steer_smoothed: float,
@@ -732,14 +746,14 @@ static func compute_dynamic_camera_offsets(
 		}
 	var abs_speed := absf(fwd_speed)
 	var speed_factor := clampf(abs_speed / 30.0, 0.0, 1.0)
-	var turn_signal := clampf(steer_smoothed + clampf(-lat_speed / 16.0, -0.4, 0.4), -1.25, 1.25)
+	var turn_signal := clampf(steer_smoothed + clampf(-lat_speed / 22.0, -0.25, 0.25), -1.15, 1.15)
 	match mode:
 		CameraMode.CHASE:
 			return {
-				"lat_x": clampf(turn_signal * 0.34 * speed_factor, -0.42, 0.42),
-				"apex_x": clampf(-turn_signal * 0.92 * speed_factor, -1.15, 1.15),
+				"lat_x": clampf(turn_signal * 0.28 * speed_factor, -0.34, 0.34),
+				"apex_x": clampf(-turn_signal * 0.68 * speed_factor, -0.85, 0.85),
 				"long_z": clampf(long_accel * 0.008, -0.22, 0.28) + (0.12 if ers_on else 0.0),
-				"roll_rad": clampf(-turn_signal * 0.020 * speed_factor, -0.024, 0.024),
+				"roll_rad": clampf(-turn_signal * 0.016 * speed_factor, -0.020, 0.020),
 				"fov_bonus": (1.2 if drs_on else 0.0) + (1.8 if ers_on else 0.0),
 			}
 		CameraMode.T_CAM:
@@ -807,19 +821,18 @@ func _update_camera(delta: float, fwd_speed: float, lat_speed: float = 0.0, long
 			target_fov = 78.0
 
 	var dyn := compute_dynamic_camera_offsets(camera_mode, _steer_smoothed, fwd_speed, lat_speed, long_accel, drs_active, ers_active, assist_dynamic_camera)
-	var dt := 1.0 if (flipped or delta >= 0.99) else (1.0 - exp(-3.2 * delta))
-	var rt_roll := 1.0 if (flipped or delta >= 0.99) else (1.0 - exp(-2.6 * delta))
-	_cam_lat_offset = lerpf(_cam_lat_offset, float(dyn["lat_x"]), dt)
-	_cam_apex_x = lerpf(_cam_apex_x, float(dyn["apex_x"]), dt)
-	_cam_long_offset = lerpf(_cam_long_offset, float(dyn["long_z"]), dt)
-	_cam_roll_rad = lerpf(_cam_roll_rad, float(dyn["roll_rad"]), rt_roll)
+	var cam_dt := 1.0 if flipped else delta
+	_cam_lat_offset = step_camera_axis(_cam_lat_offset, float(dyn["lat_x"]), 4.2, 12.5, cam_dt)
+	_cam_apex_x = step_camera_axis(_cam_apex_x, float(dyn["apex_x"]), 4.2, 12.5, cam_dt)
+	_cam_long_offset = step_camera_axis(_cam_long_offset, float(dyn["long_z"]), 5.0, 9.5, cam_dt)
+	_cam_roll_rad = step_camera_axis(_cam_roll_rad, float(dyn["roll_rad"]), 3.6, 11.5, cam_dt)
 
 	target_pos.x += _cam_lat_offset
 	target_pos.z += _cam_long_offset
 	target_look.x += _cam_apex_x
 	target_fov = clampf(target_fov + float(dyn["fov_bonus"]), 64.0, 90.0)
 
-	var t := 1.0 if (flipped or delta >= 0.99) else (1.0 - exp(-10.0 * delta))
+	var t := 1.0 if (flipped or delta >= 0.99) else (1.0 - exp(-14.0 * delta))
 	camera.position = camera.position.lerp(target_pos, t)
 	camera.look_at(to_global(target_look), Vector3.UP)
 	if absf(_cam_roll_rad) > 0.0005:

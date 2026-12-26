@@ -35,6 +35,9 @@ import bmesh
 import bpy
 from mathutils import Euler, Matrix, Vector
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import world_kit as wk  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TRACK_JSON = REPO_ROOT / "game" / "data" / "tracks" / "mondstadt.json"
 TEX_ROOT = REPO_ROOT / "tools" / "blender" / "raw" / "mondstadt_tex"
@@ -186,29 +189,28 @@ class MondstadtTerrain:
     def height_at(self, x: float, y: float) -> float:
         d_track, t, lat = self.spline.nearest_info(x, y)
         wo = self.spline.wall_offset
-        # Smooth flat carve around track and pit complex
-        if d_track <= wo + 3.0:
-            return -0.08
-        # Ramp smoothly from road wall edge into rolling green meadow hills
-        ramp = max(0.0, min(1.0, (d_track - (wo + 3.0)) / 36.0))
+        # Wide depressed roadbed trench so 15m terrain triangle chords NEVER poke onto road/curbs/pit-lane!
+        if d_track <= wo + 18.0:
+            return -0.35
+        ramp = max(0.0, min(1.0, (d_track - (wo + 18.0)) / 36.0))
         ramp_s = ramp * ramp * (3.0 - 2.0 * ramp)
 
-        # Smoothly blend down to z = -0.08 around the grandstand & pit complex pad (no hard cliff step!)
+        # Wide flat plaza around grandstands (lat=-42) and paddock complex (lat=+56)
         pad_mask = 1.0
-        if t >= 0.84 or t <= 0.16:
-            t_dist = min(abs(t - 1.0) if t >= 0.5 else t, 0.16)
-            t_fade = max(0.0, min(1.0, (0.16 - t_dist) / 0.04))
+        if t >= 0.83 or t <= 0.17:
+            t_dist = min(abs(t - 1.0) if t >= 0.5 else t, 0.17)
+            t_fade = max(0.0, min(1.0, (0.17 - t_dist) / 0.045))
             lat_excess = 0.0
-            if lat < -24.0:
-                lat_excess = -24.0 - lat
-            elif lat > 44.0:
-                lat_excess = lat - 44.0
-            lat_fade = max(0.0, min(1.0, 1.0 - lat_excess / 38.0))
+            if lat < -42.0:
+                lat_excess = -42.0 - lat
+            elif lat > 56.0:
+                lat_excess = lat - 56.0
+            lat_fade = max(0.0, min(1.0, 1.0 - lat_excess / 34.0))
             lat_fade = lat_fade * lat_fade * (3.0 - 2.0 * lat_fade)
             pad_mask = 1.0 - t_fade * lat_fade
 
         noise = self._fbm(x, y)
-        hills = max(0.0, 5.2 + noise * 11.5) * ramp_s * pad_mask
+        hills = max(0.0, 5.2 + noise * 11.5) * ramp_s * pad_mask - 0.35 * (1.0 - pad_mask)
 
         # Inner infield gentle mound so the center isn't flat!
         dc = Vector((x - self.spline.center.x, y - self.spline.center.y)).length
@@ -549,6 +551,7 @@ def build_terrain_and_water(core: LayerBatch, terrain: MondstadtTerrain, mats: d
     wf = water_bm.faces.new((v1, v2, v3, v4))
     for loop in wf.loops:
         loop[uv_w].uv = (loop.vert.co.x * 0.04, loop.vert.co.y * 0.04)
+    return wk.TerrainGrid(cx, cy, size, n, grid_z)
 
 
 def add_windmill(batch: LayerBatch, pos: Vector, yaw: float, scale: float, idx: int, mats: dict[str, bpy.types.Material]) -> None:
@@ -606,6 +609,8 @@ def add_windmill(batch: LayerBatch, pos: Vector, yaw: float, scale: float, idx: 
 
 def add_wooden_grandstand(batch: LayerBatch, pos: Vector, yaw: float, length: float, mats: dict[str, bpy.types.Material]) -> None:
     xf = _xf(pos, yaw, 1.0)
+    # Deep foundation skirt (-4.0m) so grandstands never float at edges
+    batch.add_box(mats["stone"], (9.8, length + 0.6, 4.0), xf @ Matrix.Translation((-0.3, 0, -2.0)), 0.22)
     for tier in range(5):
         x = -float(tier) * 1.55 + 3.0
         h = 1.2 + float(tier) * 1.15
@@ -621,13 +626,14 @@ def add_wooden_grandstand(batch: LayerBatch, pos: Vector, yaw: float, length: fl
 
 
 def add_pit_complex(batch: LayerBatch, spline: TrackSpline, mats: dict[str, bpy.types.Material]) -> None:
-    # Full 2-story Paddock & Pit Complex on right side of start straight (lat = +33.5 m, safely clear of pit lane)
+    # Full 2-story Paddock & Pit Complex at lat=+39.5m (cleanly behind Godot PitGarage_* at x=+24..+30m!)
     p0, fwd, right = spline.sample_at_t(0.992)
     yaw = math.atan2(fwd.y, fwd.x) - math.pi * 0.5
-    pos = p0 + right * 33.5
+    pos = p0 + right * 39.5
     pos.z = 0.0
     xf = _xf(pos, yaw, 1.0)
     length = 82.0
+    batch.add_box(mats["concrete"], (12.0, length + 0.6, 3.0), xf @ Matrix.Translation((0, 0, -1.5)), 0.18)
     # Lower garage hall + 9 recessed dark bay openings + concrete overhang
     batch.add_box(mats["concrete"], (11.5, length, 5.4), xf @ Matrix.Translation((0, 0, 2.7)), 0.18)
     for bi in range(9):
@@ -643,9 +649,9 @@ def add_pit_complex(batch: LayerBatch, spline: TrackSpline, mats: dict[str, bpy.
     batch.add_box(mats["concrete"], (6.8, 9.2, 14.5), xf @ Matrix.Translation((1.2, 26.0, 7.25)), 0.2)
     batch.add_box(mats["window"], (7.1, 9.4, 3.4), xf @ Matrix.Translation((1.2, 26.0, 13.0)))
     batch.add_box(mats["teal"], (7.8, 10.2, 0.65), xf @ Matrix.Translation((1.2, 26.0, 15.0)))
-    # Timber Mondstadt barn beside pit building (from track_mondstadt.png)
-    batch.add_box(mats["wood"], (7.5, 9.0, 6.0), xf @ Matrix.Translation((0.5, -49.0, 3.0)), 0.28)
-    batch.add_cyl(mats["roof"], 6.6, 0.35, 3.6, 4, xf @ Matrix.Translation((0.5, -49.0, 7.8)) @ Matrix.Rotation(math.pi * 0.25, 4, "Z"), 0.28)
+    # Timber Mondstadt barn safely behind pit entry (no overlap with garages!)
+    batch.add_box(mats["wood"], (7.5, 9.0, 7.5), xf @ Matrix.Translation((4.0, -68.0, 2.25)), 0.28)
+    batch.add_cyl(mats["roof"], 6.6, 0.35, 3.6, 4, xf @ Matrix.Translation((4.0, -68.0, 7.8)) @ Matrix.Rotation(math.pi * 0.25, 4, "Z"), 0.28)
 
 
 def add_city_citadel(core: LayerBatch, terrain: MondstadtTerrain, mats: dict[str, bpy.types.Material]) -> None:
@@ -763,12 +769,14 @@ def _add_gable_roof(
         batch.add_box(mats["wood"], (span_w + 0.3, 0.56, 0.30), xf @ Matrix.Translation((0.0, ey, eave_z)), 0.35)
 
 
-def add_cottage(batch: LayerBatch, pos: Vector, yaw: float, scale: float, mats: dict[str, bpy.types.Material]) -> None:
-    """Authentic Mondstadt Tudor half-timbered house with gable roof, beams, shutters & porch."""
+def add_cottage(batch: LayerBatch, pos: Vector, yaw: float, scale: float, mats: dict[str, bpy.types.Material], base_drop: float = 4.5) -> None:
+    """Authentic Mondstadt Tudor half-timbered house with gable roof, deep stone plinth, beams, shutters & porch."""
     xf = _xf(pos, yaw, scale)
     w, d = 8.4, 6.8
-    # Stone plinth foundation & horizontal sill
-    batch.add_box(mats["stone"], (w + 0.6, d + 0.6, 2.2), xf @ Matrix.Translation((0, 0, 1.0)), 0.24)
+    # Deep skirted stone plinth foundation reaching strictly below sloping terrain!
+    drop_l = base_drop / max(0.25, scale)
+    plinth_h = 2.2 + drop_l
+    batch.add_box(mats["stone"], (w + 0.6, d + 0.6, plinth_h), xf @ Matrix.Translation((0, 0, 2.1 - plinth_h * 0.5)), 0.24)
     batch.add_box(mats["stone"], (w + 0.85, d + 0.85, 0.28), xf @ Matrix.Translation((0, 0, 2.15)), 0.26)
     # Main cream plaster body (slightly jettied upper story)
     batch.add_box(mats["plaster"], (w, d, 2.8), xf @ Matrix.Translation((0, 0, 3.6)), 0.22)
@@ -817,13 +825,13 @@ def add_cottage(batch: LayerBatch, pos: Vector, yaw: float, scale: float, mats: 
     batch.add_box(mats["stone"], (1.72, 1.72, 0.42), xf @ Matrix.Translation((2.85, 1.35, 12.2)), 0.26)
 
 
-def add_winery_manor(batch: LayerBatch, pos: Vector, yaw: float, scale: float, mats: dict[str, bpy.types.Material]) -> None:
+def add_winery_manor(batch: LayerBatch, pos: Vector, yaw: float, scale: float, mats: dict[str, bpy.types.Material], base_drop: float = 5.5) -> None:
     """Larger Dawn-Winery-inspired Mondstadt estate manor anchoring village clusters."""
     xf = _xf(pos, yaw, scale)
     # Main grand wing + perpendicular cross-wing
-    add_cottage(batch, pos, yaw, scale * 1.48, mats)
+    add_cottage(batch, pos, yaw, scale * 1.48, mats, base_drop=base_drop)
     side_pos = xf @ Vector((8.6, 1.2, 0.0))
-    add_cottage(batch, side_pos, yaw + math.pi * 0.5, scale * 1.12, mats)
+    add_cottage(batch, side_pos, yaw + math.pi * 0.5, scale * 1.12, mats, base_drop=base_drop)
     # Stone courtyard garden wall corner & wooden wine trellis beam
     batch.add_box(mats["stone"], (10.5, 0.85, 1.45), xf @ Matrix.Translation((-3.5, -7.8, 0.65)), 0.26)
     batch.add_box(mats["stone"], (0.85, 6.2, 1.45), xf @ Matrix.Translation((-8.4, -4.8, 0.65)), 0.26)
@@ -1019,7 +1027,7 @@ def main() -> None:
 
     # 1. CORE: terrain + Cider Lake + Starsnatch Cliff + Cathedral City + Pit Complex + Grandstands + 4 Hero Windmills
     print("Building CORE terrain, lake, cliffs, cathedral citadel, pit complex & hero windmills...")
-    build_terrain_and_water(core, terrain, mats)
+    tgrid = build_terrain_and_water(core, terrain, mats)
     add_city_citadel(core, terrain, mats)
     add_pit_complex(core, spline, mats)
 
@@ -1105,10 +1113,11 @@ def main() -> None:
         p, fwd, right = spline.sample_at_t(vt)
         anchor = p + right * (vside * vlat)
         face_yaw = math.atan2(-vside * right.y, -vside * right.x) - math.pi * 0.5
-        if has_manor and not spline.is_on_pit_apron(anchor.x, anchor.y, 22.0) and terrain.lake_factor(anchor.x, anchor.y) <= 0.01:
-            az = terrain.height_at(anchor.x, anchor.y)
+        if has_manor and not spline.is_on_pit_apron(anchor.x, anchor.y, 26.0) and terrain.lake_factor(anchor.x, anchor.y) <= 0.01:
+            az = tgrid.mesh_z(anchor.x, anchor.y)
+            drop_m = max(4.5, az - tgrid.min_z(anchor.x, anchor.y, 14.0) + 5.0)
             if az < 40.0:
-                add_winery_manor(mid, Vector((anchor.x, anchor.y, az - 0.15)), face_yaw, 1.0, mats)
+                add_winery_manor(mid, Vector((anchor.x, anchor.y, az)), face_yaw, 1.0, mats, base_drop=drop_m)
                 building_footprints.append((anchor.x, anchor.y, 18.0))
                 cottage_spots.append((anchor.x, anchor.y, 11.5))
         for hi in range(count):
@@ -1117,18 +1126,19 @@ def main() -> None:
             cx = anchor.x + math.cos(ang) * rad
             cy = anchor.y + math.sin(ang) * rad
             d, _, _ = spline.nearest_info(cx, cy)
-            if d < spline.wall_offset + 22.0 or spline.is_on_pit_apron(cx, cy, 20.0):
+            if d < spline.wall_offset + 22.0 or spline.is_on_pit_apron(cx, cy, 24.0):
                 continue
             if terrain.lake_factor(cx, cy) > 0.01:
                 continue
             if any(math.hypot(cx - bx, cy - by) < 16.5 for bx, by, _ in building_footprints):
                 continue
-            cz = terrain.height_at(cx, cy)
+            cz = tgrid.mesh_z(cx, cy)
             if cz > 42.0:
                 continue
+            drop_c = max(4.0, cz - tgrid.min_z(cx, cy, 10.0) + 4.5)
             hyaw = face_yaw + rng.uniform(-0.55, 0.55)
             sc_h = rng.uniform(0.95, 1.25)
-            add_cottage(mid, Vector((cx, cy, cz - 0.15)), hyaw, sc_h, mats)
+            add_cottage(mid, Vector((cx, cy, cz)), hyaw, sc_h, mats, base_drop=drop_c)
             building_footprints.append((cx, cy, 12.5))
             cottage_spots.append((cx, cy, 8.2))
 

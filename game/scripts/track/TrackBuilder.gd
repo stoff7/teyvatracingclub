@@ -1341,10 +1341,17 @@ func _build_start_gantry() -> void:
 	var pillar_mat := _make_mat(Color(0.12, 0.14, 0.18), 0.58)
 	var concrete_mat := _make_mat(Color(0.36, 0.39, 0.44), 0.88)
 	var gantry_accent_mat := _make_mat(accent_col, 0.30, 0.85)
-	var gantry_glb := _spawn_landmark(gantry, "f1_start_gantry", Transform3D.IDENTITY, Vector3.ONE, "hero", 0, false)
+	# Span BOTH the main straight and the pit lane so the right tower stands cleanly outside PIT_OUTER_X (against PitGarage wall)
+	var left_x := -(_wall_offset + 1.2)
+	var right_x := PIT_OUTER_X + 0.8
+	var gantry_cx := (left_x + right_x) * 0.5
+	var gantry_half := (right_x - left_x) * 0.5
+	var gantry_xf := Transform3D(Basis.IDENTITY, Vector3(gantry_cx, 0.0, 0.0))
+	var gantry_scale := Vector3(gantry_half / 12.2, 1.0, 1.0)
+	var gantry_glb := _spawn_landmark(gantry, "f1_start_gantry", gantry_xf, gantry_scale, "hero", 0, false)
 	if gantry_glb == null:
-		for sx: float in [-1.0, 1.0]:
-			var px := (_wall_offset + 0.5) * sx
+		for px: float in [left_x, right_x]:
+			var sx := -1.0 if px < gantry_cx else 1.0
 			_add_box_part(gantry, Vector3(1.55, 0.85, 1.55), Vector3(px, 0.42, 0), concrete_mat)
 			var p_mesh := BoxMesh.new()
 			p_mesh.size = Vector3(1.0, 7.6, 1.0)
@@ -1355,16 +1362,16 @@ func _build_start_gantry() -> void:
 			gantry.add_child(p_inst)
 			_add_box_part(gantry, Vector3(0.28, 6.2, 0.28), Vector3(px - sx * 0.65, 4.2, 0.0), pillar_mat)
 
-		var bar_w := (_wall_offset + 1.0) * 2.0
+		var bar_w := gantry_half * 2.0 + 1.6
 		var bar_mesh := BoxMesh.new()
 		bar_mesh.size = Vector3(bar_w, 1.55, 1.35)
 		var bar_inst := MeshInstance3D.new()
 		bar_inst.mesh = bar_mesh
-		bar_inst.position = Vector3(0, 7.25, 0)
+		bar_inst.position = Vector3(gantry_cx, 7.25, 0)
 		bar_inst.material_override = pillar_mat
 		gantry.add_child(bar_inst)
-		_add_box_part(gantry, Vector3(bar_w + 0.3, 0.22, 1.55), Vector3(0, 8.12, 0), gantry_accent_mat)
-		_add_box_part(gantry, Vector3(bar_w + 0.3, 0.14, 1.45), Vector3(0, 6.44, 0), gantry_accent_mat)
+		_add_box_part(gantry, Vector3(bar_w + 0.3, 0.22, 1.55), Vector3(gantry_cx, 8.12, 0), gantry_accent_mat)
+		_add_box_part(gantry, Vector3(bar_w + 0.3, 0.14, 1.45), Vector3(gantry_cx, 6.44, 0), gantry_accent_mat)
 
 	var sf_lbl := Label3D.new()
 	sf_lbl.text = "TEYVAT GP • START / FINISH"

@@ -177,8 +177,12 @@ func _test_track_json_and_builder() -> void:
 
 		# Проверка биом-декора и безопасной дистанции до полотна
 		var scenery := tb.get_node_or_null("GeneratedTrack/BiomeScenery")
-		var min_scenery := 8 if tb.get_node_or_null("GeneratedTrack/CustomWorld") != null else 10
+		var min_scenery := 6 if tb.get_node_or_null("GeneratedTrack/CustomWorld") != null else 10
 		_assert(scenery != null and scenery.get_child_count() >= min_scenery, "%s has BiomeScenery with >= %d props" % [tid, min_scenery])
+		var gantry_node := tb.get_node_or_null("GeneratedTrack/StartGantry/f1_start_gantry_0") as Node3D
+		if gantry_node != null:
+			var right_pillar_x := gantry_node.position.x + 12.2 * gantry_node.scale.x
+			_assert(right_pillar_x > TrackBuilder.PIT_OUTER_X, "%s StartGantry right pillar (%.2fm) clears pit lane (> %.2fm)" % [tid, right_pillar_x, TrackBuilder.PIT_OUTER_X])
 		if scenery != null:
 			var props_clear := true
 			for prop: Node in scenery.get_children():
@@ -2198,6 +2202,28 @@ func _test_camera_dynamics_and_track_landmarks() -> void:
 		and is_zero_approx(float(off_disabled["apex_x"]))
 		and is_zero_approx(float(off_disabled["roll_rad"])),
 		"Dynamic camera offsets zero out cleanly when disabled"
+	)
+
+	# 2b. Asymmetric camera return damping: fast snap back to center on corner exit
+	var step_dt := 1.0 / 60.0
+	var in_step := F1CarController.step_camera_axis(0.0, 1.0, 4.2, 12.5, step_dt)
+	var ret_step := F1CarController.step_camera_axis(1.0, 0.0, 4.2, 12.5, step_dt)
+	_assert(
+		(1.0 - ret_step) > in_step * 2.0,
+		"Camera returns to center faster than entering turn (in=%.4f, ret_prog=%.4f)" % [in_step, 1.0 - ret_step]
+	)
+	var settle_val := -0.70
+	for _i: int in range(15):
+		settle_val = F1CarController.step_camera_axis(settle_val, 0.0, 4.2, 12.5, step_dt)
+	_assert(
+		absf(settle_val) < 0.04,
+		"Camera corner-exit offset settles within 0.25s (rem=%.4f)" % absf(settle_val)
+	)
+	var rev_step := F1CarController.step_camera_axis(-0.5, 0.5, 4.2, 12.5, step_dt)
+	var expected_rev := lerpf(-0.5, 0.5, 1.0 - exp(-12.5 * step_dt))
+	_assert(
+		is_equal_approx(rev_step, expected_rev),
+		"Opposite-direction camera swing uses fast return rate (got=%.4f, exp=%.4f)" % [rev_step, expected_rev]
 	)
 
 	# 3. Look-back flips camera orientation in all 3 modes

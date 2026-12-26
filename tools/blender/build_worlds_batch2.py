@@ -55,11 +55,11 @@ def build_fontaine(preview_dir: Path | None) -> None:
 
     def height_fn(x: float, y: float) -> float:
         d_track, t, lat = sp.nearest_info(x, y)
-        if d_track <= sp.wall_offset + 3.0:
-            return -0.08
-        ramp = wk.smoothstep(sp.wall_offset + 3.0, sp.wall_offset + 40.0, d_track)
+        if d_track <= sp.wall_offset + 18.0:
+            return -0.35
+        ramp = wk.smoothstep(sp.wall_offset + 18.0, sp.wall_offset + 52.0, d_track)
         pm = wk.pit_pad_mask(sp, t, lat)
-        h = max(0.0, 2.0 + wk.fbm2(x, y) * 5.0) * ramp * pm
+        h = max(0.0, 2.0 + wk.fbm2(x, y) * 5.0) * ramp * pm - 0.35 * (1.0 - pm)
         dc = math.hypot(x - sp.center.x, y - sp.center.y)
         r_rel = dc - (sp.r_max + 150.0)
         if r_rel > 0.0:
@@ -87,7 +87,7 @@ def build_fontaine(preview_dir: Path | None) -> None:
     core = wk.LayerBatch("fontaine_core")
     mid = wk.LayerBatch("fontaine_mid")
     detail = wk.LayerBatch("fontaine_detail")
-    wk.build_terrain_mesh(
+    tgrid = wk.build_terrain_mesh(
         core, sp, height_fn, 7.5, mats["grass"], mats["cliff"],
         water_rect=(canal_c.x - canal_rx, canal_c.y - canal_ry, canal_c.x + canal_rx, canal_c.y + canal_ry),
         water_z=-0.04, water_mat=mats["water"], size=1800.0, n=120,
@@ -101,10 +101,10 @@ def build_fontaine(preview_dir: Path | None) -> None:
         yaw = math.atan2(fwd.y, fwd.x) - math.pi * 0.5 + (math.pi if side > 0 else 0.0)
         wk.add_themed_grandstand(core, gp, yaw, glen, mats["stone"], mats["slate"], mats["blue"])
 
-    # Palais Mermonia across canal with giant verdigris dome + twin waterfalls!
+    # Palais Mermonia across canal (deep foundation into canal bed z=-6m!)
     pm = wk.xf(Vector((canal_c.x, canal_c.y + 115.0, 0.0)), 0.0)
+    wk.add_skirted_base(core, mats["stone"], 96.0, 40.0, 6.0, -6.0, pm, 0.14)
     core.add_box(mats["plaster"], (92.0, 36.0, 34.0), pm @ Matrix.Translation((0, 0, 17.0)), 0.14)
-    core.add_box(mats["stone"], (96.0, 40.0, 6.0), pm @ Matrix.Translation((0, 0, 3.0)), 0.14)
     core.add_box(mats["window"], (82.0, 36.6, 5.5), pm @ Matrix.Translation((0, 0, 22.0)))
     core.add_onion_dome(pm @ Matrix.Translation((0, 0, 34.0)), 17.0, 18.0, mats["dome"], mats["gold"])
     for sx in (-30.0, 30.0):
@@ -135,9 +135,12 @@ def build_fontaine(preview_dir: Path | None) -> None:
             continue
         if any(math.hypot(hp.x - bx, hp.y - by) < 16.5 for bx, by, _ in bldg_fps):
             continue
+        hz = tgrid.mesh_z(hp.x, hp.y)
+        h_bot = tgrid.min_z(hp.x, hp.y, 12.0) - 6.0
         yaw = math.atan2(fwd.y, fwd.x)
-        hm = wk.xf(Vector((hp.x, hp.y, -0.1)), yaw)
+        hm = wk.xf(Vector((hp.x, hp.y, hz)), yaw)
         hw, hd, hh = rng.uniform(14.0, 20.0), rng.uniform(11.0, 14.0), rng.uniform(18.0, 28.0)
+        wk.add_skirted_base(mid, mats["stone"], hw + 0.6, hd + 0.6, 2.0, h_bot - hz, hm, 0.18)
         mid.add_box(mats["plaster"], (hw, hd, hh), hm @ Matrix.Translation((0, 0, hh * 0.5)), 0.16)
         mid.add_box(mats["slate"], (hw + 0.8, hd + 0.8, 5.2), hm @ Matrix.Translation((0, 0, hh + 2.6)), 0.22)
         mid.add_box(mats["window"], (hw * 0.82, hd + 0.35, 3.0), hm @ Matrix.Translation((0, 0, hh * 0.42)))
@@ -200,31 +203,31 @@ def build_natlan(preview_dir: Path | None) -> None:
     # Dramatic glowing molten-lava canyon chasm curving west of Turn 1
     lava_c = Vector((sp.center.x + 25.0, sp.center.y + 40.0))
 
+    # Smooth continuous stratified canyon terrain (ZERO math.floor cracks or jagged overlaps!)
     def height_fn(x: float, y: float) -> float:
         d_track, t, lat = sp.nearest_info(x, y)
-        if d_track <= sp.wall_offset + 3.0:
-            return -0.08
-        ramp = wk.smoothstep(sp.wall_offset + 3.0, sp.wall_offset + 34.0, d_track)
+        if d_track <= sp.wall_offset + 18.0:
+            return -0.35
+        ramp = wk.smoothstep(sp.wall_offset + 18.0, sp.wall_offset + 56.0, d_track)
         pm = wk.pit_pad_mask(sp, t, lat)
         n = wk.fbm2(x, y)
-        # Terraced flat-topped red-rock canyon mesas!
-        raw_h = max(0.0, 6.0 + n * 16.0)
-        h = (math.floor(raw_h / 6.0) * 6.0 + (raw_h % 6.0) * 0.35) * ramp * pm
+        raw_h = max(0.0, 6.5 + n * 14.0)
+        strata = raw_h + math.sin(raw_h * 0.55) * 1.4
+        h = strata * ramp * pm - 0.35 * (1.0 - pm)
 
-        # Deep molten lava gorge in the center infield
-        gd = math.hypot((x - lava_c.x) / 62.0, (y - lava_c.y) / 145.0)
-        if gd < 1.15 and d_track > sp.wall_offset + 14.0:
-            gt = wk.smoothstep(1.15, 0.62, gd)
-            h = h * (1.0 - gt) + (-18.0) * gt
+        # Deep molten lava gorge tucked strictly inside center infield (clear of track by >= 32m!)
+        gd = math.hypot((x - lava_c.x) / 52.0, (y - lava_c.y) / 118.0)
+        if gd < 1.15 and d_track > sp.wall_offset + 32.0:
+            gt = wk.smoothstep(1.15, 0.55, gd)
+            h = h * (1.0 - gt) + (-15.0) * gt
 
-        # Towering red-rock mesa cliffs surrounding the canyon ring
+        # Smooth majestic red-rock mesa cliffs surrounding canyon ring
         dc = math.hypot(x - sp.center.x, y - sp.center.y)
-        r_rel = dc - (sp.r_max + 85.0)
+        r_rel = dc - (sp.r_max + 95.0)
         if r_rel > 0.0:
-            u = max(0.0, min(1.0, r_rel / 360.0))
-            step_u = round(u * 4.0) / 4.0 * 0.55 + u * 0.45
+            u = max(0.0, min(1.0, r_rel / 380.0))
             ang = math.atan2(y - sp.center.y, x - sp.center.x)
-            h = max(h, step_u * (125.0 + 38.0 * math.sin(ang * 5.0 + 0.3)))
+            h = max(h, (u ** 1.32) * (118.0 + 32.0 * math.sin(ang * 5.0 + 0.3)))
         return h
 
     mats = {
@@ -242,10 +245,10 @@ def build_natlan(preview_dir: Path | None) -> None:
     core = wk.LayerBatch("natlan_core")
     mid = wk.LayerBatch("natlan_mid")
     detail = wk.LayerBatch("natlan_detail")
-    wk.build_terrain_mesh(
-        core, sp, height_fn, 6.5, mats["grass"], mats["cliff"],
-        water_rect=(lava_c.x - 66.0, lava_c.y - 148.0, lava_c.x + 66.0, lava_c.y + 148.0),
-        water_z=-12.0, water_mat=mats["lava"], size=1850.0, n=124,
+    tgrid = wk.build_terrain_mesh(
+        core, sp, height_fn, 8.2, mats["grass"], mats["cliff"],
+        water_rect=(lava_c.x - 42.0, lava_c.y - 98.0, lava_c.x + 42.0, lava_c.y + 98.0),
+        water_z=-9.5, water_mat=mats["lava"], size=1850.0, n=124,
     )
 
     wk.add_themed_pit_complex(core, sp, mats["stone"], mats["crimson"], mats["gold"], mats["obs"], mats["window"])
@@ -287,10 +290,12 @@ def build_natlan(preview_dir: Path | None) -> None:
             d, _, _ = sp.nearest_info(hp.x, hp.y)
             if d < sp.wall_offset + 22.0 or sp.is_on_pit_apron(hp.x, hp.y, 18.0):
                 continue
-            hz = height_fn(hp.x, hp.y)
+            hz = tgrid.mesh_z(hp.x, hp.y)
             if hz < -1.0 or hz > 44.0:
                 continue
-            hm = wk.xf(Vector((hp.x, hp.y, hz - 0.2)), math.atan2(fwd.y, fwd.x))
+            h_bot = tgrid.min_z(hp.x, hp.y, 10.0) - 7.0
+            hm = wk.xf(Vector((hp.x, hp.y, hz)), math.atan2(fwd.y, fwd.x))
+            wk.add_skirted_base(mid, mats["stone"], 12.2, 9.8, 2.0, h_bot - hz, hm, 0.20)
             mid.add_box(mats["stone"], (12.0, 9.5, 7.5), hm @ Matrix.Translation((0, 0, 3.75)), 0.2)
             mid.add_box(mats["window"], (12.3, 6.5, 2.4), hm @ Matrix.Translation((0, 0, 4.2)))
             mid.add_pagoda_roof(hm, 12.2, 9.8, 7.5, 4.8, mats["crimson"], mats["gold"])
@@ -352,12 +357,12 @@ def build_nodkrai(preview_dir: Path | None) -> None:
 
     def height_fn(x: float, y: float) -> float:
         d_track, t, lat = sp.nearest_info(x, y)
-        if d_track <= sp.wall_offset + 3.0:
-            return -0.08
-        ramp = wk.smoothstep(sp.wall_offset + 3.0, sp.wall_offset + 34.0, d_track)
+        if d_track <= sp.wall_offset + 18.0:
+            return -0.35
+        ramp = wk.smoothstep(sp.wall_offset + 18.0, sp.wall_offset + 52.0, d_track)
         pm = wk.pit_pad_mask(sp, t, lat)
         n = wk.fbm2(x, y)
-        h = max(0.0, 5.5 + n * 12.0) * ramp * pm
+        h = max(0.0, 5.5 + n * 12.0) * ramp * pm - 0.35 * (1.0 - pm)
         dc = math.hypot(x - sp.center.x, y - sp.center.y)
         r_rel = dc - (sp.r_max + 115.0)
         if r_rel > 0.0 and sea_factor(x, y) < 0.1:
@@ -383,7 +388,7 @@ def build_nodkrai(preview_dir: Path | None) -> None:
     core = wk.LayerBatch("nodkrai_core")
     mid = wk.LayerBatch("nodkrai_mid")
     detail = wk.LayerBatch("nodkrai_detail")
-    wk.build_terrain_mesh(
+    tgrid = wk.build_terrain_mesh(
         core, sp, height_fn, 7.6, mats["grass"], mats["cliff"],
         water_rect=(sea_c.x - sea_rx, sea_c.y - sea_ry, sea_c.x + sea_rx, sea_c.y + sea_ry),
         water_z=-0.06, water_mat=mats["water"], size=1850.0, n=124,
@@ -472,11 +477,11 @@ def build_snezhnaya(preview_dir: Path | None) -> None:
 
     def height_fn(x: float, y: float) -> float:
         d_track, t, lat = sp.nearest_info(x, y)
-        if d_track <= sp.wall_offset + 3.0:
-            return -0.08
-        ramp = wk.smoothstep(sp.wall_offset + 3.0, sp.wall_offset + 36.0, d_track)
+        if d_track <= sp.wall_offset + 18.0:
+            return -0.35
+        ramp = wk.smoothstep(sp.wall_offset + 18.0, sp.wall_offset + 52.0, d_track)
         pm = wk.pit_pad_mask(sp, t, lat)
-        h = max(0.0, 4.5 + wk.fbm2(x, y) * 10.5) * ramp * pm
+        h = max(0.0, 4.5 + wk.fbm2(x, y) * 10.5) * ramp * pm - 0.35 * (1.0 - pm)
         dc = math.hypot(x - sp.center.x, y - sp.center.y)
         r_rel = dc - (sp.r_max + 95.0)
         if r_rel > 0.0:
@@ -500,7 +505,7 @@ def build_snezhnaya(preview_dir: Path | None) -> None:
     core = wk.LayerBatch("snezhnaya_core")
     mid = wk.LayerBatch("snezhnaya_mid")
     detail = wk.LayerBatch("snezhnaya_detail")
-    wk.build_terrain_mesh(core, sp, height_fn, 7.6, mats["grass"], mats["cliff"], size=1850.0, n=124)
+    tgrid = wk.build_terrain_mesh(core, sp, height_fn, 7.6, mats["grass"], mats["cliff"], size=1850.0, n=124)
 
     wk.add_themed_pit_complex(core, sp, mats["white"], mats["brick"], mats["gold"], mats["steel"], mats["window"])
     for gt, side, glen in [(0.015, -1.0, 68.0), (0.085, -1.0, 44.0), (0.91, -1.0, 40.0)]:
@@ -510,8 +515,11 @@ def build_snezhnaya(preview_dir: Path | None) -> None:
         yaw = math.atan2(fwd.y, fwd.x) - math.pi * 0.5 + (math.pi if side > 0 else 0.0)
         wk.add_themed_grandstand(core, gp, yaw, glen, mats["white"], mats["steel"], mats["brick"])
 
-    # Zapolyarny Imperial Cathedral with 9 gilded & emerald onion domes!
-    cm = wk.xf(Vector((cath_c.x, cath_c.y, max(0.0, height_fn(cath_c.x, cath_c.y)))), 0.12)
+    # Zapolyarny Imperial Cathedral grounded deeply into winter valley!
+    cz_c = tgrid.mesh_z(cath_c.x, cath_c.y)
+    c_bot = tgrid.min_z(cath_c.x, cath_c.y, 44.0) - 10.0
+    cm = wk.xf(Vector((cath_c.x, cath_c.y, cz_c)), 0.12)
+    wk.add_skirted_base(core, mats["brick"], 78.0, 46.0, 4.0, c_bot - cz_c, cm, 0.14)
     core.add_box(mats["brick"], (76.0, 44.0, 32.0), cm @ Matrix.Translation((0, 0, 16.0)), 0.14)
     core.add_box(mats["white"], (78.0, 46.0, 4.5), cm @ Matrix.Translation((0, 0, 33.0)), 0.16)
     core.add_box(mats["window"], (68.0, 44.6, 6.2), cm @ Matrix.Translation((0, 0, 17.5)))
@@ -555,11 +563,13 @@ def build_snezhnaya(preview_dir: Path | None) -> None:
                 continue
             if any(math.hypot(hp.x - bx, hp.y - by) < 18.0 for bx, by, _ in bldg_fps):
                 continue
-            hz = height_fn(hp.x, hp.y)
+            hz = tgrid.mesh_z(hp.x, hp.y)
             if hz > 36.0:
                 continue
-            hm = wk.xf(Vector((hp.x, hp.y, hz - 0.15)), math.atan2(fwd.y, fwd.x))
+            h_bot = tgrid.min_z(hp.x, hp.y, 11.0) - 6.0
+            hm = wk.xf(Vector((hp.x, hp.y, hz)), math.atan2(fwd.y, fwd.x))
             hw, hd, hh = rng.uniform(11.0, 16.5), rng.uniform(9.5, 13.0), rng.uniform(10.0, 18.0)
+            wk.add_skirted_base(mid, mats["white"], hw + 0.6, hd + 0.6, 2.0, h_bot - hz, hm, 0.18)
             mid.add_box(mats["brick"] if rng.random() < 0.5 else mats["white"], (hw, hd, hh), hm @ Matrix.Translation((0, 0, hh * 0.5)), 0.18)
             mid.add_box(mats["window"], (hw + 0.35, hd * 0.72, 3.2), hm @ Matrix.Translation((0, 0, hh * 0.55)))
             mid.add_gable_roof(hm, hw, hd, hh, 4.4, mats["white"], mats["steel"], mats["white"])

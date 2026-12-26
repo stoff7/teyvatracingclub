@@ -124,19 +124,57 @@ class TrackSpline:
 
 
 def pit_pad_mask(spline: TrackSpline, t: float, lat: float) -> float:
-    """Smooth mask (0 on pit apron, 1 far away) to prevent hard cliff steps beside the pit complex."""
-    if t >= 0.84 or t <= 0.16:
-        t_dist = min(abs(t - 1.0) if t >= 0.5 else t, 0.16)
-        t_fade = max(0.0, min(1.0, (0.16 - t_dist) / 0.04))
+    """Smooth flat plaza mask (0 around grandstands + pit complex, 1 far away) to prevent hill clipping."""
+    if t >= 0.83 or t <= 0.17:
+        t_dist = min(abs(t - 1.0) if t >= 0.5 else t, 0.17)
+        t_fade = max(0.0, min(1.0, (0.17 - t_dist) / 0.045))
         lat_excess = 0.0
-        if lat < -24.0:
-            lat_excess = -24.0 - lat
-        elif lat > 44.0:
-            lat_excess = lat - 44.0
-        lat_fade = max(0.0, min(1.0, 1.0 - lat_excess / 38.0))
+        if lat < -42.0:
+            lat_excess = -42.0 - lat
+        elif lat > 56.0:
+            lat_excess = lat - 56.0
+        lat_fade = max(0.0, min(1.0, 1.0 - lat_excess / 34.0))
         lat_fade = lat_fade * lat_fade * (3.0 - 2.0 * lat_fade)
         return 1.0 - t_fade * lat_fade
     return 1.0
+
+
+class TerrainGrid:
+    """Exact bilinear sampler matching the exported terrain mesh so NOTHING floats or sinks."""
+    def __init__(self, cx: float, cy: float, size: float, n: int, gz: list[list[float]]) -> None:
+        self.cx = cx
+        self.cy = cy
+        self.size = size
+        self.half = size * 0.5
+        self.n = n
+        self.gz = gz
+
+    def mesh_z(self, x: float, y: float) -> float:
+        fx = max(0.0, min(float(self.n), (x - (self.cx - self.half)) / self.size * self.n))
+        fy = max(0.0, min(float(self.n), (y - (self.cy - self.half)) / self.size * self.n))
+        i0 = min(self.n - 1, int(fx))
+        j0 = min(self.n - 1, int(fy))
+        tx = fx - i0
+        ty = fy - j0
+        z00 = self.gz[j0][i0]
+        z10 = self.gz[j0][i0 + 1]
+        z01 = self.gz[j0 + 1][i0]
+        z11 = self.gz[j0 + 1][i0 + 1]
+        return (z00 * (1 - tx) + z10 * tx) * (1 - ty) + (z01 * (1 - tx) + z11 * tx) * ty
+
+    def min_z(self, x: float, y: float, radius: float = 8.0) -> float:
+        m = self.mesh_z(x, y)
+        for k in range(8):
+            a = k * (math.tau / 8.0)
+            z = self.mesh_z(x + math.cos(a) * radius, y + math.sin(a) * radius)
+            if z < m:
+                m = z
+        return m
+
+
+def add_skirted_base(batch: LayerBatch, mat: bpy.types.Material, w: float, d: float, top_z: float, bot_z: float, m: Matrix, uv_scale: float = 0.22) -> None:
+    h = max(0.5, top_z - bot_z)
+    batch.add_box(mat, (w, d, h), m @ Matrix.Translation((0.0, 0.0, bot_z + h * 0.5)), uv_scale)
 
 
 def smoothstep(edge0: float, edge1: float, x: float) -> float:
@@ -423,11 +461,13 @@ class LayerBatch:
         mat_dome: bpy.types.Material,
         mat_gold: bpy.types.Material,
     ) -> None:
-        # Bulbous Russian imperial onion dome + gilded spire & finial
-        self.add_icosphere(mat_dome, radius, (1.0, 1.0, 1.18), m @ Matrix.Translation((0.0, 0.0, radius * 0.75)), subdiv=2, crag=0.0)
-        self.add_cyl(mat_dome, radius * 0.82, radius * 0.08, height * 0.72, 10, m @ Matrix.Translation((0.0, 0.0, radius * 1.35 + height * 0.34)), 0.2)
-        self.add_cyl(mat_gold, radius * 0.10, 0.05, height * 0.42, 6, m @ Matrix.Translation((0.0, 0.0, radius * 1.35 + height * 0.86)), 0.3)
-        self.add_icosphere(mat_gold, radius * 0.16, (1, 1, 1), m @ Matrix.Translation((0.0, 0.0, radius * 1.35 + height * 1.06)), subdiv=1, crag=0.0)
+        # Solid cylindrical drum collar so the dome NEVER looks like a floating egg!
+        drum_h = radius * 0.45
+        self.add_cyl(mat_dome, radius * 0.90, radius * 0.94, drum_h, 12, m @ Matrix.Translation((0.0, 0.0, drum_h * 0.42)), 0.2)
+        self.add_icosphere(mat_dome, radius, (1.0, 1.0, 1.05), m @ Matrix.Translation((0.0, 0.0, radius * 0.50)), subdiv=2, crag=0.0)
+        self.add_cyl(mat_dome, radius * 0.78, radius * 0.08, height * 0.65, 10, m @ Matrix.Translation((0.0, 0.0, radius * 1.05 + height * 0.30)), 0.2)
+        self.add_cyl(mat_gold, radius * 0.10, 0.05, height * 0.40, 6, m @ Matrix.Translation((0.0, 0.0, radius * 1.05 + height * 0.78)), 0.3)
+        self.add_icosphere(mat_gold, radius * 0.16, (1, 1, 1), m @ Matrix.Translation((0.0, 0.0, radius * 1.05 + height * 0.98)), subdiv=1, crag=0.0)
 
     def add_floodlight_tower(
         self,
@@ -611,6 +651,7 @@ def build_terrain_mesh(
         ))
         for lp in f.loops:
             lp[uvw].uv = (lp.vert.co.x * 0.04, lp.vert.co.y * 0.04)
+    return TerrainGrid(cx, cy, size, n, gz)
 
 
 def add_themed_pit_complex(
@@ -625,7 +666,8 @@ def add_themed_pit_complex(
 ) -> None:
     p0, fwd, right = spline.sample_at_t(0.992)
     yaw = math.atan2(fwd.y, fwd.x) - math.pi * 0.5
-    pos = p0 + right * 33.5
+    # Positioned at lat=+39.5m (x=+33.1..+45.9m) — cleanly behind Godot PitGarage_* boxes (x=+24..+30m)!
+    pos = p0 + right * 39.5
     pos.z = 0.0
     m = xf(pos, yaw, 1.0)
     length = 80.0
@@ -659,6 +701,8 @@ def add_themed_grandstand(
     pagoda: bool = False,
 ) -> None:
     m = xf(pos, yaw, 1.0)
+    # Deep foundation skirt (-4.0m) so grandstands never show gaps at terrain transitions
+    batch.add_box(base_mat, (9.8, length + 0.6, 4.0), m @ Matrix.Translation((-0.3, 0, -2.0)), 0.20)
     for tier in range(5):
         x = -float(tier) * 1.55 + 3.0
         h = 1.2 + float(tier) * 1.15

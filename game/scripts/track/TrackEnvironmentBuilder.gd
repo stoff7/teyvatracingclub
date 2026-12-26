@@ -20,7 +20,7 @@ static func build_f1_trackside_only(
 	var center: Vector2 = bounds["center"]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(abs(track.track_id.hash())) + 7331
-	_build_f1_furniture(track, scenery_root, offtrack_root, wo, track_len, accent_col, secondary_col, false)
+	_build_f1_furniture(track, scenery_root, offtrack_root, wo, track_len, accent_col, secondary_col, false, false)
 	var time_of_day := str(track.track_config.get("time_of_day", "day"))
 	if time_of_day in ["night", "dusk", "dawn"]:
 		_build_sky_features(offtrack_root, str(track.track_config.get("biome", track.track_id)), track.track_config, center, rng, false)
@@ -116,7 +116,8 @@ static func _build_f1_furniture(
 	track_len: float,
 	accent_col: Color,
 	secondary_col: Color,
-	include_jumbotrons: bool = true
+	include_jumbotrons: bool = true,
+	include_side_grandstands: bool = true
 ) -> void:
 	var tire_xfs: Array[Transform3D] = []
 	var tire_cols: Array[Color] = []
@@ -343,50 +344,51 @@ static func _build_f1_furniture(
 			scenery_root.add_child(jb)
 
 	# 5. Дополнительные зрительские трибуны в зрелищных секторах
-	var stand_mat := track._make_mat(Color("#1E293B"), 0.8)
-	var seat_palette: Array[Color] = [accent_col, secondary_col, Color("#38BDF8"), Color("#FACC15"), Color("#F8FAFC")]
-	for si: int in range(3):
-		var t: float = float([0.27, 0.54, 0.75][si])
-		var res := track._try_make_prop_transform(t, -1.0 if (si % 2 == 0) else 1.0, wo + 18.5, wo + 13.5)
-		if not bool(res["ok"]):
-			continue
-		var xf := res["xf"] as Transform3D
-		if not _is_safe_offtrack(track, xf.origin, wo + 13.5):
-			continue
-		var side_sign := float(res["side"])
-		var stand := Node3D.new()
-		stand.name = "SideGrandstand_%d" % si
-		stand.transform = xf
-		if side_sign > 0.0:
-			stand.rotate_object_local(Vector3.UP, PI)
-		for tier: int in range(4):
-			var tx := -float(tier) * 1.45 + 2.2
-			var th := 1.1 + float(tier) * 1.15
-			track._add_box_part(stand, Vector3(1.5, th, 42.0), Vector3(tx, th * 0.5, 0.0), stand_mat)
-		track._add_box_part(stand, Vector3(9.0, 0.55, 44.0), Vector3(0.0, 6.4, 0.0), roof_mat)
-		var smm := MultiMesh.new()
-		smm.transform_format = MultiMesh.TRANSFORM_3D
-		smm.use_colors = true
-		var smesh := BoxMesh.new()
-		smesh.size = Vector3(0.42, 0.85, 0.42)
-		smm.mesh = smesh
-		smm.instance_count = 80
-		for k: int in range(80):
-			var r_idx := k % 4
-			var c_idx := k / 4
-			var sx := -float(r_idx) * 1.45 + 2.2
-			var sy := 1.1 + float(r_idx) * 1.15 + 0.42
-			var sz := -19.0 + float(c_idx) * 2.0
-			smm.set_instance_transform(k, Transform3D(Basis.IDENTITY, Vector3(sx, sy, sz)))
-			smm.set_instance_color(k, seat_palette[(k * 5 + si) % seat_palette.size()])
-		var smmi := MultiMeshInstance3D.new()
-		smmi.multimesh = smm
-		var smat := StandardMaterial3D.new()
-		smat.vertex_color_use_as_albedo = true
-		smat.roughness = 0.78
-		smmi.material_override = smat
-		stand.add_child(smmi)
-		scenery_root.add_child(stand)
+	if include_side_grandstands:
+		var stand_mat := track._make_mat(Color("#1E293B"), 0.8)
+		var seat_palette: Array[Color] = [accent_col, secondary_col, Color("#38BDF8"), Color("#FACC15"), Color("#F8FAFC")]
+		for si: int in range(3):
+			var t: float = float([0.27, 0.54, 0.75][si])
+			var res := track._try_make_prop_transform(t, -1.0 if (si % 2 == 0) else 1.0, wo + 18.5, wo + 13.5)
+			if not bool(res["ok"]):
+				continue
+			var xf := res["xf"] as Transform3D
+			if not _is_safe_offtrack(track, xf.origin, wo + 13.5):
+				continue
+			var side_sign := float(res["side"])
+			var stand := Node3D.new()
+			stand.name = "SideGrandstand_%d" % si
+			stand.transform = xf
+			if side_sign > 0.0:
+				stand.rotate_object_local(Vector3.UP, PI)
+			for tier: int in range(4):
+				var tx := -float(tier) * 1.45 + 2.2
+				var th := 1.1 + float(tier) * 1.15
+				track._add_box_part(stand, Vector3(1.5, th, 42.0), Vector3(tx, th * 0.5, 0.0), stand_mat)
+			track._add_box_part(stand, Vector3(9.0, 0.55, 44.0), Vector3(0.0, 6.4, 0.0), roof_mat)
+			var smm := MultiMesh.new()
+			smm.transform_format = MultiMesh.TRANSFORM_3D
+			smm.use_colors = true
+			var smesh := BoxMesh.new()
+			smesh.size = Vector3(0.42, 0.85, 0.42)
+			smm.mesh = smesh
+			smm.instance_count = 80
+			for k: int in range(80):
+				var r_idx := k % 4
+				var c_idx := k / 4
+				var sx := -float(r_idx) * 1.45 + 2.2
+				var sy := 1.1 + float(r_idx) * 1.15 + 0.42
+				var sz := -19.0 + float(c_idx) * 2.0
+				smm.set_instance_transform(k, Transform3D(Basis.IDENTITY, Vector3(sx, sy, sz)))
+				smm.set_instance_color(k, seat_palette[(k * 5 + si) % seat_palette.size()])
+			var smmi := MultiMeshInstance3D.new()
+			smmi.multimesh = smm
+			var smat := StandardMaterial3D.new()
+			smat.vertex_color_use_as_albedo = true
+			smat.roughness = 0.78
+			smmi.material_override = smat
+			stand.add_child(smmi)
+			scenery_root.add_child(stand)
 
 
 # ---------------------------------------------------------------------------
