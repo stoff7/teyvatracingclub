@@ -46,13 +46,13 @@ RequestExecutionLevel user
 !insertmacro MUI_LANGUAGE "Russian"
 
 ; --- PE Version Info ---
-VIProductVersion "1.0.0.0"
+VIProductVersion "1.2.0.0"
 VIAddVersionKey /LANG=${LANG_RUSSIAN} "ProductName" "Teyvat Racing Club"
 VIAddVersionKey /LANG=${LANG_RUSSIAN} "FileDescription" "Установщик Teyvat Racing Club"
 VIAddVersionKey /LANG=${LANG_RUSSIAN} "CompanyName" "Teyvat Racing Club"
 VIAddVersionKey /LANG=${LANG_RUSSIAN} "LegalCopyright" "Подарок от Тайного Санты на Новый год"
-VIAddVersionKey /LANG=${LANG_RUSSIAN} "FileVersion" "1.0.0.0"
-VIAddVersionKey /LANG=${LANG_RUSSIAN} "ProductVersion" "1.0.0.0"
+VIAddVersionKey /LANG=${LANG_RUSSIAN} "FileVersion" "1.2.0.0"
+VIAddVersionKey /LANG=${LANG_RUSSIAN} "ProductVersion" "1.2.0.0"
 
 ; --- Sections ---
 Section "Teyvat Racing Club (обязательно)" SecMain
@@ -66,7 +66,7 @@ Section "Teyvat Racing Club (обязательно)" SecMain
     WriteRegStr HKCU "Software\TeyvatRacingClub" "InstallDir" "$INSTDIR"
 
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TeyvatRacingClub" "DisplayName" "Teyvat Racing Club"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TeyvatRacingClub" "DisplayVersion" "1.0.0"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TeyvatRacingClub" "DisplayVersion" "1.2.0"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TeyvatRacingClub" "Publisher" "Teyvat Racing Club"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TeyvatRacingClub" "DisplayIcon" "$INSTDIR\TeyvatRacingClub.ico"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TeyvatRacingClub" "InstallLocation" "$INSTDIR"

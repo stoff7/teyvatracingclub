@@ -21,9 +21,17 @@
   ```bash
   HOME=/tmp/godot_home godot --headless --path game --quit
   ```
-- Запуск полного набора автотестов (JSON, 9 трасс, физика, ИИ, стюард, аудио мотора, ВН, сохранения, сцены):
+- Запуск полного набора автотестов (JSON, 9 трасс, бюджеты Tier A, физика, ИИ, стюард, аудио мотора, ВН, сохранения, сцены):
   ```bash
   HOME=/tmp/godot_home godot --headless --path game --script res://tests/validate_project.gd
+  ```
+- GPU-захват скриншотов и метрик по трассам (вне песочницы на macOS):
+  ```bash
+  godot --path game --resolution 1280x720 --script res://tests/capture_track_shots.gd -- all after
+  ```
+- Обновление 1K CC0 PBR-текстур с Poly Haven:
+  ```bash
+  python3 tools/assets/fetch_cc0_assets.py --size 1024 --skip-hdri
   ```
 
 ## Сборка под Windows x64 (`build/`)

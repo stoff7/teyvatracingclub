@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Fetch CC0 3D PBR textures and HDRI skies from the Poly Haven Public API.
 
-Downloads optimized 512x512 JPG PBR sets (albedo/normal/roughness) into
-game/assets/3d/textures/<slot>/ and 1K .hdr skies into game/assets/3d/hdri/,
+Downloads optimized PBR sets (albedo/normal/roughness, default 1024x1024 JPG)
+into game/assets/3d/textures/<slot>/ and 1K .hdr skies into game/assets/3d/hdri/,
 and writes a manifest to tools/assets/cc0_manifest.json for CREDITS.md.
 
 Usage:
-  python3 tools/assets/fetch_cc0_assets.py
+  python3 tools/assets/fetch_cc0_assets.py [--size 1024] [--only rock_generic,dirt_dry] [--force] [--skip-hdri]
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import time
@@ -54,17 +55,11 @@ def download_bytes(url: str, retries: int = 3) -> bytes:
     raise RuntimeError(f"Download failed for {url}: {last_exc}")
 
 
-def pick_asset(catalog: dict[str, Any], preferred: list[str], keywords: list[str]) -> str | None:
+def pick_asset(catalog: dict[str, Any], preferred: list[str], folder: str) -> str:
     for slug in preferred:
         if slug in catalog:
             return slug
-    # Fallback keyword match on slug or name
-    for kw in keywords:
-        for slug, info in catalog.items():
-            hay = (slug + " " + str(info.get("name", "")) + " " + " ".join(info.get("tags", []))).lower()
-            if kw in hay:
-                return slug
-    return None
+    raise RuntimeError(f"None of the preferred Poly Haven slugs exist for '{folder}': {preferred}")
 
 
 def pick_tex_map(files_json: dict[str, Any], slot_names: list[str]) -> str | None:
@@ -81,7 +76,7 @@ def pick_tex_map(files_json: dict[str, Any], slot_names: list[str]) -> str | Non
     return None
 
 
-def save_resized_jpg(raw: bytes, out_path: Path, size: int = 512, quality: int = 84) -> None:
+def save_resized_jpg(raw: bytes, out_path: Path, size: int = 1024, quality: int = 86) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img = Image.open(BytesIO(raw))
     if img.mode not in ("RGB", "L"):
@@ -93,29 +88,42 @@ def save_resized_jpg(raw: bytes, out_path: Path, size: int = 512, quality: int =
     img.save(out_path, format="JPEG", quality=quality, optimize=True)
 
 
-def fetch_textures(manifest: dict[str, Any]) -> None:
-    print("Fetching Poly Haven texture catalog...")
+def fetch_textures(
+    manifest: dict[str, Any],
+    size: int = 1024,
+    only: set[str] | None = None,
+    force: bool = False,
+    existing_textures: dict[str, dict[str, Any]] | None = None,
+) -> None:
+    print(f"Fetching Poly Haven texture catalog (target size={size}px)...")
     catalog = api_get_json("https://api.polyhaven.com/assets?type=textures")
 
-    targets: list[tuple[str, list[str], list[str]]] = [
-        ("asphalt", ["asphalt_02", "asphalt_04", "asphalt_track", "clean_asphalt"], ["asphalt", "tarmac"]),
-        ("runoff", ["gravel_road", "gravel_ground_01", "fine_gravel"], ["gravel", "pebble"]),
-        ("ground_mondstadt", ["aerial_grass_rock", "grass_medium_01", "forrest_ground_01", "sparse_grass"], ["grass", "meadow"]),
-        ("ground_liyue", ["brown_mud_leaves_01", "rocky_terrain_02", "dry_ground_01"], ["mud_leaves", "ochre", "earth"]),
-        ("ground_inazuma", ["mossy_ground_01", "forest_ground_04", "dark_rock_01"], ["moss", "slate"]),
-        ("ground_sumeru_forest", ["forest_leaves_02", "leaves_forest_ground", "forest_ground_04"], ["forest_leaves", "jungle"]),
-        ("ground_sumeru_desert", ["sand_01", "desert_sand_01", "beach_sand"], ["sand", "dune"]),
-        ("ground_fontaine", ["cobblestone_floor_04", "cobblestone_pavement", "square_floor"], ["cobblestone", "pavement"]),
-        ("ground_natlan", ["red_sand", "red_laterite_soil_stones", "rock_face_03"], ["red_sand", "laterite", "terracotta"]),
-        ("ground_nodkrai", ["rock_ground_02", "coastal_cliff_02", "snow_02"], ["coastal", "slate"]),
-        ("ground_snezhnaya", ["snow_02", "snow_03", "snow_01"], ["snow"]),
+    targets: list[tuple[str, list[str]]] = [
+        ("asphalt", ["asphalt_02", "asphalt_04", "asphalt_track", "clean_asphalt"]),
+        ("runoff", ["gravel_road", "gravel_ground_01", "fine_gravel"]),
+        ("ground_mondstadt", ["aerial_grass_rock", "grass_medium_01", "forrest_ground_01", "sparse_grass"]),
+        ("ground_liyue", ["brown_mud_leaves_01", "rocky_terrain_02", "dry_ground_01"]),
+        ("ground_inazuma", ["forest_ground_04", "mossy_ground_01", "dark_rock_01"]),
+        ("ground_sumeru_forest", ["forest_leaves_02", "leaves_forest_ground", "forest_ground_04"]),
+        ("ground_sumeru_desert", ["sand_01", "desert_sand_01", "beach_sand"]),
+        ("ground_fontaine", ["cobblestone_floor_04", "cobblestone_pavement", "square_floor"]),
+        ("ground_natlan", ["red_sand", "red_laterite_soil_stones", "rock_face_03"]),
+        ("ground_nodkrai", ["rock_ground_02", "coastal_cliff_02", "snow_02"]),
+        ("ground_snezhnaya", ["snow_02", "snow_03", "snow_01"]),
+        # Tier A shared terrain splat layers
+        ("rock_generic", ["rock_face_03", "rocky_terrain_02"]),
+        ("dirt_dry", ["dry_ground_01", "brown_mud_02", "brown_mud_01"]),
+        ("forest_floor", ["forest_ground_04", "forest_leaves_02"]),
+        ("meadow_grass", ["grass_medium_01", "aerial_grass_rock"]),
+        ("snow_rock", ["snow_02", "rock_ground_02"]),
     ]
 
-    for folder, preferred, keywords in targets:
-        slug = pick_asset(catalog, preferred, keywords)
-        if not slug:
-            print(f"  [SKIP] {folder}: no matching Poly Haven texture")
+    for folder, preferred in targets:
+        if only and folder not in only:
+            if existing_textures and folder in existing_textures:
+                manifest["textures"].append(existing_textures[folder])
             continue
+        slug = pick_asset(catalog, preferred, folder)
         files_json = api_get_json(f"https://api.polyhaven.com/files/{slug}")
         info = catalog.get(slug, {})
         authors = list((info.get("authors") or {}).keys()) if isinstance(info.get("authors"), dict) else []
@@ -130,17 +138,22 @@ def fetch_textures(manifest: dict[str, Any]) -> None:
             if not url:
                 continue
             target_file = out_dir / f"{slot_name}.jpg"
-            if target_file.exists() and target_file.stat().st_size > 1024:
-                saved_slots.append(slot_name)
-                continue
+            if not force and target_file.exists() and target_file.stat().st_size > 1024:
+                try:
+                    with Image.open(target_file) as existing_im:
+                        if existing_im.size[0] >= size:
+                            saved_slots.append(slot_name)
+                            continue
+                except Exception:
+                    pass
             try:
                 raw = download_bytes(url)
-                save_resized_jpg(raw, target_file, size=512, quality=84)
+                save_resized_jpg(raw, target_file, size=size, quality=86)
                 saved_slots.append(slot_name)
             except Exception as exc:
                 print(f"    [WARN] {folder}/{slot_name}: {exc}")
 
-        print(f"  [OK] {folder} <- polyhaven/{slug} ({', '.join(saved_slots)})")
+        print(f"  [OK] {folder} <- polyhaven/{slug} ({', '.join(saved_slots)}, {size}px)")
         manifest["textures"].append({
             "folder": folder,
             "slug": slug,
@@ -148,6 +161,7 @@ def fetch_textures(manifest: dict[str, Any]) -> None:
             "authors": authors,
             "license": "CC0",
             "slots": saved_slots,
+            "size": size,
         })
 
 
@@ -165,10 +179,11 @@ def fetch_hdris(manifest: dict[str, Any]) -> None:
     ]
 
     HDRI_ROOT.mkdir(parents=True, exist_ok=True)
-    for stem, preferred, keywords in targets:
-        slug = pick_asset(catalog, preferred, keywords)
-        if not slug:
-            print(f"  [SKIP] hdri/{stem}: no matching Poly Haven HDRI")
+    for stem, preferred, _keywords in targets:
+        try:
+            slug = pick_asset(catalog, preferred, f"hdri/{stem}")
+        except RuntimeError as exc:
+            print(f"  [SKIP] {exc}")
             continue
         files_json = api_get_json(f"https://api.polyhaven.com/files/{slug}")
         hdr_node = files_json.get("hdri", {})
@@ -204,9 +219,33 @@ def fetch_hdris(manifest: dict[str, Any]) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Fetch CC0 PBR textures & HDRIs from Poly Haven")
+    parser.add_argument("--size", type=int, default=1024, help="Target square JPG resolution (default: 1024)")
+    parser.add_argument("--only", type=str, default="", help="Comma-separated texture folder names to fetch")
+    parser.add_argument("--force", action="store_true", help="Re-download even if existing file meets --size")
+    parser.add_argument("--skip-hdri", action="store_true", help="Preserve existing HDRI entries in manifest")
+    args = parser.parse_args()
+
+    only = {s.strip() for s in args.only.split(",") if s.strip()} if args.only else None
+    old_manifest: dict[str, Any] = {}
+    if MANIFEST_PATH.exists():
+        try:
+            old_manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            old_manifest = {}
+    existing_textures = {
+        str(entry["folder"]): entry
+        for entry in old_manifest.get("textures", [])
+        if isinstance(entry, dict) and entry.get("folder")
+    }
+
     manifest: dict[str, Any] = {"textures": [], "hdris": []}
-    fetch_textures(manifest)
-    fetch_hdris(manifest)
+    fetch_textures(manifest, size=args.size, only=only, force=args.force, existing_textures=existing_textures)
+    if args.skip_hdri:
+        manifest["hdris"] = old_manifest.get("hdris", [])
+        print(f"Skipping HDRIs (preserved {len(manifest['hdris'])} manifest entries).")
+    else:
+        fetch_hdris(manifest)
     MANIFEST_PATH.parent.mkdir(parents=True, exist_ok=True)
     MANIFEST_PATH.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Wrote manifest: {MANIFEST_PATH}")

@@ -459,8 +459,11 @@ class LayerBatch:
             mesh = bpy.data.meshes.new(f"{self.name}_{mat_name}")
             bm.to_mesh(mesh)
             bm.free()
-            smooth = mat_name in ("MW_Grass", "MW_Water", "MW_Sail", "MW_Bark")
+            smooth = mat_name in ("MW_Terrain", "MW_Grass", "MW_Water", "MW_Sail", "MW_Bark")
             mesh.polygons.foreach_set("use_smooth", [smooth] * len(mesh.polygons))
+            if mesh.color_attributes:
+                mesh.color_attributes.active_color_index = 0
+                mesh.color_attributes.render_color_index = 0
             mesh.update()
             obj = bpy.data.objects.new(f"{self.name}_{mat_name}", mesh)
             obj.data.materials.append(self.mats[mat_name])
@@ -481,6 +484,7 @@ class LayerBatch:
             export_yup=True,
             export_apply=False,
             export_materials="EXPORT",
+            export_vertex_color="ACTIVE",
         )
         return tris, len(objs)
 
@@ -495,13 +499,18 @@ def _xf(pos: Vector, yaw: float = 0.0, scale: float = 1.0) -> Matrix:
 
 def build_terrain_and_water(core: LayerBatch, terrain: MondstadtTerrain, mats: dict[str, bpy.types.Material]) -> None:
     size = 1800.0
-    n = 136
+    n = 150
     half = size * 0.5
     cx, cy = terrain.spline.center.x, terrain.spline.center.y
-    bm_grass = core.bm(mats["grass"])
-    bm_cliff = core.bm(mats["cliff"])
-    uv_g = bm_grass.loops.layers.uv.verify()
-    uv_c = bm_cliff.loops.layers.uv.verify()
+    terrain_mat = bpy.data.materials.get("MW_Terrain")
+    if terrain_mat is None:
+        terrain_mat = mats["grass"].copy()
+        terrain_mat.name = "MW_Terrain"
+    bm_t = core.bm(terrain_mat)
+    uv_t = bm_t.loops.layers.uv.verify()
+    col_t = bm_t.loops.layers.float_color.get("Col")
+    if col_t is None:
+        col_t = bm_t.loops.layers.float_color.new("Col")
 
     grid_z = [[0.0] * (n + 1) for _ in range(n + 1)]
     grid_x = [[0.0] * (n + 1) for _ in range(n + 1)]
@@ -514,43 +523,60 @@ def build_terrain_and_water(core: LayerBatch, terrain: MondstadtTerrain, mats: d
             grid_y[j][i] = y
             grid_z[j][i] = terrain.height_at(x, y)
 
-    vcache_g: dict[tuple[int, int], bmesh.types.BMVert] = {}
-    vcache_c: dict[tuple[int, int], bmesh.types.BMVert] = {}
+    cell = size / float(n)
+    weights = [[(0.0, 0.0, 0.5)] * (n + 1) for _ in range(n + 1)]
+    for j in range(n + 1):
+        jm, jp = max(0, j - 1), min(n, j + 1)
+        dy_span = float(jp - jm) * cell
+        for i in range(n + 1):
+            im, ip = max(0, i - 1), min(n, i + 1)
+            dx_span = float(ip - im) * cell
+            x, y = grid_x[j][i], grid_y[j][i]
+            dzdx = (grid_z[j][ip] - grid_z[j][im]) / dx_span
+            dzdy = (grid_z[jp][i] - grid_z[jm][i]) / dy_span
+            slope = math.hypot(dzdx, dzdy)
+            alt_bias = 0.16 * wk.smoothstep(85.0, 130.0, grid_z[j][i])
+            r = wk.smoothstep(0.26, 0.58, slope + alt_bias + 0.08 * wk.fbm2(x * 0.02, y * 0.02))
+            d_tr, _, _ = terrain.spline.nearest_info(x, y)
+            g = 1.0 - wk.smoothstep(terrain.spline.wall_offset + 6.0, terrain.spline.wall_offset + 28.0, d_tr + 6.0 * wk.fbm2(x * 0.05, y * 0.05))
+            b = max(0.0, min(1.0, 0.5 + 0.5 * wk.fbm2(x * 0.004, y * 0.004)))
+            weights[j][i] = (r, g, b)
 
-    def get_v(cache, bm, i, j):
-        k = (i, j)
-        if k not in cache:
-            cache[k] = bm.verts.new((grid_x[j][i], grid_y[j][i], grid_z[j][i]))
-        return cache[k]
-
+    vt = [[bm_t.verts.new((grid_x[j][i], grid_y[j][i], grid_z[j][i])) for i in range(n + 1)] for j in range(n + 1)]
     for j in range(n):
         for i in range(n):
-            z00, z10, z11, z01 = grid_z[j][i], grid_z[j][i + 1], grid_z[j + 1][i + 1], grid_z[j + 1][i]
-            dz = max(z00, z10, z11, z01) - min(z00, z10, z11, z01)
-            avg_z = (z00 + z10 + z11 + z01) * 0.25
-            is_rock = (dz > 7.8) or (avg_z > 95.0 and dz > 4.5)
-            bm_t, cache_t, uv_t = (bm_cliff, vcache_c, uv_c) if is_rock else (bm_grass, vcache_g, uv_g)
-            va = get_v(cache_t, bm_t, i, j)
-            vb = get_v(cache_t, bm_t, i + 1, j)
-            vc = get_v(cache_t, bm_t, i + 1, j + 1)
-            vd = get_v(cache_t, bm_t, i, j + 1)
-            f = bm_t.faces.new((va, vb, vc, vd))
-            scale_uv = 0.032 if is_rock else 0.025
-            for loop in f.loops:
-                loop[uv_t].uv = (loop.vert.co.x * scale_uv, loop.vert.co.y * scale_uv)
+            coords_ij = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+            f = bm_t.faces.new([vt[jj][ii] for ii, jj in coords_ij])
+            for lp, (ii, jj) in zip(f.loops, coords_ij):
+                lp[uv_t].uv = (lp.vert.co.x * 0.025, lp.vert.co.y * 0.025)
+                r, g, b = weights[jj][ii]
+                lp[col_t] = (r, g, b, 1.0)
 
-    # Cider Lake water surface
+    # Cider Lake water surface (masked grid so water never bleeds onto track/pit!)
     water_bm = core.bm(mats["water"])
     uv_w = water_bm.loops.layers.uv.verify()
     lx, ly = terrain.lake_center.x, terrain.lake_center.y
     w_rx, w_ry = terrain.lake_rx + 18.0, terrain.lake_ry + 18.0
-    v1 = water_bm.verts.new((lx - w_rx, ly - w_ry, -0.02))
-    v2 = water_bm.verts.new((lx + w_rx, ly - w_ry, -0.02))
-    v3 = water_bm.verts.new((lx + w_rx, ly + w_ry, -0.02))
-    v4 = water_bm.verts.new((lx - w_rx, ly + w_ry, -0.02))
-    wf = water_bm.faces.new((v1, v2, v3, v4))
-    for loop in wf.loops:
-        loop[uv_w].uv = (loop.vert.co.x * 0.04, loop.vert.co.y * 0.04)
+    wx0, wy0, wx1, wy1 = lx - w_rx, ly - w_ry, lx + w_rx, ly + w_ry
+    wn = 36
+    dx_w, dy_w = (wx1 - wx0) / float(wn), (wy1 - wy0) / float(wn)
+    wv: dict[tuple[int, int], bmesh.types.BMVert] = {}
+    def get_wv(wi: int, wj: int) -> bmesh.types.BMVert:
+        k = (wi, wj)
+        if k not in wv:
+            wv[k] = water_bm.verts.new((wx0 + wi * dx_w, wy0 + wj * dy_w, -0.02))
+        return wv[k]
+    for wj in range(wn):
+        for wi in range(wn):
+            mx, my = wx0 + (wi + 0.5) * dx_w, wy0 + (wj + 0.5) * dy_w
+            if terrain.lake_factor(mx, my) <= 0.01:
+                continue
+            d_tr, _, _ = terrain.spline.nearest_info(mx, my)
+            if d_tr <= terrain.spline.wall_offset + 18.0 or terrain.spline.is_on_pit_apron(mx, my, 12.0):
+                continue
+            wf = water_bm.faces.new((get_wv(wi, wj), get_wv(wi + 1, wj), get_wv(wi + 1, wj + 1), get_wv(wi, wj + 1)))
+            for lp in wf.loops:
+                lp[uv_w].uv = (lp.vert.co.x * 0.04, lp.vert.co.y * 0.04)
     return wk.TerrainGrid(cx, cy, size, n, grid_z)
 
 
@@ -1150,12 +1176,21 @@ def main() -> None:
         if terrain.lake_factor(sp.x, sp.y) > 0.2:
             add_sailboat(detail, sp, sa + 1.2, mats)
 
-    # Export GPU-instanced CC0 Poly Haven nature & prop scatter table for Godot MultiMeshInstance3D
-    scatter = build_scatter_table(spline, terrain, building_footprints, cottage_spots, rng)
-    SCATTER_OUT.parent.mkdir(parents=True, exist_ok=True)
-    SCATTER_OUT.write_text(json.dumps(scatter, separators=(",", ":")), encoding="utf-8")
-    total_inst = sum(len(v) for v in scatter.values())
-    print(f"  [SCATTER] {SCATTER_OUT.name}: {total_inst} instances across {len(scatter)} species")
+    # Export GPU-instanced CC0 Poly Haven nature & prop scatter table (clustered Tier A)
+    scatter_specs = [
+        ("pine_tree_01",    280, "forest", dict(mask_scale=0.0056, mask_thr=0.42, min_ext=9.0, max_h=64.0, sc_r=(0.92, 1.48), sink=0.42, min_spacing=5.5)),
+        ("fir_tree_01",     220, "forest", dict(mask_scale=0.0058, mask_thr=0.46, min_ext=9.0, max_h=64.0, sc_r=(0.90, 1.42), sink=0.42, min_spacing=5.5)),
+        ("island_tree_01",  200, "grove",  dict(groups=(4, 8), radius=22.0, min_ext=8.5, max_h=56.0, sc_r=(0.90, 1.42), sink=0.38, min_spacing=5.2)),
+        ("tree_small_02",   220, "trackside", dict(band=(10.5, 62.0), min_ext=8.5, max_h=54.0, sc_r=(0.88, 1.38), sink=0.36, min_spacing=5.0)),
+        ("boulder_01",      120, "grove",  dict(groups=(2, 5), radius=10.0, slope_bias=0.8, min_ext=6.5, max_h=68.0, sc_r=(0.85, 2.25), sink=0.48, min_spacing=3.5)),
+        ("shrub_sorrel_01", 200, "trackside", dict(band=(5.5, 42.0), min_ext=5.5, max_h=44.0, sc_r=(0.85, 1.45), sink=0.16, min_spacing=2.2)),
+        ("fern_02",         160, "trackside", dict(band=(5.0, 36.0), min_ext=5.0, max_h=34.0, sc_r=(0.88, 1.50), sink=0.14, min_spacing=1.8)),
+        ("dandelion_01",    140, "trackside", dict(band=(4.8, 30.0), min_ext=4.8, max_h=32.0, sc_r=(0.85, 1.35), sink=0.08, min_spacing=1.5)),
+        ("grass_clump_01",  600, "trackside", dict(band=(4.6, 52.0), min_ext=4.6, max_h=40.0, sc_r=(0.95, 1.65), sink=0.06, min_spacing=1.2)),
+        ("wine_barrel_01",   56, "trackside", dict(band=(5.5, 28.0), min_ext=5.5, max_h=28.0, sc_r=(0.95, 1.15), sink=0.08, min_spacing=1.8)),
+    ]
+    scatter = wk.scatter_species(spline, tgrid, terrain.height_at, scatter_specs, rng, exclude=terrain.lake_factor, bldg_fps=building_footprints)
+    total_inst = wk.export_scatter("mondstadt", scatter, rng)
 
     # Export all 3 layers!
     for batch, fname in [

@@ -204,6 +204,10 @@ func _apply_terrain_shader_recursive(node: Node) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		var nm := String(mi.name)
+		if nm.contains("MW_Terrain") and track_config.has("terrain") and track_config["terrain"] is Dictionary:
+			mi.material_override = TrackMaterialLibrary.get_terrain_splat_material(track_id, track_config["terrain"] as Dictionary, true)
+			mi.set_meta("is_terrain_splat", true)
+			return
 		var is_grass := nm.contains("MW_Grass")
 		var is_cliff := nm.contains("MW_Cliff")
 		if (is_grass or is_cliff) and ResourceLoader.exists("res://assets/shaders/terrain_detail.gdshader"):
@@ -251,12 +255,12 @@ func _is_foliage_species(key: String) -> bool:
 	return key in [
 		"pine_tree_01", "fir_tree_01", "island_tree_01", "tree_small_02",
 		"sakura_tree_01", "autumn_tree_01", "jungle_palm_01", "jungle_canopy_01", "snow_pine_01",
-		"shrub_sorrel_01", "fern_02", "dandelion_01",
+		"shrub_sorrel_01", "fern_02", "dandelion_01", "grass_clump_01",
 	]
 
 
 func _is_small_scatter_species(key: String) -> bool:
-	return key in ["shrub_sorrel_01", "fern_02", "dandelion_01", "wine_barrel_01"]
+	return key in ["shrub_sorrel_01", "fern_02", "dandelion_01", "wine_barrel_01", "grass_clump_01"]
 
 
 func _build_custom_world_scatter(parent: Node3D, tid: String) -> void:
@@ -389,6 +393,11 @@ func _apply_graphics_recursive(
 ) -> void:
 	if node is Node3D and node.has_meta("world_layer"):
 		_apply_world_layer_lod(node as Node3D, landmark_detail, landmark_shadows)
+		for smi: Node in node.find_children("*", "MeshInstance3D", true, false):
+			if bool(smi.get_meta("is_terrain_splat", false)):
+				var mat_s := (smi as MeshInstance3D).material_override
+				if mat_s is ShaderMaterial:
+					(mat_s as ShaderMaterial).set_shader_parameter("rock_triplanar", landmark_detail != "essential")
 		return
 	if node is Node3D and node.has_meta("detail_tier"):
 		var tier := str(node.get_meta("detail_tier"))

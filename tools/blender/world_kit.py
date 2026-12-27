@@ -178,7 +178,10 @@ def add_skirted_base(batch: LayerBatch, mat: bpy.types.Material, w: float, d: fl
 
 
 def smoothstep(edge0: float, edge1: float, x: float) -> float:
-    u = max(0.0, min(1.0, (x - edge0) / max(1e-6, edge1 - edge0)))
+    span = edge1 - edge0
+    if abs(span) < 1e-6:
+        return 1.0 if x >= edge1 else 0.0
+    u = max(0.0, min(1.0, (x - edge0) / span))
     return u * u * (3.0 - 2.0 * u)
 
 
@@ -554,8 +557,11 @@ class LayerBatch:
             mesh = bpy.data.meshes.new(f"{self.name}_{mat_name}")
             bm.to_mesh(mesh)
             bm.free()
-            smooth = mat_name in ("MW_Grass", "MW_Water", "MW_Lava", "MW_Sail", "MW_Dome")
+            smooth = mat_name in ("MW_Terrain", "MW_Grass", "MW_Water", "MW_Lava", "MW_Sail", "MW_Dome")
             mesh.polygons.foreach_set("use_smooth", [smooth] * len(mesh.polygons))
+            if mesh.color_attributes:
+                mesh.color_attributes.active_color_index = 0
+                mesh.color_attributes.render_color_index = 0
             mesh.update()
             obj = bpy.data.objects.new(f"{self.name}_{mat_name}", mesh)
             obj.data.materials.append(self.mats[mat_name])
@@ -578,6 +584,7 @@ class LayerBatch:
             export_yup=True,
             export_apply=False,
             export_materials="EXPORT",
+            export_vertex_color="ACTIVE",
         )
         return tris, len(objs)
 
@@ -598,13 +605,14 @@ def build_terrain_mesh(
     water_mat: bpy.types.Material | None = None,
     size: float = 1800.0,
     n: int = 128,
-) -> None:
+    legacy_split: bool = True,
+    rock_slope_lo: float = 0.24,
+    rock_slope_hi: float = 0.58,
+    detail_fn: Callable[[float, float, float], float] | None = None,
+    water_mask: Callable[[float, float], float] | None = None,
+) -> TerrainGrid:
     half = size * 0.5
     cx, cy = spline.center.x, spline.center.y
-    bm_g = core.bm(grass_mat)
-    bm_c = core.bm(cliff_mat)
-    uv_g = bm_g.loops.layers.uv.verify()
-    uv_c = bm_c.loops.layers.uv.verify()
 
     gx = [[0.0] * (n + 1) for _ in range(n + 1)]
     gy = [[0.0] * (n + 1) for _ in range(n + 1)]
@@ -615,42 +623,121 @@ def build_terrain_mesh(
             x = cx - half + (i / n) * size
             gx[j][i], gy[j][i], gz[j][i] = x, y, height_fn(x, y)
 
-    vg: dict[tuple[int, int], bmesh.types.BMVert] = {}
-    vc: dict[tuple[int, int], bmesh.types.BMVert] = {}
+    if legacy_split:
+        bm_g = core.bm(grass_mat)
+        bm_c = core.bm(cliff_mat)
+        uv_g = bm_g.loops.layers.uv.verify()
+        uv_c = bm_c.loops.layers.uv.verify()
+        vg: dict[tuple[int, int], bmesh.types.BMVert] = {}
+        vc: dict[tuple[int, int], bmesh.types.BMVert] = {}
 
-    def get_v(cache, bm, i, j):
-        k = (i, j)
-        if k not in cache:
-            cache[k] = bm.verts.new((gx[j][i], gy[j][i], gz[j][i]))
-        return cache[k]
+        def get_v(cache, bm, i, j):
+            k = (i, j)
+            if k not in cache:
+                cache[k] = bm.verts.new((gx[j][i], gy[j][i], gz[j][i]))
+            return cache[k]
 
-    for j in range(n):
-        for i in range(n):
-            z00, z10, z11, z01 = gz[j][i], gz[j][i + 1], gz[j + 1][i + 1], gz[j + 1][i]
-            dz = max(z00, z10, z11, z01) - min(z00, z10, z11, z01)
-            is_rock = dz > rock_slope_thresh
-            bm_t, cache_t, uv_t = (bm_c, vc, uv_c) if is_rock else (bm_g, vg, uv_g)
-            va = get_v(cache_t, bm_t, i, j)
-            vb = get_v(cache_t, bm_t, i + 1, j)
-            vc_v = get_v(cache_t, bm_t, i + 1, j + 1)
-            vd = get_v(cache_t, bm_t, i, j + 1)
-            f = bm_t.faces.new((va, vb, vc_v, vd))
-            uv_s = 0.032 if is_rock else 0.025
-            for lp in f.loops:
-                lp[uv_t].uv = (lp.vert.co.x * uv_s, lp.vert.co.y * uv_s)
+        for j in range(n):
+            for i in range(n):
+                z00, z10, z11, z01 = gz[j][i], gz[j][i + 1], gz[j + 1][i + 1], gz[j + 1][i]
+                dz = max(z00, z10, z11, z01) - min(z00, z10, z11, z01)
+                is_rock = dz > rock_slope_thresh
+                bm_t, cache_t, uv_t = (bm_c, vc, uv_c) if is_rock else (bm_g, vg, uv_g)
+                va = get_v(cache_t, bm_t, i, j)
+                vb = get_v(cache_t, bm_t, i + 1, j)
+                vc_v = get_v(cache_t, bm_t, i + 1, j + 1)
+                vd = get_v(cache_t, bm_t, i, j + 1)
+                f = bm_t.faces.new((va, vb, vc_v, vd))
+                uv_s = 0.032 if is_rock else 0.025
+                for lp in f.loops:
+                    lp[uv_t].uv = (lp.vert.co.x * uv_s, lp.vert.co.y * uv_s)
+    else:
+        # Unified splat mesh MW_Terrain with vertex-color weights (COLOR_0):
+        # R = rock (slope + noise), G = detail (trackside/city mask), B = macro variation.
+        terrain_mat = bpy.data.materials.get("MW_Terrain")
+        if terrain_mat is None:
+            terrain_mat = grass_mat.copy()
+            terrain_mat.name = "MW_Terrain"
+        bm_t = core.bm(terrain_mat)
+        uv_t = bm_t.loops.layers.uv.verify()
+        col_t = bm_t.loops.layers.float_color.get("Col")
+        if col_t is None:
+            col_t = bm_t.loops.layers.float_color.new("Col")
+
+        cell = size / float(n)
+        weights = [[(0.0, 0.0, 0.5)] * (n + 1) for _ in range(n + 1)]
+        for j in range(n + 1):
+            jm = max(0, j - 1)
+            jp = min(n, j + 1)
+            dy_span = float(jp - jm) * cell
+            for i in range(n + 1):
+                im = max(0, i - 1)
+                ip = min(n, i + 1)
+                dx_span = float(ip - im) * cell
+                x, y = gx[j][i], gy[j][i]
+                dzdx = (gz[j][ip] - gz[j][im]) / dx_span
+                dzdy = (gz[jp][i] - gz[jm][i]) / dy_span
+                slope = math.hypot(dzdx, dzdy)
+                r = smoothstep(rock_slope_lo, rock_slope_hi, slope + 0.08 * fbm2(x * 0.02, y * 0.02))
+                d_track, _, _ = spline.nearest_info(x, y)
+                g = 1.0 - smoothstep(spline.wall_offset + 6.0, spline.wall_offset + 28.0, d_track + 6.0 * fbm2(x * 0.05, y * 0.05))
+                if detail_fn is not None:
+                    g = max(g, min(1.0, max(0.0, detail_fn(x, y, d_track))))
+                b = max(0.0, min(1.0, 0.5 + 0.5 * fbm2(x * 0.004, y * 0.004)))
+                weights[j][i] = (r, g, b)
+
+        vt: list[list[bmesh.types.BMVert]] = [
+            [bm_t.verts.new((gx[j][i], gy[j][i], gz[j][i])) for i in range(n + 1)]
+            for j in range(n + 1)
+        ]
+        for j in range(n):
+            for i in range(n):
+                coords_ij = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+                f = bm_t.faces.new([vt[jj][ii] for ii, jj in coords_ij])
+                for lp, (ii, jj) in zip(f.loops, coords_ij):
+                    lp[uv_t].uv = (lp.vert.co.x * 0.025, lp.vert.co.y * 0.025)
+                    r, g, b = weights[jj][ii]
+                    lp[col_t] = (r, g, b, 1.0)
 
     if water_rect is not None and water_mat is not None:
         wx0, wy0, wx1, wy1 = water_rect
         wbm = core.bm(water_mat)
         uvw = wbm.loops.layers.uv.verify()
-        f = wbm.faces.new((
-            wbm.verts.new((wx0, wy0, water_z)),
-            wbm.verts.new((wx1, wy0, water_z)),
-            wbm.verts.new((wx1, wy1, water_z)),
-            wbm.verts.new((wx0, wy1, water_z)),
-        ))
-        for lp in f.loops:
-            lp[uvw].uv = (lp.vert.co.x * 0.04, lp.vert.co.y * 0.04)
+        if water_mask is not None:
+            wn = 48
+            dx_w = (wx1 - wx0) / float(wn)
+            dy_w = (wy1 - wy0) / float(wn)
+            wv: dict[tuple[int, int], bmesh.types.BMVert] = {}
+
+            def get_wv(wi: int, wj: int) -> bmesh.types.BMVert:
+                key = (wi, wj)
+                if key not in wv:
+                    wv[key] = wbm.verts.new((wx0 + wi * dx_w, wy0 + wj * dy_w, water_z))
+                return wv[key]
+
+            for wj in range(wn):
+                for wi in range(wn):
+                    mx = wx0 + (wi + 0.5) * dx_w
+                    my = wy0 + (wj + 0.5) * dy_w
+                    if water_mask(mx, my) <= 0.01:
+                        continue
+                    d_tr, _, _ = spline.nearest_info(mx, my)
+                    if d_tr <= spline.wall_offset + 18.0:
+                        continue
+                    if spline.is_on_pit_apron(mx, my, 12.0):
+                        continue
+                    f = wbm.faces.new((get_wv(wi, wj), get_wv(wi + 1, wj), get_wv(wi + 1, wj + 1), get_wv(wi, wj + 1)))
+                    for lp in f.loops:
+                        lp[uvw].uv = (lp.vert.co.x * 0.04, lp.vert.co.y * 0.04)
+        else:
+            f = wbm.faces.new((
+                wbm.verts.new((wx0, wy0, water_z)),
+                wbm.verts.new((wx1, wy0, water_z)),
+                wbm.verts.new((wx1, wy1, water_z)),
+                wbm.verts.new((wx0, wy1, water_z)),
+            ))
+            for lp in f.loops:
+                lp[uvw].uv = (lp.vert.co.x * 0.04, lp.vert.co.y * 0.04)
     return TerrainGrid(cx, cy, size, n, gz)
 
 
@@ -722,6 +809,147 @@ def add_themed_grandstand(
 
 def to_godot_scatter_entry(bx: float, by: float, bz: float, yaw: float, sc: float, sink: float = 0.12) -> list[float]:
     return [round(bx, 2), round(bz - sink, 2), round(-by, 2), round(yaw, 3), round(sc, 3)]
+
+
+def scatter_species(
+    spline: TrackSpline,
+    tgrid: TerrainGrid,
+    height_fn: Callable[[float, float], float],
+    specs: list[tuple[str, int, str, dict]],
+    rng: random.Random,
+    exclude: Callable[[float, float], float] | None = None,
+    bldg_fps: list[tuple[float, float, float]] | None = None,
+) -> dict[str, list[list[float]]]:
+    """Declarative clustered scatter generator with spatial-hash min_spacing.
+
+    Each spec is (species, count, mode, params):
+      - mode "forest":    fbm-masked woodlands (mask_scale, mask_thr)
+      - mode "grove":     clusters around random centers (groups=(lo, hi), radius, slope_bias)
+      - mode "trackside": foreground band outside wall_offset (band=(d0, d1))
+      - mode "uniform":   even radial scatter (r_range=(r0, r1))
+    """
+    out: dict[str, list[list[float]]] = {}
+    fps = bldg_fps or []
+
+    def estimate_slope(x: float, y: float) -> float:
+        d = 4.0
+        zx = (tgrid.mesh_z(x + d, y) - tgrid.mesh_z(x - d, y)) / (2.0 * d)
+        zy = (tgrid.mesh_z(x, y + d) - tgrid.mesh_z(x, y - d)) / (2.0 * d)
+        return math.hypot(zx, zy)
+
+    for species, count, mode, p in specs:
+        items = out.setdefault(species, [])
+        min_ext = float(p.get("min_ext", 6.0))
+        min_h = float(p.get("min_h", -0.15))
+        max_h = float(p.get("max_h", 68.0))
+        sc_r = p.get("sc_r", (0.9, 1.4))
+        sink = float(p.get("sink", 0.25))
+        min_spacing = float(p.get("min_spacing", 2.2))
+        r_lo, r_hi = p.get("r_range", (38.0, 640.0))
+        safe_ext = max(4.6, min_ext)
+
+        grid_cell = max(min_spacing, 1.0)
+        shash: dict[tuple[int, int], list[tuple[float, float]]] = {}
+
+        def can_place(x: float, y: float) -> float | None:
+            d_tr, _, _ = spline.nearest_info(x, y)
+            if d_tr < spline.wall_offset + safe_ext:
+                return None
+            if spline.is_on_pit_apron(x, y, 16.0):
+                return None
+            if exclude is not None and exclude(x, y) > 0.0:
+                return None
+            if fps and any(math.hypot(x - bx, y - by) < br for bx, by, br in fps):
+                return None
+            z = tgrid.mesh_z(x, y)
+            if z < min_h or z > max_h:
+                return None
+            if min_spacing > 0.0:
+                cx_i = int(math.floor(x / grid_cell))
+                cy_i = int(math.floor(y / grid_cell))
+                ms2 = min_spacing * min_spacing
+                for ox in (-1, 0, 1):
+                    for oy in (-1, 0, 1):
+                        for ex, ey in shash.get((cx_i + ox, cy_i + oy), ()):
+                            if (x - ex) ** 2 + (y - ey) ** 2 < ms2:
+                                return None
+            return z
+
+        def record(x: float, y: float, z: float) -> None:
+            items.append(to_godot_scatter_entry(x, y, z, rng.uniform(0.0, math.tau), rng.uniform(sc_r[0], sc_r[1]), sink))
+            cx_i = int(math.floor(x / grid_cell))
+            cy_i = int(math.floor(y / grid_cell))
+            shash.setdefault((cx_i, cy_i), []).append((x, y))
+
+        max_att = count * 24
+        att = 0
+        if mode == "forest":
+            m_scale = float(p.get("mask_scale", 0.006))
+            m_thr = float(p.get("mask_thr", 0.45))
+            seed_ox = rng.uniform(-100.0, 100.0)
+            seed_oy = rng.uniform(-100.0, 100.0)
+            while len(items) < count and att < max_att:
+                att += 1
+                a = rng.uniform(0.0, math.tau)
+                r = rng.uniform(r_lo, r_hi)
+                x = spline.center.x + math.cos(a) * r
+                y = spline.center.y + math.sin(a) * r
+                mask = 0.5 + 0.5 * fbm2(x * m_scale + seed_ox, y * m_scale + seed_oy)
+                if mask < m_thr:
+                    continue
+                z = can_place(x, y)
+                if z is not None:
+                    record(x, y, z)
+        elif mode == "grove":
+            g_lo, g_hi = p.get("groups", (3, 8))
+            g_rad = float(p.get("radius", 18.0))
+            slope_bias = float(p.get("slope_bias", 0.0))
+            while len(items) < count and att < max_att:
+                att += 1
+                a = rng.uniform(0.0, math.tau)
+                r = rng.uniform(r_lo, r_hi)
+                cx_g = spline.center.x + math.cos(a) * r
+                cy_g = spline.center.y + math.sin(a) * r
+                if slope_bias > 0.0 and estimate_slope(cx_g, cy_g) < 0.14 * slope_bias:
+                    if rng.random() > 0.25:
+                        continue
+                if can_place(cx_g, cy_g) is None:
+                    continue
+                g_size = rng.randint(g_lo, g_hi)
+                for _ in range(g_size):
+                    if len(items) >= count or att >= max_att:
+                        break
+                    att += 1
+                    ga = rng.uniform(0.0, math.tau)
+                    gr = g_rad * math.sqrt(rng.random())
+                    x = cx_g + math.cos(ga) * gr
+                    y = cy_g + math.sin(ga) * gr
+                    z = can_place(x, y)
+                    if z is not None:
+                        record(x, y, z)
+        elif mode == "trackside":
+            b0, b1 = p.get("band", (6.0, 48.0))
+            while len(items) < count and att < max_att:
+                att += 1
+                t = rng.uniform(0.0, 1.0)
+                side = rng.choice([-1.0, 1.0])
+                pt, _, right = spline.sample_at_t(t)
+                pos = pt + right * (side * rng.uniform(spline.wall_offset + b0, spline.wall_offset + b1))
+                z = can_place(pos.x, pos.y)
+                if z is not None:
+                    record(pos.x, pos.y, z)
+        else:  # "uniform"
+            while len(items) < count and att < max_att:
+                att += 1
+                a = rng.uniform(0.0, math.tau)
+                r = rng.uniform(r_lo, r_hi)
+                x = spline.center.x + math.cos(a) * r
+                y = spline.center.y + math.sin(a) * r
+                z = can_place(x, y)
+                if z is not None:
+                    record(x, y, z)
+
+    return out
 
 
 def export_scatter(track_id: str, scatter: dict[str, list[list[float]]], rng: random.Random) -> int:

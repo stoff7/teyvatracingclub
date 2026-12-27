@@ -52,7 +52,7 @@ def build_liyue(preview_dir: Path | None) -> None:
         dt, _, _ = sp.nearest_info(x, y)
         if dt < sp.wall_offset + 28.0:
             return 0.0
-        return wk.smoothstep(1.0, 0.72, d)
+        return 1.0 - wk.smoothstep(0.72, 1.0, d)
 
     def height_fn(x: float, y: float) -> float:
         d_track, t, lat = sp.nearest_info(x, y)
@@ -114,7 +114,9 @@ def build_liyue(preview_dir: Path | None) -> None:
     tgrid = wk.build_terrain_mesh(
         core, sp, height_fn, 8.2, mats["grass"], mats["cliff"],
         water_rect=(bay_c.x - bay_rx, bay_c.y - bay_ry, bay_c.x + bay_rx, bay_c.y + bay_ry),
-        water_z=-0.05, water_mat=mats["water"], size=1850.0, n=124,
+        water_z=-0.85, water_mat=mats["water"], size=1850.0, n=150,
+        legacy_split=False, rock_slope_lo=0.28, rock_slope_hi=0.62,
+        water_mask=bay_factor,
     )
 
     # Pit complex & pagoda-roofed grandstands
@@ -208,46 +210,25 @@ def build_liyue(preview_dir: Path | None) -> None:
         sy = bay_c.y - 240.0 + (si % 3) * 165.0
         if bay_factor(sx, sy) < 0.25:
             continue
-        sm = wk.xf(Vector((sx, sy, 0.0)), 0.25 + si * 0.35)
+        sm = wk.xf(Vector((sx, sy, -0.80)), 0.25 + si * 0.35)
         detail.add_box(mats["wood"], (5.2, 16.5, 2.6), sm @ Matrix.Translation((0, 0, 1.0)), 0.2)
         detail.add_box(mats["crimson"], (4.6, 5.2, 3.2), sm @ Matrix.Translation((0, -4.5, 3.6)), 0.22)
         for my, mh in [(-1.0, 13.5), (4.5, 10.5)]:
             detail.add_cyl(mats["wood"], 0.22, 0.14, mh, 6, sm @ Matrix.Translation((0, my, 2.0 + mh * 0.5)))
             detail.add_box(mats["sail"], (0.22, 7.6, mh * 0.68), sm @ Matrix.Translation((0.2, my, 4.5 + mh * 0.34)) @ Matrix.Rotation(0.22, 4, "Z"))
 
-    # Scatter: golden autumn ginkgos, pines, boulders, shrubs, ferns, harbor barrels
-    scatter = {k: [] for k in ["autumn_tree_01", "pine_tree_01", "tree_small_02", "boulder_01", "shrub_sorrel_01", "fern_02", "wine_barrel_01"]}
-    for species, count, min_ext, max_h, sc_r, sink in [
-        ("autumn_tree_01", 320, 8.5, 62.0, (0.95, 1.55), 0.42),
-        ("pine_tree_01", 160, 10.0, 72.0, (0.92, 1.48), 0.42),
-        ("tree_small_02", 140, 8.5, 58.0, (0.85, 1.38), 0.38),
-        ("boulder_01", 110, 6.5, 65.0, (0.85, 2.35), 0.48),
-        ("shrub_sorrel_01", 160, 6.0, 44.0, (0.85, 1.45), 0.16),
-        ("fern_02", 120, 5.5, 34.0, (0.88, 1.50), 0.14),
-        ("wine_barrel_01", 64, 6.0, 28.0, (0.95, 1.15), 0.08),
-    ]:
-        att = 0
-        while len(scatter[species]) < count and att < count * 14:
-            att += 1
-            if species in ("shrub_sorrel_01", "fern_02", "wine_barrel_01"):
-                t = rng.uniform(0.0, 1.0)
-                side = rng.choice([-1.0, 1.0])
-                p, _, right = sp.sample_at_t(t)
-                pt = p + right * (side * rng.uniform(sp.wall_offset + min_ext, sp.wall_offset + 56.0))
-                x, y = pt.x, pt.y
-            else:
-                a = rng.uniform(0.0, math.tau)
-                r = rng.uniform(40.0, 640.0)
-                x, y = sp.center.x + math.cos(a) * r, sp.center.y + math.sin(a) * r
-            d, _, _ = sp.nearest_info(x, y)
-            if d < sp.wall_offset + min_ext or sp.is_on_pit_apron(x, y, 16.0) or bay_factor(x, y) > 0.0:
-                continue
-            if any(math.hypot(x - bx, y - by) < br for bx, by, br in bldg_fps):
-                continue
-            z = height_fn(x, y)
-            if z > max_h or z < -0.15:
-                continue
-            scatter[species].append(wk.to_godot_scatter_entry(x, y, z, rng.uniform(0, math.tau), rng.uniform(*sc_r), sink))
+    # Clustered scatter: woodland ginkgos, pine & boulder groves, trackside foreground + grass tufts
+    scatter_specs = [
+        ("autumn_tree_01", 440, "forest", dict(mask_scale=0.0055, mask_thr=0.42, min_ext=8.5, max_h=66.0, sc_r=(0.95, 1.55), sink=0.42, min_spacing=6.0)),
+        ("pine_tree_01",   260, "grove",  dict(groups=(4, 10), radius=24.0, min_ext=10.0, max_h=74.0, sc_r=(0.92, 1.48), sink=0.42, min_spacing=5.5)),
+        ("tree_small_02",  220, "trackside", dict(band=(11.0, 62.0), min_ext=8.5, max_h=58.0, sc_r=(0.85, 1.38), sink=0.38, min_spacing=5.0)),
+        ("boulder_01",     160, "grove",  dict(groups=(2, 5), radius=10.0, slope_bias=0.8, min_ext=6.5, max_h=68.0, sc_r=(0.85, 2.35), sink=0.48, min_spacing=3.5)),
+        ("shrub_sorrel_01",240, "trackside", dict(band=(5.5, 42.0), min_ext=5.5, max_h=44.0, sc_r=(0.85, 1.45), sink=0.16, min_spacing=2.2)),
+        ("fern_02",        160, "trackside", dict(band=(5.0, 34.0), min_ext=5.0, max_h=34.0, sc_r=(0.88, 1.50), sink=0.14, min_spacing=1.8)),
+        ("grass_clump_01", 680, "trackside", dict(band=(4.2, 52.0), min_ext=4.2, max_h=38.0, sc_r=(0.95, 1.65), sink=0.06, min_spacing=1.2)),
+        ("wine_barrel_01",  60, "trackside", dict(band=(5.5, 28.0), min_ext=5.5, max_h=28.0, sc_r=(0.95, 1.15), sink=0.08, min_spacing=1.8)),
+    ]
+    scatter = wk.scatter_species(sp, tgrid, height_fn, scatter_specs, rng, exclude=bay_factor, bldg_fps=bldg_fps)
 
     wk.export_scatter("liyue", scatter, rng)
     wk.export_world_layers("liyue", core, mid, detail)
@@ -309,7 +290,7 @@ def build_inazuma(preview_dir: Path | None) -> None:
     core = wk.LayerBatch("inazuma_core")
     mid = wk.LayerBatch("inazuma_mid")
     detail = wk.LayerBatch("inazuma_detail")
-    tgrid = wk.build_terrain_mesh(core, sp, height_fn, 7.8, mats["grass"], mats["cliff"], size=1850.0, n=124)
+    tgrid = wk.build_terrain_mesh(core, sp, height_fn, 7.8, mats["grass"], mats["cliff"], size=1850.0, n=150, legacy_split=False, rock_slope_lo=0.26, rock_slope_hi=0.58)
 
     wk.add_themed_pit_complex(core, sp, mats["plaster"], mats["roof"], mats["purple"], mats["steel"], mats["window"], pagoda=True)
     for gt, side, glen in [(0.015, -1.0, 68.0), (0.09, -1.0, 44.0), (0.91, -1.0, 40.0)]:
@@ -417,36 +398,15 @@ def build_inazuma(preview_dir: Path | None) -> None:
         detail.add_box(mats["window"], (0.65, 0.65, 0.75), wk.xf(Vector((lp.x, lp.y, lz + 2.9))))
         detail.add_cyl(mats["stone"], 0.75, 0.12, 0.55, 4, wk.xf(Vector((lp.x, lp.y, lz + 3.55))))
 
-    scatter = {k: [] for k in ["sakura_tree_01", "pine_tree_01", "boulder_01", "shrub_sorrel_01", "fern_02"]}
-    for species, count, min_ext, max_h, sc_r, sink in [
-        ("sakura_tree_01", 460, 8.0, 58.0, (0.92, 1.58), 0.42),
-        ("pine_tree_01", 180, 10.0, 68.0, (0.92, 1.48), 0.42),
-        ("boulder_01", 110, 6.5, 62.0, (0.85, 2.2), 0.48),
-        ("shrub_sorrel_01", 180, 6.0, 44.0, (0.85, 1.45), 0.16),
-        ("fern_02", 180, 5.5, 34.0, (0.88, 1.50), 0.14),
-    ]:
-        att = 0
-        while len(scatter[species]) < count and att < count * 14:
-            att += 1
-            if species in ("shrub_sorrel_01", "fern_02"):
-                t = rng.uniform(0.0, 1.0)
-                side = rng.choice([-1.0, 1.0])
-                p, _, right = sp.sample_at_t(t)
-                pt = p + right * (side * rng.uniform(sp.wall_offset + min_ext, sp.wall_offset + 52.0))
-                x, y = pt.x, pt.y
-            else:
-                a = rng.uniform(0.0, math.tau)
-                r = rng.uniform(35.0, 640.0)
-                x, y = sp.center.x + math.cos(a) * r, sp.center.y + math.sin(a) * r
-            d, _, _ = sp.nearest_info(x, y)
-            if d < sp.wall_offset + min_ext or sp.is_on_pit_apron(x, y, 16.0):
-                continue
-            if any(math.hypot(x - bx, y - by) < br for bx, by, br in bldg_fps):
-                continue
-            z = height_fn(x, y)
-            if z > max_h or z < -0.15:
-                continue
-            scatter[species].append(wk.to_godot_scatter_entry(x, y, z, rng.uniform(0, math.tau), rng.uniform(*sc_r), sink))
+    scatter_specs = [
+        ("sakura_tree_01", 560, "forest", dict(mask_scale=0.0055, mask_thr=0.40, min_ext=8.0, max_h=62.0, sc_r=(0.92, 1.58), sink=0.42, min_spacing=5.5)),
+        ("pine_tree_01",   260, "grove",  dict(groups=(4, 10), radius=22.0, min_ext=10.0, max_h=72.0, sc_r=(0.92, 1.48), sink=0.42, min_spacing=5.5)),
+        ("boulder_01",     150, "grove",  dict(groups=(2, 5), radius=10.0, slope_bias=0.8, min_ext=6.5, max_h=64.0, sc_r=(0.85, 2.2), sink=0.48, min_spacing=3.5)),
+        ("shrub_sorrel_01",240, "trackside", dict(band=(5.5, 42.0), min_ext=5.5, max_h=44.0, sc_r=(0.85, 1.45), sink=0.16, min_spacing=2.2)),
+        ("fern_02",        240, "trackside", dict(band=(5.0, 38.0), min_ext=5.0, max_h=34.0, sc_r=(0.88, 1.50), sink=0.14, min_spacing=1.8)),
+        ("grass_clump_01", 620, "trackside", dict(band=(4.6, 52.0), min_ext=4.6, max_h=36.0, sc_r=(0.95, 1.60), sink=0.06, min_spacing=1.2)),
+    ]
+    scatter = wk.scatter_species(sp, tgrid, height_fn, scatter_specs, rng, bldg_fps=bldg_fps)
 
     wk.export_scatter("inazuma", scatter, rng)
     wk.export_world_layers("inazuma", core, mid, detail)
@@ -502,7 +462,7 @@ def build_sumeru_forest(preview_dir: Path | None) -> None:
     core = wk.LayerBatch("sumeru_forest_core")
     mid = wk.LayerBatch("sumeru_forest_mid")
     detail = wk.LayerBatch("sumeru_forest_detail")
-    tgrid = wk.build_terrain_mesh(core, sp, height_fn, 7.8, mats["grass"], mats["cliff"], size=1850.0, n=124)
+    tgrid = wk.build_terrain_mesh(core, sp, height_fn, 7.8, mats["grass"], mats["cliff"], size=1850.0, n=150, legacy_split=False, rock_slope_lo=0.26, rock_slope_hi=0.58)
 
     wk.add_themed_pit_complex(core, sp, mats["plaster"], mats["dome"], mats["gold"], mats["wood"], mats["window"])
     for gt, side, glen in [(0.015, -1.0, 62.0), (0.08, -1.0, 42.0)]:
@@ -578,38 +538,17 @@ def build_sumeru_forest(preview_dir: Path | None) -> None:
         detail.add_box(mats["window"], (0.48, 0.48, 0.68), lm @ Matrix.Translation((1.05, 0, 4.30)))
         detail.add_box(mats["dome"], (0.68, 0.68, 0.20), lm @ Matrix.Translation((1.05, 0, 4.70)))
 
-    scatter = {k: [] for k in ["jungle_canopy_01", "jungle_palm_01", "island_tree_01", "fern_02", "shrub_sorrel_01", "boulder_01", "dandelion_01"]}
-    for species, count, min_ext, max_h, sc_r, sink in [
-        ("jungle_canopy_01", 240, 10.5, 62.0, (0.95, 1.75), 0.45),
-        ("jungle_palm_01", 220, 8.5, 48.0, (0.90, 1.48), 0.38),
-        ("island_tree_01", 200, 8.5, 56.0, (0.90, 1.42), 0.42),
-        ("fern_02", 260, 5.5, 38.0, (0.95, 1.70), 0.14),
-        ("shrub_sorrel_01", 180, 6.0, 42.0, (0.88, 1.50), 0.16),
-        ("boulder_01", 100, 6.5, 58.0, (0.85, 2.25), 0.48),
-        ("dandelion_01", 100, 5.5, 30.0, (0.90, 1.40), 0.10),
-    ]:
-        att = 0
-        while len(scatter[species]) < count and att < count * 14:
-            att += 1
-            if species in ("fern_02", "shrub_sorrel_01", "dandelion_01"):
-                t = rng.uniform(0.0, 1.0)
-                side = rng.choice([-1.0, 1.0])
-                p, _, right = sp.sample_at_t(t)
-                pt = p + right * (side * rng.uniform(sp.wall_offset + min_ext, sp.wall_offset + 52.0))
-                x, y = pt.x, pt.y
-            else:
-                a = rng.uniform(0.0, math.tau)
-                r = rng.uniform(35.0, 620.0)
-                x, y = sp.center.x + math.cos(a) * r, sp.center.y + math.sin(a) * r
-            d, _, _ = sp.nearest_info(x, y)
-            if d < sp.wall_offset + min_ext or sp.is_on_pit_apron(x, y, 16.0):
-                continue
-            if any(math.hypot(x - bx, y - by) < br for bx, by, br in bldg_fps):
-                continue
-            z = height_fn(x, y)
-            if z > max_h or z < -0.15:
-                continue
-            scatter[species].append(wk.to_godot_scatter_entry(x, y, z, rng.uniform(0, math.tau), rng.uniform(*sc_r), sink))
+    scatter_specs = [
+        ("jungle_canopy_01", 340, "forest", dict(mask_scale=0.0055, mask_thr=0.38, min_ext=10.5, max_h=64.0, sc_r=(0.95, 1.75), sink=0.45, min_spacing=6.5)),
+        ("jungle_palm_01",   280, "trackside", dict(band=(10.0, 68.0), min_ext=8.5, max_h=48.0, sc_r=(0.90, 1.48), sink=0.38, min_spacing=4.8)),
+        ("island_tree_01",   260, "grove",  dict(groups=(4, 9), radius=24.0, min_ext=8.5, max_h=58.0, sc_r=(0.90, 1.42), sink=0.42, min_spacing=5.2)),
+        ("boulder_01",       130, "grove",  dict(groups=(2, 5), radius=9.0, slope_bias=0.8, min_ext=6.5, max_h=58.0, sc_r=(0.85, 2.25), sink=0.48, min_spacing=3.5)),
+        ("fern_02",          280, "trackside", dict(band=(5.0, 42.0), min_ext=5.0, max_h=38.0, sc_r=(0.95, 1.70), sink=0.14, min_spacing=1.8)),
+        ("shrub_sorrel_01",  200, "trackside", dict(band=(5.5, 42.0), min_ext=5.5, max_h=42.0, sc_r=(0.88, 1.50), sink=0.16, min_spacing=2.2)),
+        ("dandelion_01",     100, "trackside", dict(band=(5.0, 30.0), min_ext=5.0, max_h=30.0, sc_r=(0.90, 1.40), sink=0.10, min_spacing=1.6)),
+        ("grass_clump_01",   560, "trackside", dict(band=(4.6, 52.0), min_ext=4.6, max_h=38.0, sc_r=(0.95, 1.70), sink=0.06, min_spacing=1.2)),
+    ]
+    scatter = wk.scatter_species(sp, tgrid, height_fn, scatter_specs, rng, bldg_fps=bldg_fps)
 
     wk.export_scatter("sumeru_forest", scatter, rng)
     wk.export_world_layers("sumeru_forest", core, mid, detail)
@@ -660,7 +599,7 @@ def build_sumeru_desert(preview_dir: Path | None) -> None:
     core = wk.LayerBatch("sumeru_desert_core")
     mid = wk.LayerBatch("sumeru_desert_mid")
     detail = wk.LayerBatch("sumeru_desert_detail")
-    tgrid = wk.build_terrain_mesh(core, sp, height_fn, 6.2, mats["grass"], mats["cliff"], size=1850.0, n=124)
+    tgrid = wk.build_terrain_mesh(core, sp, height_fn, 6.2, mats["grass"], mats["cliff"], size=1850.0, n=150, legacy_split=False, rock_slope_lo=0.20, rock_slope_hi=0.52)
 
     wk.add_themed_pit_complex(core, sp, mats["stone"], mats["obs"], mats["gold"], mats["steel"], mats["window"])
     for gt, side, glen in [(0.015, -1.0, 68.0), (0.085, -1.0, 44.0)]:
@@ -734,36 +673,15 @@ def build_sumeru_desert(preview_dir: Path | None) -> None:
         detail.add_cyl(mats["stone"], 0.65, 0.42, 2.2, 6, wk.xf(Vector((bp.x, bp.y, bz + 1.1))))
         detail.add_icosphere(mats["window"], 0.52, (1, 1, 1.3), wk.xf(Vector((bp.x, bp.y, bz + 2.5))), subdiv=1, crag=0.1)
 
-    scatter = {k: [] for k in ["red_boulder_01", "boulder_01", "jungle_palm_01", "shrub_sorrel_01", "wine_barrel_01"]}
-    for species, count, min_ext, max_h, sc_r, sink in [
-        ("red_boulder_01", 240, 6.5, 58.0, (0.90, 2.55), 0.52),
-        ("boulder_01", 100, 6.5, 58.0, (0.85, 2.15), 0.48),
-        ("jungle_palm_01", 160, 8.5, 24.0, (0.85, 1.35), 0.38),
-        ("shrub_sorrel_01", 180, 6.0, 32.0, (0.80, 1.35), 0.16),
-        ("wine_barrel_01", 80, 6.0, 22.0, (0.95, 1.15), 0.08),
-    ]:
-        att = 0
-        while len(scatter[species]) < count and att < count * 14:
-            att += 1
-            if species in ("shrub_sorrel_01", "wine_barrel_01"):
-                t = rng.uniform(0.0, 1.0)
-                side = rng.choice([-1.0, 1.0])
-                p, _, right = sp.sample_at_t(t)
-                pt = p + right * (side * rng.uniform(sp.wall_offset + min_ext, sp.wall_offset + 48.0))
-                x, y = pt.x, pt.y
-            else:
-                a = rng.uniform(0.0, math.tau)
-                r = rng.uniform(35.0, 620.0)
-                x, y = sp.center.x + math.cos(a) * r, sp.center.y + math.sin(a) * r
-            d, _, _ = sp.nearest_info(x, y)
-            if d < sp.wall_offset + min_ext or sp.is_on_pit_apron(x, y, 16.0):
-                continue
-            if any(math.hypot(x - bx, y - by) < br for bx, by, br in bldg_fps):
-                continue
-            z = height_fn(x, y)
-            if z > max_h or z < -0.15:
-                continue
-            scatter[species].append(wk.to_godot_scatter_entry(x, y, z, rng.uniform(0, math.tau), rng.uniform(*sc_r), sink))
+    scatter_specs = [
+        ("red_boulder_01",  320, "grove", dict(groups=(3, 7), radius=16.0, slope_bias=0.9, min_ext=6.5, max_h=62.0, sc_r=(0.90, 2.55), sink=0.52, min_spacing=4.0)),
+        ("boulder_01",      140, "grove", dict(groups=(2, 5), radius=12.0, slope_bias=0.7, min_ext=6.5, max_h=60.0, sc_r=(0.85, 2.15), sink=0.48, min_spacing=3.5)),
+        ("jungle_palm_01",  220, "grove", dict(groups=(4, 9), radius=16.0, min_ext=8.5, max_h=24.0, sc_r=(0.85, 1.35), sink=0.38, min_spacing=4.0)),
+        ("shrub_sorrel_01", 240, "trackside", dict(band=(5.5, 44.0), min_ext=5.5, max_h=32.0, sc_r=(0.80, 1.35), sink=0.16, min_spacing=2.2)),
+        ("grass_clump_01",  260, "trackside", dict(band=(4.8, 38.0), min_ext=4.8, max_h=26.0, sc_r=(0.75, 1.25), sink=0.06, min_spacing=1.8)),
+        ("wine_barrel_01",   80, "trackside", dict(band=(5.5, 28.0), min_ext=5.5, max_h=22.0, sc_r=(0.95, 1.15), sink=0.08, min_spacing=1.8)),
+    ]
+    scatter = wk.scatter_species(sp, tgrid, height_fn, scatter_specs, rng, bldg_fps=bldg_fps)
 
     wk.export_scatter("sumeru_desert", scatter, rng)
     wk.export_world_layers("sumeru_desert", core, mid, detail)
