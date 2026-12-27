@@ -37,6 +37,7 @@ func _run_all() -> void:
 	_test_blender_3d_assets_and_ui_s5()
 	_test_windows_compat_quali_soft_and_ai_balance()
 	_test_camera_dynamics_and_track_landmarks()
+	_test_tier_a_tracks_and_budgets()
 	_test_scenes_load()
 
 	if _failures > 0:
@@ -1397,11 +1398,11 @@ func _test_graphics_settings() -> void:
 						low_tree_ok = false
 	_assert(
 		(not env.glow_enabled) and (not env.ssao_enabled) and (not sun.shadow_enabled)
-		and is_equal_approx(cam.far, 900.0)
+		and is_equal_approx(cam.far, 1500.0)
 		and (clouds_low == null or not clouds_low.visible)
 		and (aurora_low == null or not aurora_low.visible)
 		and saw_tree and low_tree_ok,
-		"Low preset disables glow/ssao/shadows/clouds/aurora, sets far=900, reduces MultiMesh visible_instance_count"
+		"Low preset disables glow/ssao/shadows/clouds/aurora, sets far=1500, reduces MultiMesh visible_instance_count"
 	)
 
 	gfx.call("set_preset", "high", false)
@@ -1415,11 +1416,11 @@ func _test_graphics_settings() -> void:
 					high_tree_ok = false
 	_assert(
 		env.glow_enabled and env.ssao_enabled and sun.shadow_enabled
-		and is_equal_approx(cam.far, 1800.0)
+		and is_equal_approx(cam.far, 2400.0)
 		and (clouds_low == null or not clouds_low.visible)
 		and (aurora_low == null or aurora_low.visible)
 		and high_tree_ok,
-		"High preset enables glow/ssao/shadows/aurora, hides primitive CloudLayer under HDRI, sets far=1800, restores full MultiMesh count"
+		"High preset enables glow/ssao/shadows/aurora, hides primitive CloudLayer under HDRI, sets far=2400, restores full MultiMesh count"
 	)
 
 	root.remove_child(tb)
@@ -2349,3 +2350,116 @@ func _test_camera_dynamics_and_track_landmarks() -> void:
 		var rs_src := rs_f.get_as_text()
 		rs_f.close()
 		_assert(rs_src.contains("GROW_DIRECTION_BEGIN") and not rs_src.contains("Камера: сзади [C] • Назад [Q/V]"), "RaceScene HUD _driver_cluster uses GROW_DIRECTION_BEGIN and compact _cam_label")
+
+
+func _count_scene_triangles(node: Node) -> int:
+	var total := 0
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for si: int in range(mi.mesh.get_surface_count()):
+				var arr := mi.mesh.surface_get_arrays(si)
+				if arr.size() > Mesh.ARRAY_INDEX and arr[Mesh.ARRAY_INDEX] is PackedInt32Array:
+					total += (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+				elif arr.size() > Mesh.ARRAY_VERTEX and arr[Mesh.ARRAY_VERTEX] is PackedVector3Array:
+					total += (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
+	for ch: Node in node.get_children():
+		total += _count_scene_triangles(ch)
+	return total
+
+
+func _test_tier_a_tracks_and_budgets() -> void:
+	var all_tracks: Array[String] = [
+		"mondstadt", "liyue", "inazuma", "sumeru_forest", "sumeru_desert",
+		"fontaine", "natlan", "nodkrai", "snezhnaya",
+	]
+	var small_species: Array[String] = ["shrub_sorrel_01", "fern_02", "dandelion_01", "wine_barrel_01", "grass_clump_01"]
+	var layer_limits: Dictionary = {"core": 60000, "mid": 40000, "detail": 25000}
+
+	for tid: String in all_tracks:
+		# 1. Terrain JSON schema
+		var td_v: Variant = _read_json("res://data/tracks/%s.json" % tid)
+		_assert(td_v is Dictionary, "Tier A: %s.json loads" % tid)
+		if not (td_v is Dictionary):
+			continue
+		var td := td_v as Dictionary
+		var wall_offset := float(td.get("wall_offset", 11.5))
+		var terr_v: Variant = td.get("terrain", null)
+		var terr_ok := terr_v is Dictionary
+		if terr_ok:
+			var terr := terr_v as Dictionary
+			var base_v: Variant = terr.get("base", null)
+			terr_ok = (base_v is Dictionary) and str((base_v as Dictionary).get("tex", "")) != ""
+			for ln: String in ["base", "rock", "detail"]:
+				var lv: Variant = terr.get(ln, null)
+				if lv is Dictionary:
+					var hx := str((lv as Dictionary).get("tint", ""))
+					if not hx.is_valid_html_color():
+						terr_ok = false
+		_assert(terr_ok, "Tier A: %s terrain schema & tints valid" % tid)
+
+		# 2. GLB triangle budgets & non-empty mid/detail layers
+		for lname: String in ["core", "mid", "detail"]:
+			var glb_path := "res://assets/3d/worlds/%s_%s.glb" % [tid, lname]
+			var packed := load(glb_path) as PackedScene
+			var tri_count := 0
+			if packed != null:
+				var inst := packed.instantiate()
+				tri_count = _count_scene_triangles(inst)
+				inst.free()
+			var max_t := int(layer_limits[lname])
+			var min_t := 13 if lname != "core" else 1000
+			_assert(tri_count >= min_t and tri_count <= max_t, "Tier A: %s_%s tris in [%d, %d] (got %d)" % [tid, lname, min_t, max_t, tri_count])
+
+		# 3. Scatter budgets & track/pit clearance
+		var sc_v: Variant = _read_json("res://data/worlds/%s_scatter.json" % tid)
+		var tb := TrackBuilder.new()
+		root.add_child(tb)
+		tb.build_from_track_id(tid, true)
+		var tot_s := 0
+		var sm_s := 0
+		var min_lat_seen := 9999.0
+		var pit_hits := 0
+		if sc_v is Dictionary:
+			var sc := sc_v as Dictionary
+			for sp_k: Variant in sc.keys():
+				var sp_name := str(sp_k)
+				var items_v: Variant = sc.get(sp_k, [])
+				if not (items_v is Array):
+					continue
+				var is_sm := sp_name in small_species
+				for entry_v: Variant in (items_v as Array):
+					if not (entry_v is Array) or (entry_v as Array).size() < 3:
+						continue
+					var e := entry_v as Array
+					var wp := Vector3(float(e[0]), 0.0, float(e[2]))
+					tot_s += 1
+					if is_sm:
+						sm_s += 1
+					var lat_signed := tb.get_lateral_offset_at(wp)
+					var lat := absf(lat_signed)
+					if lat < min_lat_seen:
+						min_lat_seen = lat
+					# TrackBuilder.is_on_pit_lane has no outer bound (> 9.2); check actual physical pit corridor [9.2, 42.0]
+					if tb.is_on_pit_lane(wp) and lat_signed < 42.0:
+						pit_hits += 1
+		root.remove_child(tb)
+		tb.free()
+		_assert(
+			tot_s <= 2600 and sm_s <= 1200 and min_lat_seen >= wall_offset + 4.0 and pit_hits == 0,
+			"Tier A: %s scatter ok (tot=%d<=2600, small=%d<=1200, min_lat=%.2f>=%.2f, pit_hits=%d)" % [tid, tot_s, sm_s, min_lat_seen, wall_offset + 4.0, pit_hits]
+		)
+
+	# 4. Graceful fallback when splat textures are missing
+	var fb_mat := TrackMaterialLibrary.get_terrain_splat_material("_test_missing_fallback", {
+		"base": {"tex": "__missing__", "tint": "#888888", "uv": 0.04},
+		"rock": {"tex": "__missing__", "tint": "#666666", "uv": 0.03},
+		"detail": {"tex": "__missing__", "tint": "#999999", "uv": 0.05},
+	})
+	_assert(
+		fb_mat != null
+		and fb_mat.get_shader_parameter("has_base_albedo") == false
+		and fb_mat.get_shader_parameter("has_rock_albedo") == false
+		and fb_mat.get_shader_parameter("has_detail_albedo") == false,
+		"Tier A: terrain_splat gracefully falls back without textures"
+	)

@@ -4,7 +4,7 @@
 Подарок на Тайного Санту: сюжетная визуальная новелла + 3D F1-аркада по 9 нациям/командам Тейвата на **Godot 4.8 Standard (GDScript)** с целевой сборкой под Windows x86_64.
 
 ## Текущее состояние (2026-12-26)
-- **Git-статус:** базовый коммит `2addc22` (`main`); сверху в рабочем дереве все изменения спринта E1–E5, E7, логирования, шоурума, баланса R&D, симулятора сюжета, обновлённой физики/ИИ, режима наблюдения, МП-чата/пранка, озвучки радио, SFX, UI-редизайна `S0–S5`, Blender 3D-ассетов, фиксов по Windows-логам и `.github/workflows/build-windows.yml`.
+- **Git-статус:** релиз **`v1.2.0`** смержен в `main` (`feat/tracks-tier-a` + `v1.1.1`).
 - **Документация:** [UI_DESIGN_SYSTEM.md](../docs/UI_DESIGN_SYSTEM.md), [IMPROVEMENT_PLAN.md](../docs/IMPROVEMENT_PLAN.md), [RADIO_VOICE_SCRIPT.md](../docs/RADIO_VOICE_SCRIPT.md), [ROADMAP.md](../docs/ROADMAP.md), [ARCHITECTURE.md](../docs/ARCHITECTURE.md), [ASSETS_SPEC.md](../docs/ASSETS_SPEC.md), [GDD.md](../docs/GDD.md), [AGENTS.md](../AGENTS.md), [CREDITS.md](../CREDITS.md).
 - **Выполнено:**
   - **E1 (Графика и пресеты):** `GraphicsSettings.gd`, `TrackBuilder.apply_graphics_settings()`, 4 вкладки в `SettingsModal.gd`, хуки HDRI/PBR с fallback.
@@ -85,17 +85,25 @@
     - **15× ускорение рендера камней (Натлан и Пустыня Сумеру):** в `tools/blender/optimize_nature_tris.py` сварены вершины и децимированы `boulder_01`/`red_boulder_01` (`26 612 → 1 762 tris`, `282 KB`) и `dandelion_01` (`19 167 → 1 545 tris`).
     - **Правки геометрии и коллизий на 9 трассах:** стартовая арка `StartGantry` вынесена за пит-лейн, расширена траншея под трассой (`wall_offset + 18m` на `z = -0.35m`), отключены legacy `SideGrandstand_*` на `CustomWorld`, расширена маска паддока `[-42..+56]` и сдвинут пит-комплекс на `lat = +39.5m`, убраны левитирующие постройки (глубокие фундаменты `-5..-16m`), перенесены ворота Ли Юэ в залив, исправлен каньон Натлана (`ALL CLEAR!` в Blender-аудите).
     - **Асимметричный возврат динамической камеры (`F1CarController.gd`):** добавлен `step_camera_axis()` — плавный вход в поворот (`4.2/s`, крен `3.6/s`) и быстрый возврат к центру при выходе на прямую или перекладке руля (`12.5/s`, крен `11.5/s`, `camera.position.lerp` ускорен с `10.0` до `14.0`). Уменьшен вклад остаточного бокового скольжения (`lat_speed / 22.0`) и слегка подтянуты амплитуды Chase (`lat_x ±0.34`, `apex_x ±0.85`, `roll ±0.020`). Покрыто юнит-тестами в `validate_project.gd` (остаточное смещение `< 0.04` за `0.25s`).
-- **Windows-сборка (2026-12-27 02:31, кандидат на `v1.1.1`, локально, не запушено):**
-  - Установщик (NSIS MUI2, LZMA): `build/TeyvatRacingClub-Setup.exe` (**`159M`**, SHA-256 `5a9af23c18eea9bbe6208cef79572f589fe0e1e056bba65070e3a8d1f769944f`).
-  - Портативный архив: `build/TeyvatRacingClub-Windows-x64.zip` (**`204M`**).
-  - Исполняемый файл: `build/windows/TeyvatRacingClub.exe` (**`275M`**, PE32+ x86-64).
+  - **Улучшение окружения 9 трасс — Уровень A (ветка `feat/tracks-tier-a`, 2026-12-27):**
+    - **Текстуры 1K с VRAM-сжатием:** `tools/assets/fetch_cc0_assets.py` обновлён (`--size 1024`, `--only`, `--force`, `--skip-hdri`, строгая проверка слагов), все 11 старых и 5 новых папок (`rock_generic`, `dirt_dry`, `forest_floor`, `meadow_grass`, `snow_rock`) скачаны в `1024×1024` и переимпортированы с `compress/mode=2`, mipmaps и `normal_map=1`.
+    - **Сплат-рельеф (`MW_Terrain`, `COLOR_0`):** в `tools/blender/world_kit.py` и `build_world_mondstadt.py` включён единый меш `MW_Terrain` с вершинными весами (`R=rock`, `G=detail`, `B=macro`, `n=150`, `export_vertex_color="ACTIVE"`), новый `gl_compatibility`-шейдер `game/assets/shaders/terrain_splat.gdshader` (9 сэмплеров, трипланарные скалы с отключением на `Low`, двухчастотная макровариация, fallback на `tint`), блоки `terrain` во всех 9 `game/data/tracks/*.json`.
+    - **Кластерный разброс и трава:** добавлены `wk.scatter_species()` (`forest`/`grove`/`trackside` + spatial hash) и `game/assets/3d/nature/grass_clump_01.glb` (`16 tris`). Все 9 трасс в пределах бюджетов (`core ≤ 53.3k`, `mid ≤ 31.8k`, `detail ≤ 2.6k`, `scatter ≤ 2220`, `small ≤ 1156`, `pit_hits=0`).
+    - **Фикс воды и `wk.smoothstep()`:** исправлен `wk.smoothstep()` для убывающих границ (вернулись карстовые пики Ли Юэ, холмы/каналы/айсберги/лавовый каньон); добавлена сетчатая маска воды `water_mask` и `water_z=-0.85` на Ли Юэ, Фонтейне и Нод-Крае — вода полностью убрана с трасс и паддоков.
+    - **Заполнение пустых слоёв и фасады Фонтейна:** 34 дома Фонтейна заменены на фасады Beaux-Arts (цоколь, карнизы, окна с рамами, балконы, мансарды + луговая основа за городом, скамейки/клумбы); заполнены `mid`/`detail` Нод-Края (причалы, хижины, буи, льдины, сугробы), `detail` Натлана (базальт с лавой, флаги, жаровни) и Снежной (фонари, штакетник, сугробы, сани).
+    - **Горизонт и обочина:** подключены дальние горы (`HorizonMountains`), сплошные шинные стенки (`TyreWalls`) и сетка-ограждение (`CatchFencePosts`/`CatchFencePanels`, тёмная сталь `#3B424D`); `camera_far` поднят (`Low 1500 / Med 2200 / High 2400 / Ultra 2600`).
+    - **Автотесты и съёмка:** добавлены `game/tests/capture_track_shots.gd` (с `frame_post_draw`) и `_test_tier_a_tracks_and_budgets()` в `validate_project.gd` (`ALL CHECKS PASSED`). Средний FPS на Medium (`3420×2146`, Apple M2): **74.6 – 89.1 FPS** на всех 9 трассах.
+- **Windows-сборка (2026-12-27 03:36, релиз `v1.2.0`):**
+  - Установщик (NSIS MUI2, LZMA): `build/TeyvatRacingClub-Setup.exe` (**`216M`**, SHA-256 `96e5601888feed9db2dea95f6c2808056d2f4cfd2d918ff87626462ed7997746`).
+  - Портативный архив: `build/TeyvatRacingClub-Windows-x64.zip` (**`268M`**).
+  - Исполняемый файл: `build/windows/TeyvatRacingClub.exe` (**`348M`**, PE32+ x86-64).
   - Пайплайн пересборки: `tools/installer/generate_installer_art.py`, `tools/installer/installer.nsi`, `tools/installer/build_installer.sh`.
 
 ## Проверено vs Не проверено
 - **Проверено (2026-12-27):**
   - `HOME=/tmp/godot_home godot --headless --path game --quit` (exit `0`).
-  - `HOME=/tmp/godot_home godot --headless --path game --script res://tests/validate_project.gd` → **`ALL CHECKS PASSED.`** (`0` падений, `0` `SCRIPT ERROR`), включая новые тесты асимметричного возврата камеры (`step_camera_axis`), `look_back`, динамической камеры, 41 ориентира `.glb`, 9 `CustomWorld` и 15 видов природы Poly Haven.
-  - Пересборка `build/TeyvatRacingClub-Setup.exe` (`159M`, SHA-256 `5a9af23c18eea9bbe6208cef79572f589fe0e1e056bba65070e3a8d1f769944f`).
+  - `HOME=/tmp/godot_home godot --headless --path game --script res://tests/validate_project.gd` → **`ALL CHECKS PASSED.`** (`0` падений, `0` `SCRIPT ERROR`), включая `_test_tier_a_tracks_and_budgets()`.
+  - Пересборка `build/TeyvatRacingClub-Setup.exe` (`216M`, SHA-256 `96e5601888feed9db2dea95f6c2808056d2f4cfd2d918ff87626462ed7997746`).
 - **Не проверено:**
   - Живой проезд на реальной Windows с Intel UHD Graphics (FPS, визуал PBR/HDRI под `GL Compatibility`, SmartScreen, ощущение быстрого возврата камеры и взгляда назад в борьбе).
 

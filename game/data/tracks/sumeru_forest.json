@@ -26,6 +26,12 @@
   "fog_density": 0.0007,
   "has_floodlights": false,
   "ground_roughness": 0.95,
+  "terrain": {
+    "base": { "tex": "ground_sumeru_forest", "tint": "#ADF594", "uv": 0.045 },
+    "rock": { "tex": "rock_generic", "tint": "#BDCCAD", "uv": 0.030 },
+    "detail": { "tex": "forest_floor", "tint": "#86C472", "uv": 0.058 },
+    "macro_variation": 0.20
+  },
   "sector_splits": [0.33, 0.66],
   "drs_zones": [
     [0.03, 0.16],

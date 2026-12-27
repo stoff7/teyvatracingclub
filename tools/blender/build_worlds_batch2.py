@@ -90,7 +90,10 @@ def build_fontaine(preview_dir: Path | None) -> None:
     tgrid = wk.build_terrain_mesh(
         core, sp, height_fn, 7.5, mats["grass"], mats["cliff"],
         water_rect=(canal_c.x - canal_rx, canal_c.y - canal_ry, canal_c.x + canal_rx, canal_c.y + canal_ry),
-        water_z=-0.04, water_mat=mats["water"], size=1800.0, n=120,
+        water_z=-0.85, water_mat=mats["water"], size=1800.0, n=150,
+        legacy_split=False, rock_slope_lo=0.26, rock_slope_hi=0.58,
+        detail_fn=lambda x, y, d: 1.0 - wk.smoothstep(sp.wall_offset + 24.0, sp.wall_offset + 62.0, d),
+        water_mask=canal_factor,
     )
 
     wk.add_themed_pit_complex(core, sp, mats["plaster"], mats["slate"], mats["blue"], mats["stone"], mats["window"])
@@ -140,49 +143,66 @@ def build_fontaine(preview_dir: Path | None) -> None:
         yaw = math.atan2(fwd.y, fwd.x)
         hm = wk.xf(Vector((hp.x, hp.y, hz)), yaw)
         hw, hd, hh = rng.uniform(14.0, 20.0), rng.uniform(11.0, 14.0), rng.uniform(18.0, 28.0)
-        wk.add_skirted_base(mid, mats["stone"], hw + 0.6, hd + 0.6, 2.0, h_bot - hz, hm, 0.18)
-        mid.add_box(mats["plaster"], (hw, hd, hh), hm @ Matrix.Translation((0, 0, hh * 0.5)), 0.16)
-        mid.add_box(mats["slate"], (hw + 0.8, hd + 0.8, 5.2), hm @ Matrix.Translation((0, 0, hh + 2.6)), 0.22)
-        mid.add_box(mats["window"], (hw * 0.82, hd + 0.35, 3.0), hm @ Matrix.Translation((0, 0, hh * 0.42)))
-        mid.add_box(mats["window"], (hw * 0.82, hd + 0.35, 3.0), hm @ Matrix.Translation((0, 0, hh * 0.72)))
-        mid.add_box(mats["blue"] if ti % 2 == 0 else mats["dome"], (hw * 0.86, 1.8, 0.55), hm @ Matrix.Translation((0, -side * (hd * 0.5 + 0.75), 3.6)))
+        # Rusticated stone plinth + plaster main facade + cornice bands + framed tall windows + mansard roof
+        wk.add_skirted_base(mid, mats["stone"], hw + 0.8, hd + 0.8, 3.8, h_bot - hz, hm, 0.18)
+        mid.add_box(mats["plaster"], (hw, hd, hh - 3.8), hm @ Matrix.Translation((0, 0, 3.8 + (hh - 3.8) * 0.5)), 0.16)
+        # Horizontal stone stringcourses / cornice
+        for cz_band in (3.8, 3.8 + (hh - 3.8) * 0.52, hh):
+            mid.add_box(mats["stone"], (hw + 0.7, hd + 0.7, 0.55), hm @ Matrix.Translation((0, 0, cz_band)), 0.22)
+        # Framed vertical window bays across 2-3 stories
+        n_bays = max(3, int(hw // 4.2))
+        n_floors = 3 if hh >= 22.0 else 2
+        for fl in range(n_floors):
+            wz = 6.2 + fl * ((hh - 7.5) / max(1, n_floors))
+            for bi in range(n_bays):
+                wx = -hw * 0.36 + bi * (hw * 0.72 / max(1, n_bays - 1))
+                for fy_s in (-1.0, 1.0):
+                    wy = fy_s * (hd * 0.5 + 0.14)
+                    mid.add_box(mats["slate"], (1.95, 0.22, 3.2), hm @ Matrix.Translation((wx, wy, wz)), 0.3)
+                    mid.add_box(mats["window"], (1.45, 0.28, 2.7), hm @ Matrix.Translation((wx, wy, wz)))
+        # Iron balcony rail on track-facing side
+        mid.add_box(mats["blue"] if ti % 2 == 0 else mats["dome"], (hw * 0.88, 1.35, 0.35), hm @ Matrix.Translation((0, -side * (hd * 0.5 + 0.65), 4.0)))
+        mid.add_box(mats["slate"], (hw * 0.88, 0.18, 0.85), hm @ Matrix.Translation((0, -side * (hd * 0.5 + 1.25), 4.5)))
+        # Tapered mansard roof + dormers + chimneys
+        mid.add_cyl(mats["slate"], max(hw, hd) * 0.64, max(hw, hd) * 0.46, 4.6, 4, hm @ Matrix.Translation((0, 0, hh + 2.5)) @ Matrix.Rotation(math.pi * 0.25, 4, "Z") @ Matrix.Diagonal((hw / max(hw, hd), hd / max(hw, hd), 1.0, 1.0)), 0.22)
+        for dx_c in (-hw * 0.30, hw * 0.30):
+            mid.add_box(mats["stone"], (1.1, 1.1, 2.2), hm @ Matrix.Translation((dx_c, 0, hh + 5.6)), 0.3)
+        mid.add_box(mats["window"], (1.4, hd * 0.72, 1.6), hm @ Matrix.Translation((0, 0, hh + 2.2)))
         bldg_fps.append((hp.x, hp.y, 13.5))
         placed += 1
 
-    # 48 Ornate glowing golden Fontaine street lamps lining the quay
+    # 48 Ornate golden Fontaine street lamps + park benches + stone flowerbed planters
     for li in range(48):
         t = li / 48.0
         side = -1.0 if li % 2 == 0 else 1.0
-        p, _, right = sp.sample_at_t(t)
+        p, fwd, right = sp.sample_at_t(t)
         lp = p + right * (side * (sp.wall_offset + 3.6))
         if sp.is_on_pit_apron(lp.x, lp.y, 8.0) or canal_factor(lp.x, lp.y) > 0.0:
             continue
         detail.add_cyl(mats["slate"], 0.18, 0.11, 6.2, 6, wk.xf(Vector((lp.x, lp.y, 3.1))))
         detail.add_icosphere(mats["window"], 0.48, (1, 1, 1.2), wk.xf(Vector((lp.x, lp.y, 6.5))), subdiv=1, crag=0.0)
+        if li % 3 == 0:
+            bp = p + right * (side * (sp.wall_offset + 5.4))
+            if not sp.is_on_pit_apron(bp.x, bp.y, 10.0) and canal_factor(bp.x, bp.y) <= 0.0:
+                bm_m = wk.xf(Vector((bp.x, bp.y, max(0.0, tgrid.mesh_z(bp.x, bp.y)))), math.atan2(fwd.y, fwd.x))
+                detail.add_box(mats["plaster"], (2.8, 0.68, 0.48), bm_m @ Matrix.Translation((0, 0, 0.45)), 0.4)
+                detail.add_box(mats["slate"], (2.8, 0.14, 0.55), bm_m @ Matrix.Translation((0, 0.28, 0.85)), 0.4)
+        if li % 4 == 1:
+            fp_p = p + right * (side * (sp.wall_offset + 6.4))
+            if not sp.is_on_pit_apron(fp_p.x, fp_p.y, 10.0) and canal_factor(fp_p.x, fp_p.y) <= 0.0:
+                fm_m = wk.xf(Vector((fp_p.x, fp_p.y, max(0.0, tgrid.mesh_z(fp_p.x, fp_p.y)))), math.atan2(fwd.y, fwd.x))
+                detail.add_box(mats["stone"], (3.4, 1.5, 0.85), fm_m @ Matrix.Translation((0, 0, 0.42)), 0.35)
+                detail.add_icosphere(mats["dome"], 0.65, (1.8, 0.85, 0.65), fm_m @ Matrix.Translation((0, 0, 0.95)), subdiv=1, crag=0.18)
 
-    scatter = {k: [] for k in ["tree_small_02", "island_tree_01", "shrub_sorrel_01", "dandelion_01", "boulder_01"]}
-    for species, count, min_ext, sc_r, sink in [
-        ("tree_small_02", 200, 9.0, (0.88, 1.32), 0.18),
-        ("island_tree_01", 140, 10.5, (0.88, 1.32), 0.22),
-        ("shrub_sorrel_01", 160, 4.5, (0.85, 1.35), 0.10),
-        ("dandelion_01", 100, 3.2, (0.85, 1.30), 0.04),
-        ("boulder_01", 80, 6.0, (0.75, 1.85), 0.30),
-    ]:
-        att = 0
-        while len(scatter[species]) < count and att < count * 14:
-            att += 1
-            a = rng.uniform(0.0, math.tau)
-            r = rng.uniform(35.0, 560.0)
-            x, y = sp.center.x + math.cos(a) * r, sp.center.y + math.sin(a) * r
-            d, _, _ = sp.nearest_info(x, y)
-            if d < sp.wall_offset + min_ext or sp.is_on_pit_apron(x, y, 16.0) or canal_factor(x, y) > 0.0:
-                continue
-            if any(math.hypot(x - bx, y - by) < br for bx, by, br in bldg_fps):
-                continue
-            z = height_fn(x, y)
-            if z > 48.0 or z < -0.15:
-                continue
-            scatter[species].append(wk.to_godot_scatter_entry(x, y, z, rng.uniform(0, math.tau), rng.uniform(*sc_r), sink))
+    scatter_specs = [
+        ("tree_small_02",   260, "trackside", dict(band=(10.5, 58.0), min_ext=9.0, max_h=52.0, sc_r=(0.88, 1.32), sink=0.22, min_spacing=5.2)),
+        ("island_tree_01",  240, "forest", dict(mask_scale=0.0058, mask_thr=0.45, min_ext=10.5, max_h=54.0, sc_r=(0.88, 1.35), sink=0.24, min_spacing=5.5)),
+        ("boulder_01",       90, "grove",  dict(groups=(2, 4), radius=9.0, slope_bias=0.7, min_ext=6.5, max_h=52.0, sc_r=(0.75, 1.85), sink=0.35, min_spacing=3.5)),
+        ("shrub_sorrel_01", 220, "trackside", dict(band=(5.2, 40.0), min_ext=5.0, max_h=42.0, sc_r=(0.85, 1.35), sink=0.12, min_spacing=2.0)),
+        ("dandelion_01",    140, "trackside", dict(band=(4.8, 30.0), min_ext=4.8, max_h=34.0, sc_r=(0.85, 1.30), sink=0.06, min_spacing=1.6)),
+        ("grass_clump_01",  520, "trackside", dict(band=(4.6, 52.0), min_ext=4.6, max_h=40.0, sc_r=(0.90, 1.50), sink=0.06, min_spacing=1.2)),
+    ]
+    scatter = wk.scatter_species(sp, tgrid, height_fn, scatter_specs, rng, exclude=canal_factor, bldg_fps=bldg_fps)
 
     wk.export_scatter("fontaine", scatter, rng)
     wk.export_world_layers("fontaine", core, mid, detail)
@@ -248,7 +268,9 @@ def build_natlan(preview_dir: Path | None) -> None:
     tgrid = wk.build_terrain_mesh(
         core, sp, height_fn, 8.2, mats["grass"], mats["cliff"],
         water_rect=(lava_c.x - 42.0, lava_c.y - 98.0, lava_c.x + 42.0, lava_c.y + 98.0),
-        water_z=-9.5, water_mat=mats["lava"], size=1850.0, n=124,
+        water_z=-9.5, water_mat=mats["lava"], size=1850.0, n=150,
+        legacy_split=False, rock_slope_lo=0.26, rock_slope_hi=0.58,
+        water_mask=lambda x, y: 1.0 if math.hypot((x - lava_c.x) / 52.0, (y - lava_c.y) / 118.0) < 1.0 else 0.0,
     )
 
     wk.add_themed_pit_complex(core, sp, mats["stone"], mats["crimson"], mats["gold"], mats["obs"], mats["window"])
@@ -302,30 +324,52 @@ def build_natlan(preview_dir: Path | None) -> None:
             bldg_fps.append((hp.x, hp.y, 14.0))
             break
 
-    scatter = {k: [] for k in ["red_boulder_01", "boulder_01", "jungle_palm_01", "autumn_tree_01", "shrub_sorrel_01", "fern_02"]}
-    for species, count, min_ext, max_h, sc_r, sink in [
-        ("red_boulder_01", 300, 5.0, 64.0, (0.90, 2.75), 0.38),
-        ("boulder_01", 120, 6.0, 62.0, (0.85, 2.35), 0.35),
-        ("jungle_palm_01", 160, 8.0, 42.0, (0.88, 1.38), 0.20),
-        ("autumn_tree_01", 140, 8.5, 48.0, (0.90, 1.42), 0.22),
-        ("shrub_sorrel_01", 140, 4.0, 38.0, (0.82, 1.42), 0.10),
-        ("fern_02", 100, 3.2, 30.0, (0.88, 1.48), 0.06),
-    ]:
-        att = 0
-        while len(scatter[species]) < count and att < count * 14:
-            att += 1
-            a = rng.uniform(0.0, math.tau)
-            r = rng.uniform(35.0, 620.0)
-            x, y = sp.center.x + math.cos(a) * r, sp.center.y + math.sin(a) * r
-            d, _, _ = sp.nearest_info(x, y)
-            if d < sp.wall_offset + min_ext or sp.is_on_pit_apron(x, y, 16.0):
-                continue
-            if any(math.hypot(x - bx, y - by) < br for bx, by, br in bldg_fps):
-                continue
-            z = height_fn(x, y)
-            if z < -0.5 or z > max_h:
-                continue
-            scatter[species].append(wk.to_godot_scatter_entry(x, y, z, rng.uniform(0, math.tau), rng.uniform(*sc_r), sink))
+    # Detail layer: volcanic basalt rocks with glowing lava veins, rope banner poles & fire braziers
+    for bi in range(24):
+        t = (0.04 + bi * 0.039) % 1.0
+        side = -1.0 if bi % 2 == 0 else 1.0
+        p, _, right = sp.sample_at_t(t)
+        bp = p + right * (side * (sp.wall_offset + rng.uniform(8.0, 26.0)))
+        if sp.is_on_pit_apron(bp.x, bp.y, 12.0):
+            continue
+        bz = tgrid.mesh_z(bp.x, bp.y)
+        if bz < -1.0:
+            continue
+        bm_v = wk.xf(Vector((bp.x, bp.y, bz - 0.4)), rng.uniform(0, math.tau))
+        detail.add_icosphere(mats["obs"], rng.uniform(1.6, 3.2), (1.3, 1.0, 0.85), bm_v, subdiv=1, crag=0.35, flatten_bot=0.5, rng=rng)
+        detail.add_box(mats["lava"], (0.35, 2.2, 0.65), bm_m_v if False else bm_v @ Matrix.Translation((0, 0, 0.6)) @ Matrix.Rotation(rng.uniform(-0.4, 0.4), 4, "Z"))
+    for fi in range(20):
+        t = (0.02 + fi * 0.048) % 1.0
+        side = 1.0 if fi % 2 == 0 else -1.0
+        p, fwd, right = sp.sample_at_t(t)
+        fp_p = p + right * (side * (sp.wall_offset + 5.2))
+        if sp.is_on_pit_apron(fp_p.x, fp_p.y, 10.0):
+            continue
+        fz = max(0.0, tgrid.mesh_z(fp_p.x, fp_p.y))
+        fm_p = wk.xf(Vector((fp_p.x, fp_p.y, fz)), math.atan2(fwd.y, fwd.x))
+        detail.add_cyl(mats["obs"], 0.14, 0.10, 6.2, 6, fm_p @ Matrix.Translation((0, 0, 3.1)))
+        detail.add_box(mats["crimson"] if fi % 2 == 0 else mats["teal"], (0.12, 1.4, 2.2), fm_p @ Matrix.Translation((0, 0.72, 4.9)))
+    for bri in range(12):
+        t = (0.08 + bri * 0.078) % 1.0
+        side = -1.0 if bri % 2 == 0 else 1.0
+        p, _, right = sp.sample_at_t(t)
+        brp = p + right * (side * (sp.wall_offset + 6.8))
+        if sp.is_on_pit_apron(brp.x, brp.y, 10.0):
+            continue
+        brz = max(0.0, tgrid.mesh_z(brp.x, brp.y))
+        detail.add_cyl(mats["stone"], 0.85, 0.55, 1.9, 6, wk.xf(Vector((brp.x, brp.y, brz + 0.95))))
+        detail.add_icosphere(mats["lava"], 0.62, (1.0, 1.0, 0.9), wk.xf(Vector((brp.x, brp.y, brz + 2.1))), subdiv=1, crag=0.15)
+
+    scatter_specs = [
+        ("red_boulder_01",  360, "grove", dict(groups=(3, 7), radius=16.0, slope_bias=0.9, min_ext=5.5, max_h=64.0, sc_r=(0.90, 2.75), sink=0.38, min_spacing=3.8)),
+        ("boulder_01",      160, "grove", dict(groups=(2, 5), radius=12.0, slope_bias=0.7, min_ext=6.0, max_h=62.0, sc_r=(0.85, 2.35), sink=0.35, min_spacing=3.5)),
+        ("jungle_palm_01",  220, "grove", dict(groups=(4, 8), radius=18.0, min_ext=8.0, max_h=42.0, sc_r=(0.88, 1.38), sink=0.22, min_spacing=4.2)),
+        ("autumn_tree_01",  220, "forest", dict(mask_scale=0.0058, mask_thr=0.45, min_ext=8.5, max_h=48.0, sc_r=(0.90, 1.42), sink=0.24, min_spacing=5.2)),
+        ("shrub_sorrel_01", 200, "trackside", dict(band=(5.2, 42.0), min_ext=5.0, max_h=38.0, sc_r=(0.82, 1.42), sink=0.10, min_spacing=2.0)),
+        ("fern_02",         140, "trackside", dict(band=(4.8, 34.0), min_ext=4.8, max_h=30.0, sc_r=(0.88, 1.48), sink=0.08, min_spacing=1.8)),
+        ("grass_clump_01",  480, "trackside", dict(band=(4.6, 48.0), min_ext=4.6, max_h=36.0, sc_r=(0.85, 1.45), sink=0.06, min_spacing=1.4)),
+    ]
+    scatter = wk.scatter_species(sp, tgrid, height_fn, scatter_specs, rng, bldg_fps=bldg_fps)
 
     wk.export_scatter("natlan", scatter, rng)
     wk.export_world_layers("natlan", core, mid, detail)
@@ -391,7 +435,9 @@ def build_nodkrai(preview_dir: Path | None) -> None:
     tgrid = wk.build_terrain_mesh(
         core, sp, height_fn, 7.6, mats["grass"], mats["cliff"],
         water_rect=(sea_c.x - sea_rx, sea_c.y - sea_ry, sea_c.x + sea_rx, sea_c.y + sea_ry),
-        water_z=-0.06, water_mat=mats["water"], size=1850.0, n=124,
+        water_z=-0.85, water_mat=mats["water"], size=1850.0, n=150,
+        legacy_split=False, rock_slope_lo=0.25, rock_slope_hi=0.56,
+        water_mask=sea_factor,
     )
 
     wk.add_themed_pit_complex(core, sp, mats["white"], mats["steel"], mats["beacon"], mats["steel"], mats["window"])
@@ -426,7 +472,7 @@ def build_nodkrai(preview_dir: Path | None) -> None:
         core.add_icosphere(mats["white"], 11.5, (1, 1, 0.78), rm @ Matrix.Translation((dx, 14.0, 2.0)), subdiv=2, crag=0.0)
     core.add_cyl(mats["steel"], 0.8, 0.3, 38.0, 6, rm @ Matrix.Translation((22.0, -4.0, 24.0)))
 
-    # 20 Drifting crystalline Icebergs in the Arctic fjord bay
+    # 20 Drifting crystalline Icebergs in the Arctic fjord bay + shore ice hummocks + buoys + wooden piers + fishing huts
     for ii in range(20):
         ix = sea_c.x + rng.uniform(-sea_rx * 0.78, sea_rx * 0.78)
         iy = sea_c.y + rng.uniform(-sea_ry * 0.78, sea_ry * 0.78)
@@ -434,28 +480,93 @@ def build_nodkrai(preview_dir: Path | None) -> None:
             continue
         sc_xy = rng.uniform(10.0, 32.0)
         sc_z = rng.uniform(6.0, 26.0)
-        mid.add_icosphere(mats["ice"], 1.0, (sc_xy, sc_xy * rng.uniform(0.65, 1.15), sc_z), wk.xf(Vector((ix, iy, 1.5)), rng.uniform(0, math.tau)), subdiv=1, crag=0.35, flatten_bot=0.55, rng=rng)
+        mid.add_icosphere(mats["ice"], 1.0, (sc_xy, sc_xy * rng.uniform(0.65, 1.15), sc_z), wk.xf(Vector((ix, iy, 0.8)), rng.uniform(0, math.tau)), subdiv=1, crag=0.35, flatten_bot=0.55, rng=rng)
 
-    scatter = {k: [] for k in ["snow_pine_01", "fir_tree_01", "boulder_01", "wine_barrel_01"]}
-    for species, count, min_ext, max_h, sc_r, sink in [
-        ("snow_pine_01", 320, 8.0, 62.0, (0.90, 1.50), 0.22),
-        ("fir_tree_01", 180, 9.0, 64.0, (0.88, 1.42), 0.22),
-        ("boulder_01", 280, 5.0, 68.0, (0.95, 2.85), 0.38),
-        ("wine_barrel_01", 100, 5.5, 28.0, (0.95, 1.18), 0.04),
-    ]:
-        att = 0
-        while len(scatter[species]) < count and att < count * 14:
-            att += 1
-            a = rng.uniform(0.0, math.tau)
-            r = rng.uniform(35.0, 640.0)
-            x, y = sp.center.x + math.cos(a) * r, sp.center.y + math.sin(a) * r
-            d, _, _ = sp.nearest_info(x, y)
-            if d < sp.wall_offset + min_ext or sp.is_on_pit_apron(x, y, 16.0) or sea_factor(x, y) > 0.0:
+    wood_nk = wk.load_pbr_mat("MW_Wood", wk.SHARED_TEX_ROOT / "wood_planks", tint=(0.62, 0.50, 0.40), roughness_fallback=0.88)
+    red_nk = wk.make_solid_mat("MW_BuoyRed", (0.82, 0.18, 0.16), roughness=0.55)
+    bldg_fps: list[tuple[float, float, float]] = [(rs.x, rs.y, 44.0)]
+
+    # 3 coastal wooden piers on pilings
+    pier_pts = []
+    for pi in range(3):
+        ang = -0.35 + pi * 0.42
+        px = sea_c.x + math.cos(ang) * (sea_rx * 0.74)
+        py = sea_c.y + math.sin(ang) * (sea_ry * 0.70)
+        d_tr, _, _ = sp.nearest_info(px, py)
+        if d_tr < sp.wall_offset + 24.0:
+            continue
+        pm_nk = wk.xf(Vector((px, py, 0.65)), ang + math.pi * 0.5)
+        mid.add_box(wood_nk, (6.5, 28.0, 0.6), pm_nk, 0.24)
+        for py_off in (-11.0, -3.5, 4.0, 11.5):
+            for px_off in (-2.6, 2.6):
+                mid.add_cyl(wood_nk, 0.32, 0.28, 6.5, 6, pm_nk @ Matrix.Translation((px_off, py_off, -2.8)))
+        pier_pts.append((px, py, ang + math.pi * 0.5))
+
+    # 8 timber fishing huts near the fjord & circuit
+    for _ in range(8):
+        for _att in range(25):
+            t = rng.uniform(0.10, 0.85)
+            side = rng.choice([-1.0, 1.0])
+            p, fwd, right = sp.sample_at_t(t)
+            hp = p + right * (side * rng.uniform(28.0, 76.0))
+            d_tr, _, _ = sp.nearest_info(hp.x, hp.y)
+            if d_tr < sp.wall_offset + 18.0 or sp.is_on_pit_apron(hp.x, hp.y, 18.0) or sea_factor(hp.x, hp.y) > 0.0:
                 continue
-            z = height_fn(x, y)
-            if z > max_h or z < -0.15:
+            if any(math.hypot(hp.x - bx, hp.y - by) < 16.0 for bx, by, _ in bldg_fps):
                 continue
-            scatter[species].append(wk.to_godot_scatter_entry(x, y, z, rng.uniform(0, math.tau), rng.uniform(*sc_r), sink))
+            hz = tgrid.mesh_z(hp.x, hp.y)
+            if hz > 30.0:
+                continue
+            h_bot = tgrid.min_z(hp.x, hp.y, 8.0) - 5.0
+            hm = wk.xf(Vector((hp.x, hp.y, hz)), math.atan2(fwd.y, fwd.x))
+            wk.add_skirted_base(mid, mats["cliff"], 9.4, 7.6, 1.6, h_bot - hz, hm, 0.22)
+            mid.add_box(wood_nk, (9.0, 7.0, 5.2), hm @ Matrix.Translation((0, 0, 1.6 + 2.6)), 0.22)
+            mid.add_box(mats["window"], (9.2, 3.8, 1.8), hm @ Matrix.Translation((0, 0, 4.2)))
+            mid.add_gable_roof(hm, 9.0, 7.0, 6.8, 3.2, mats["steel"], mats["white"], wood_nk)
+            bldg_fps.append((hp.x, hp.y, 12.0))
+            # Snowdrift beside hut (detail layer)
+            detail.add_icosphere(mats["white"], 1.0, (3.2, 2.2, 1.0), hm @ Matrix.Translation((5.2, 0.0, 0.2)), subdiv=1, crag=0.18, flatten_bot=0.6, rng=rng)
+            break
+
+    # 6 red/white navigation buoys in the bay
+    for bi in range(6):
+        bx = sea_c.x + rng.uniform(-sea_rx * 0.55, sea_rx * 0.55)
+        by = sea_c.y + rng.uniform(-sea_ry * 0.55, sea_ry * 0.55)
+        if sea_factor(bx, by) < 0.30:
+            continue
+        bm_b = wk.xf(Vector((bx, by, -0.5)), rng.uniform(0, math.tau))
+        mid.add_cyl(red_nk, 1.1, 0.85, 1.6, 8, bm_b @ Matrix.Translation((0, 0, 0.5)))
+        mid.add_cyl(mats["white"], 0.45, 0.15, 2.8, 6, bm_b @ Matrix.Translation((0, 0, 2.6)))
+        mid.add_icosphere(mats["beacon"], 0.32, (1, 1, 1), bm_b @ Matrix.Translation((0, 0, 4.2)), subdiv=1, crag=0.0)
+
+    # Detail layer: pier crates/barrels/net racks, 18 small ice floes, trackside snowdrifts
+    for px, py, pang in pier_pts:
+        pm_nk = wk.xf(Vector((px, py, 0.95)), pang)
+        for dy_c in (-8.0, -4.0, 2.5, 7.0):
+            detail.add_box(wood_nk, (1.2, 1.2, 1.1), pm_nk @ Matrix.Translation((rng.uniform(-1.8, 1.8), dy_c, 0.55)), 0.4)
+        detail.add_box(mats["steel"], (0.2, 5.0, 2.4), pm_nk @ Matrix.Translation((-2.2, 0.0, 1.2)))
+    for _ in range(18):
+        fx = sea_c.x + rng.uniform(-sea_rx * 0.82, sea_rx * 0.82)
+        fy = sea_c.y + rng.uniform(-sea_ry * 0.82, sea_ry * 0.82)
+        if sea_factor(fx, fy) < 0.18:
+            continue
+        detail.add_icosphere(mats["ice"], 1.0, (rng.uniform(3.5, 9.5), rng.uniform(2.5, 7.5), 0.7), wk.xf(Vector((fx, fy, -0.82)), rng.uniform(0, math.tau)), subdiv=1, crag=0.25, flatten_bot=0.7, rng=rng)
+    for si in range(28):
+        t = si / 28.0
+        side = -1.0 if si % 2 == 0 else 1.0
+        p, _, right = sp.sample_at_t(t)
+        sp_p = p + right * (side * (sp.wall_offset + rng.uniform(5.5, 16.0)))
+        if sp.is_on_pit_apron(sp_p.x, sp_p.y, 12.0) or sea_factor(sp_p.x, sp_p.y) > 0.0:
+            continue
+        detail.add_icosphere(mats["white"], 1.0, (rng.uniform(2.4, 4.8), rng.uniform(1.8, 3.6), rng.uniform(0.7, 1.3)), wk.xf(Vector((sp_p.x, sp_p.y, max(0.0, tgrid.mesh_z(sp_p.x, sp_p.y)) - 0.1)), rng.uniform(0, math.tau)), subdiv=1, crag=0.18, flatten_bot=0.6, rng=rng)
+
+    scatter_specs = [
+        ("snow_pine_01",   420, "forest", dict(mask_scale=0.0056, mask_thr=0.44, min_ext=8.0, max_h=64.0, sc_r=(0.90, 1.50), sink=0.24, min_spacing=5.2)),
+        ("fir_tree_01",    240, "grove",  dict(groups=(4, 9), radius=22.0, min_ext=9.0, max_h=64.0, sc_r=(0.88, 1.42), sink=0.24, min_spacing=5.0)),
+        ("boulder_01",     320, "grove",  dict(groups=(3, 6), radius=14.0, slope_bias=0.7, min_ext=5.5, max_h=68.0, sc_r=(0.95, 2.85), sink=0.38, min_spacing=3.5)),
+        ("wine_barrel_01", 100, "trackside", dict(band=(5.5, 28.0), min_ext=5.5, max_h=28.0, sc_r=(0.95, 1.18), sink=0.06, min_spacing=1.8)),
+    ]
+    scatter = wk.scatter_species(sp, tgrid, height_fn, scatter_specs, rng, exclude=sea_factor, bldg_fps=bldg_fps)
 
     wk.export_scatter("nodkrai", scatter, rng)
     wk.export_world_layers("nodkrai", core, mid, detail)
@@ -505,7 +616,7 @@ def build_snezhnaya(preview_dir: Path | None) -> None:
     core = wk.LayerBatch("snezhnaya_core")
     mid = wk.LayerBatch("snezhnaya_mid")
     detail = wk.LayerBatch("snezhnaya_detail")
-    tgrid = wk.build_terrain_mesh(core, sp, height_fn, 7.6, mats["grass"], mats["cliff"], size=1850.0, n=124)
+    tgrid = wk.build_terrain_mesh(core, sp, height_fn, 7.6, mats["grass"], mats["cliff"], size=1850.0, n=150, legacy_split=False, rock_slope_lo=0.26, rock_slope_hi=0.58)
 
     wk.add_themed_pit_complex(core, sp, mats["white"], mats["brick"], mats["gold"], mats["steel"], mats["window"])
     for gt, side, glen in [(0.015, -1.0, 68.0), (0.085, -1.0, 44.0), (0.91, -1.0, 40.0)]:
@@ -576,29 +687,44 @@ def build_snezhnaya(preview_dir: Path | None) -> None:
             bldg_fps.append((hp.x, hp.y, 14.5))
             break
 
-    scatter = {k: [] for k in ["snow_pine_01", "pine_tree_01", "boulder_01", "shrub_sorrel_01", "wine_barrel_01"]}
-    for species, count, min_ext, max_h, sc_r, sink in [
-        ("snow_pine_01", 520, 7.5, 62.0, (0.92, 1.62), 0.22),
-        ("pine_tree_01", 240, 9.5, 66.0, (0.90, 1.48), 0.22),
-        ("boulder_01", 220, 5.5, 64.0, (0.85, 2.35), 0.35),
-        ("shrub_sorrel_01", 100, 4.0, 34.0, (0.80, 1.30), 0.10),
-        ("wine_barrel_01", 70, 5.5, 24.0, (0.95, 1.15), 0.04),
-    ]:
-        att = 0
-        while len(scatter[species]) < count and att < count * 14:
-            att += 1
-            a = rng.uniform(0.0, math.tau)
-            r = rng.uniform(35.0, 640.0)
-            x, y = sp.center.x + math.cos(a) * r, sp.center.y + math.sin(a) * r
-            d, _, _ = sp.nearest_info(x, y)
-            if d < sp.wall_offset + min_ext or sp.is_on_pit_apron(x, y, 16.0):
-                continue
-            if any(math.hypot(x - bx, y - by) < br for bx, by, br in bldg_fps):
-                continue
-            z = height_fn(x, y)
-            if z > max_h or z < -0.15:
-                continue
-            scatter[species].append(wk.to_godot_scatter_entry(x, y, z, rng.uniform(0, math.tau), rng.uniform(*sc_r), sink))
+    # Detail layer: winter street lanterns, picket fences, snowdrifts & wooden sleds
+    wood_sn = wk.load_pbr_mat("MW_Wood", wk.SHARED_TEX_ROOT / "wood_planks", tint=(0.66, 0.44, 0.28), roughness_fallback=0.86)
+    for li in range(36):
+        t = li / 36.0
+        side = -1.0 if li % 2 == 0 else 1.0
+        p, fwd, right = sp.sample_at_t(t)
+        lp = p + right * (side * (sp.wall_offset + 4.4))
+        if sp.is_on_pit_apron(lp.x, lp.y, 10.0):
+            continue
+        lz = max(0.0, tgrid.mesh_z(lp.x, lp.y))
+        detail.add_cyl(mats["steel"], 0.16, 0.11, 5.8, 6, wk.xf(Vector((lp.x, lp.y, lz + 2.9))))
+        detail.add_box(mats["window"], (0.58, 0.58, 0.90), wk.xf(Vector((lp.x, lp.y, lz + 5.7))))
+        detail.add_cyl(mats["steel"], 0.52, 0.10, 0.42, 4, wk.xf(Vector((lp.x, lp.y, lz + 6.3))))
+        if li % 3 == 0:
+            fp_s = p + right * (side * (sp.wall_offset + 6.2))
+            if not sp.is_on_pit_apron(fp_s.x, fp_s.y, 12.0):
+                fm_s = wk.xf(Vector((fp_s.x, fp_s.y, max(0.0, tgrid.mesh_z(fp_s.x, fp_s.y)))), math.atan2(fwd.y, fwd.x))
+                for py_f in (-3.2, -1.6, 0.0, 1.6, 3.2):
+                    detail.add_box(wood_sn, (0.14, 0.22, 1.35), fm_s @ Matrix.Translation((0, py_f, 0.68)), 0.4)
+                detail.add_box(wood_sn, (0.16, 7.2, 0.16), fm_s @ Matrix.Translation((0, 0, 0.95)), 0.4)
+        if li % 4 == 2:
+            dp_s = p + right * (side * (sp.wall_offset + 8.5))
+            if not sp.is_on_pit_apron(dp_s.x, dp_s.y, 12.0):
+                detail.add_icosphere(mats["white"], 1.0, (rng.uniform(2.6, 4.8), rng.uniform(1.8, 3.2), rng.uniform(0.65, 1.2)), wk.xf(Vector((dp_s.x, dp_s.y, max(0.0, tgrid.mesh_z(dp_s.x, dp_s.y)) - 0.1)), rng.uniform(0, math.tau)), subdiv=1, crag=0.18, flatten_bot=0.6, rng=rng)
+    for bx, by, _ in bldg_fps[1:11]:
+        sm_s = wk.xf(Vector((bx + 6.8, by - 4.0, max(0.0, tgrid.mesh_z(bx + 6.8, by - 4.0)))), rng.uniform(0, math.tau))
+        detail.add_box(wood_sn, (1.4, 3.2, 0.22), sm_s @ Matrix.Translation((0, 0, 0.45)), 0.4)
+        for rx_s in (-0.58, 0.58):
+            detail.add_box(mats["steel"], (0.10, 3.6, 0.14), sm_s @ Matrix.Translation((rx_s, 0, 0.12)), 0.4)
+
+    scatter_specs = [
+        ("snow_pine_01",    620, "forest", dict(mask_scale=0.0055, mask_thr=0.38, min_ext=7.5, max_h=64.0, sc_r=(0.92, 1.62), sink=0.24, min_spacing=5.2)),
+        ("pine_tree_01",    300, "grove",  dict(groups=(4, 9), radius=22.0, min_ext=9.5, max_h=66.0, sc_r=(0.90, 1.48), sink=0.24, min_spacing=5.0)),
+        ("boulder_01",      240, "grove",  dict(groups=(2, 5), radius=12.0, slope_bias=0.7, min_ext=5.5, max_h=64.0, sc_r=(0.85, 2.35), sink=0.35, min_spacing=3.5)),
+        ("shrub_sorrel_01", 120, "trackside", dict(band=(5.2, 34.0), min_ext=5.0, max_h=34.0, sc_r=(0.80, 1.30), sink=0.10, min_spacing=2.0)),
+        ("wine_barrel_01",   80, "trackside", dict(band=(5.5, 26.0), min_ext=5.5, max_h=24.0, sc_r=(0.95, 1.15), sink=0.06, min_spacing=1.8)),
+    ]
+    scatter = wk.scatter_species(sp, tgrid, height_fn, scatter_specs, rng, bldg_fps=bldg_fps)
 
     wk.export_scatter("snezhnaya", scatter, rng)
     wk.export_world_layers("snezhnaya", core, mid, detail)

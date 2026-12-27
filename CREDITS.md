@@ -25,6 +25,7 @@
 | `game/assets/3d/worlds/{mondstadt,liyue,inazuma,sumeru_forest,sumeru_desert,fontaine,natlan,nodkrai,snezhnaya}_{core,mid,detail}.glb` | Цельные UV-текстурированные 3D-миры всех 9 наций (`tools/blender/build_world_mondstadt.py`, `world_kit.py`, `build_worlds_batch1.py`, `build_worlds_batch2.py`, встроенные CC0 PBR-текстуры Poly Haven) | Teyvat Racing Club / Poly Haven | Собственный ассет / CC0 |
 | `game/assets/3d/nature/{shrub_sorrel_01,boulder_01,red_boulder_01,fern_02,dandelion_01,wine_barrel_01}.glb` | [Poly Haven 3D Models](https://polyhaven.com/models) (`shrub_sorrel_01`, `boulder_01`, `fern_02`, `dandelion_01`, `wine_barrel_01`, оптимизированы в `tools/blender/prepare_nature_pack.py` и `build_biome_nature.py`) | Rico Cilliers, Rob Tuytel, James Ray Cock | CC0 |
 | `game/assets/3d/nature/{pine_tree_01,fir_tree_01,island_tree_01,tree_small_02,sakura_tree_01,autumn_tree_01,jungle_palm_01,jungle_canopy_01,snow_pine_01}.glb` | Ветвистые alpha-card деревья (15-видовой пакет природы, `tools/blender/prepare_nature_pack.py`, `build_biome_nature.py`) с фотограмметрическими текстурами коры и листвы [Poly Haven](https://polyhaven.com/models) | Teyvat Racing Club / Rob Tuytel, Rico Cilliers | Собственный меш / CC0 текстуры |
+| `game/assets/3d/nature/grass_clump_01.glb` | Процедурные alpha-cutout пучки травы (16 тр., `tools/blender/build_biome_nature.py`) | Teyvat Racing Club | Собственный ассет проекта |
 | `game/assets/3d/hdri/day.hdr` | [Poly Haven `kloppenheim_06_puresky`](https://polyhaven.com/a/kloppenheim_06_puresky) | Greg Zaal, Jarod Guest | CC0 |
 | `game/assets/3d/hdri/sunset.hdr` | [Poly Haven `kloofendal_48d_partly_cloudy_puresky`](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | Greg Zaal, Jarod Guest | CC0 |
 | `game/assets/3d/hdri/overcast.hdr` | [Poly Haven `overcast_soil_puresky`](https://polyhaven.com/a/overcast_soil_puresky) | Jarod Guest, Sergej Majboroda | CC0 |
@@ -42,6 +43,11 @@
 | `game/assets/3d/textures/ground_natlan/*` | [Poly Haven `red_sand`](https://polyhaven.com/a/red_sand) | Rohit Seervi | CC0 |
 | `game/assets/3d/textures/ground_nodkrai/*` | [Poly Haven `rock_ground_02`](https://polyhaven.com/a/rock_ground_02) | Rob Tuytel | CC0 |
 | `game/assets/3d/textures/ground_snezhnaya/*` | [Poly Haven `snow_02`](https://polyhaven.com/a/snow_02) | Rob Tuytel | CC0 |
+| `game/assets/3d/textures/rock_generic/*` | [Poly Haven `rock_face_03`](https://polyhaven.com/a/rock_face_03) | Dario Barresi, Rico Cilliers | CC0 |
+| `game/assets/3d/textures/dirt_dry/*` | [Poly Haven `dry_ground_01`](https://polyhaven.com/a/dry_ground_01) | Rob Tuytel | CC0 |
+| `game/assets/3d/textures/forest_floor/*` | [Poly Haven `forest_ground_04`](https://polyhaven.com/a/forest_ground_04) | Rob Tuytel, Rico Cilliers | CC0 |
+| `game/assets/3d/textures/meadow_grass/*` | [Poly Haven `aerial_grass_rock`](https://polyhaven.com/a/aerial_grass_rock) | Rob Tuytel | CC0 |
+| `game/assets/3d/textures/snow_rock/*` | [Poly Haven `snow_02`](https://polyhaven.com/a/snow_02) | Rob Tuytel | CC0 |
 
 *(Скрипт загрузки и манифест: `tools/assets/fetch_cc0_assets.py`, `tools/assets/cc0_manifest.json`. Powered by Poly Haven.)*
 

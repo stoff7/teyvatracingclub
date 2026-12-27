@@ -21,9 +21,14 @@ static func build_f1_trackside_only(
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(abs(track.track_id.hash())) + 7331
 	_build_f1_furniture(track, scenery_root, offtrack_root, wo, track_len, accent_col, secondary_col, false, false)
+	var biome_id := str(track.track_config.get("biome", track.track_id))
+	var sky_gnd_col := Color.from_string(str(track.track_config.get("sky_ground_color", track.track_config.get("ground_color", "#3F6212"))), Color("#3F6212"))
+	_build_horizon_mountains(offtrack_root, biome_id, sky_gnd_col, center, float(bounds["r_max"]), 860.0)
+	_build_tyre_walls(track, offtrack_root, wo, accent_col, secondary_col)
+	_build_catch_fences(track, offtrack_root, wo)
 	var time_of_day := str(track.track_config.get("time_of_day", "day"))
 	if time_of_day in ["night", "dusk", "dawn"]:
-		_build_sky_features(offtrack_root, str(track.track_config.get("biome", track.track_id)), track.track_config, center, rng, false)
+		_build_sky_features(offtrack_root, biome_id, track.track_config, center, rng, false)
 
 
 static func build_world_decor(track: TrackBuilder, scenery_root: Node3D, offtrack_root: Node3D) -> void:
@@ -762,10 +767,11 @@ static func _build_horizon_mountains(
 	biome: String,
 	ground_col: Color,
 	center: Vector2,
-	r_max: float
+	r_max: float,
+	r_inner_override: float = -1.0
 ) -> void:
-	var r_inner := r_max + 64.0
-	var r_outer := r_max + 1080.0
+	var r_inner := r_inner_override if r_inner_override > 0.0 else (r_max + 64.0)
+	var r_outer := (r_inner_override + 850.0) if r_inner_override > 0.0 else (r_max + 1080.0)
 	var ang_segs := 96
 	var rad_rings := 9
 
@@ -862,7 +868,132 @@ static func _build_horizon_mountains(
 	var r_mat := TrackMaterialLibrary.get_rock_material(Color.WHITE, true, true)
 	r_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m_inst.material_override = r_mat
+	m_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m_inst.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	offtrack_root.add_child(m_inst)
+
+
+static func _build_tyre_walls(
+	track: TrackBuilder,
+	offtrack_root: Node3D,
+	wo: float,
+	accent_col: Color,
+	secondary_col: Color
+) -> void:
+	var track_len := maxf(track.get_track_length(), 200.0)
+	var steps := clampi(int(round(track_len / 2.2)), 200, 900)
+	var xfs: Array[Transform3D] = []
+	var cols: Array[Color] = []
+	for i: int in range(steps):
+		var t := float(i) / float(steps)
+		var c_info := track.get_signed_curvature_at(t)
+		var curv := float(c_info.get("curvature", 0.0))
+		if curv <= 0.14:
+			continue
+		var outer_s := -float(c_info.get("inner_side", 1.0))
+		if absf(outer_s) < 0.1:
+			outer_s = -1.0
+		if outer_s > 0.0 and (t > 0.87 or t < 0.14):
+			continue
+		var xf := track.get_transform_at_progress(t)
+		var base_p := xf.origin + xf.basis.x * ((wo + 1.55) * outer_s)
+		if not _is_safe_offtrack(track, base_p, wo + 1.0):
+			continue
+		var stripe_col := accent_col if ((i / 3) % 2 == 0) else secondary_col
+		for row: int in range(2):
+			var p := base_p
+			p.y = 0.24 + float(row) * 0.44
+			xfs.append(Transform3D(xf.basis, p))
+			cols.append(stripe_col if row == 1 else Color("#1E242B"))
+	if xfs.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.42
+	cyl.bottom_radius = 0.42
+	cyl.height = 0.40
+	cyl.radial_segments = 8
+	mm.mesh = cyl
+	mm.instance_count = xfs.size()
+	for k: int in range(xfs.size()):
+		mm.set_instance_transform(k, xfs[k])
+		mm.set_instance_color(k, cols[k])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "TyreWalls"
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.82
+	mmi.material_override = mat
+	offtrack_root.add_child(mmi)
+
+
+static func _build_catch_fences(
+	track: TrackBuilder,
+	offtrack_root: Node3D,
+	wo: float
+) -> void:
+	var track_len := maxf(track.get_track_length(), 200.0)
+	var step_t := 8.0 / track_len
+	var post_xfs: Array[Transform3D] = []
+	var panel_xfs: Array[Transform3D] = []
+	var spans: Array[Vector2] = [Vector2(0.86, 1.0), Vector2(0.0, 0.16)]
+	for sp: Vector2 in spans:
+		var t := sp.x
+		while t < sp.y - step_t * 0.25:
+			var t_next := minf(t + step_t, sp.y)
+			var xf_a := track.get_transform_at_progress(fposmod(t, 1.0))
+			var xf_b := track.get_transform_at_progress(fposmod(t_next, 1.0))
+			var pa := xf_a.origin + xf_a.basis.x * (-(wo + 0.85))
+			var pb := xf_b.origin + xf_b.basis.x * (-(wo + 0.85))
+			pa.y = 0.0
+			pb.y = 0.0
+			if _is_safe_offtrack(track, pa, wo + 0.65) and _is_safe_offtrack(track, pb, wo + 0.65):
+				var seg_vec := pb - pa
+				var seg_len := seg_vec.length()
+				if seg_len > 1.5:
+					post_xfs.append(Transform3D(Basis.IDENTITY, pa + Vector3(0.0, 2.55, 0.0)))
+					var fwd := seg_vec / seg_len
+					var up := Vector3.UP
+					var right := up.cross(fwd).normalized()
+					var panel_basis := Basis(right, up, fwd).scaled(Vector3(1.0, 1.0, seg_len))
+					panel_xfs.append(Transform3D(panel_basis, (pa + pb) * 0.5 + Vector3(0.0, 2.75, 0.0)))
+			t = t_next
+	if post_xfs.is_empty():
+		return
+
+	var post_mm := MultiMesh.new()
+	post_mm.transform_format = MultiMesh.TRANSFORM_3D
+	var post_mesh := BoxMesh.new()
+	post_mesh.size = Vector3(0.12, 3.1, 0.12)
+	post_mm.mesh = post_mesh
+	post_mm.instance_count = post_xfs.size()
+	for k: int in range(post_xfs.size()):
+		post_mm.set_instance_transform(k, post_xfs[k])
+	var post_mmi := MultiMeshInstance3D.new()
+	post_mmi.name = "CatchFencePosts"
+	post_mmi.multimesh = post_mm
+	post_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	post_mmi.material_override = track._make_mat(Color("#94A3B8"), 0.52)
+	offtrack_root.add_child(post_mmi)
+
+	var panel_mm := MultiMesh.new()
+	panel_mm.transform_format = MultiMesh.TRANSFORM_3D
+	var panel_mesh := BoxMesh.new()
+	panel_mesh.size = Vector3(0.04, 2.6, 1.0)
+	panel_mm.mesh = panel_mesh
+	panel_mm.instance_count = panel_xfs.size()
+	for k: int in range(panel_xfs.size()):
+		panel_mm.set_instance_transform(k, panel_xfs[k])
+	var panel_mmi := MultiMeshInstance3D.new()
+	panel_mmi.name = "CatchFencePanels"
+	panel_mmi.multimesh = panel_mm
+	panel_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	panel_mmi.material_override = TrackMaterialLibrary.get_catch_fence_material()
+	offtrack_root.add_child(panel_mmi)
 
 
 static func _push_col_tri(

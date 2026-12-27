@@ -26,6 +26,12 @@
   "fog_density": 0.0005,
   "has_floodlights": false,
   "ground_roughness": 0.96,
+  "terrain": {
+    "base": { "tex": "ground_natlan", "tint": "#FA9E70", "uv": 0.042 },
+    "rock": { "tex": "rock_generic", "tint": "#EB754D", "uv": 0.028 },
+    "detail": { "tex": "dirt_dry", "tint": "#C76B45", "uv": 0.058 },
+    "macro_variation": 0.18
+  },
   "sector_splits": [0.33, 0.66],
   "drs_zones": [
     [0.03, 0.16],

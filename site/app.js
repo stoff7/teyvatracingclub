@@ -3,7 +3,7 @@
    ========================================================================== */
 
 // Прямая ссылка на установщик Windows x64 в GitHub Releases
-const DOWNLOAD_URL = "https://github.com/stoff7/teyvatracingclub/releases/download/v1.1.0/TeyvatRacingClub-Setup.exe";
+const DOWNLOAD_URL = "https://github.com/stoff7/teyvatracingclub/releases/download/v1.2.0/TeyvatRacingClub-Setup.exe";
 
 const VN_SCENES = [
   {

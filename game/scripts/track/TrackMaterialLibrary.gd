@@ -571,3 +571,86 @@ static func get_billboard_material(primary: Color, secondary: Color) -> Standard
 	mat.emission_energy_multiplier = 0.25
 	_cache[key] = mat
 	return mat
+
+
+static func get_terrain_splat_material(track_id: String, terrain_cfg: Dictionary, rock_triplanar: bool = true) -> ShaderMaterial:
+	var key := "terrain_splat_%s" % track_id
+	if _cache.has(key):
+		var cached := _cache[key] as ShaderMaterial
+		cached.set_shader_parameter("rock_triplanar", rock_triplanar)
+		return cached
+
+	var sm := ShaderMaterial.new()
+	if ResourceLoader.exists("res://assets/shaders/terrain_splat.gdshader"):
+		var sh := load("res://assets/shaders/terrain_splat.gdshader") as Shader
+		if sh != null:
+			sm.shader = sh
+
+	var defaults: Dictionary = {
+		"base": {"tex": "", "tint": "#808080", "uv": 0.045},
+		"rock": {"tex": "rock_generic", "tint": "#787878", "uv": 0.030},
+		"detail": {"tex": "dirt_dry", "tint": "#8C7860", "uv": 0.060},
+	}
+	for layer_name: String in ["base", "rock", "detail"]:
+		var def_l: Dictionary = defaults[layer_name]
+		var layer_v: Variant = terrain_cfg.get(layer_name, {})
+		var layer_cfg: Dictionary = (layer_v as Dictionary) if (layer_v is Dictionary) else {}
+		var tex_folder := str(layer_cfg.get("tex", def_l["tex"]))
+		var tint_str := str(layer_cfg.get("tint", def_l["tint"]))
+		var uv_scale := float(layer_cfg.get("uv", def_l["uv"]))
+
+		sm.set_shader_parameter("%s_tint" % layer_name, Color.from_string(tint_str, Color.WHITE))
+		sm.set_shader_parameter("%s_uv" % layer_name, uv_scale)
+
+		var pbr := _load_external_pbr(tex_folder)
+		if pbr.has("albedo"):
+			sm.set_shader_parameter("%s_albedo" % layer_name, pbr["albedo"] as Texture2D)
+			sm.set_shader_parameter("has_%s_albedo" % layer_name, true)
+		else:
+			sm.set_shader_parameter("has_%s_albedo" % layer_name, false)
+
+		if pbr.has("normal"):
+			sm.set_shader_parameter("%s_normal" % layer_name, pbr["normal"] as Texture2D)
+			sm.set_shader_parameter("has_%s_normal" % layer_name, true)
+		else:
+			sm.set_shader_parameter("has_%s_normal" % layer_name, false)
+
+		if pbr.has("roughness"):
+			sm.set_shader_parameter("%s_roughness" % layer_name, pbr["roughness"] as Texture2D)
+			sm.set_shader_parameter("has_%s_roughness" % layer_name, true)
+		else:
+			sm.set_shader_parameter("has_%s_roughness" % layer_name, false)
+
+	sm.set_shader_parameter("macro_variation", float(terrain_cfg.get("macro_variation", 0.18)))
+	sm.set_shader_parameter("rock_triplanar", rock_triplanar)
+	_cache[key] = sm
+	return sm
+
+
+static func get_catch_fence_material() -> StandardMaterial3D:
+	var key := "catch_fence_wire"
+	if _cache.has(key):
+		return _cache[key] as StandardMaterial3D
+
+	var sz := 64
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var wire_col := Color(0.23, 0.26, 0.30, 1.0)
+	for y: int in range(sz):
+		for x: int in range(sz):
+			var d1 := absf(float((x + y) % 16) - 8.0)
+			var d2 := absf(float(((x - y) + sz * 4) % 16) - 8.0)
+			var is_frame := (y < 2 or y >= sz - 2)
+			if is_frame or d1 < 0.75 or d2 < 0.75:
+				img.set_pixel(x, y, wire_col)
+
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = _tex_from_image(img)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mat.alpha_scissor_threshold = 0.35
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.metallic = 0.35
+	mat.roughness = 0.62
+	mat.uv1_scale = Vector3(7.0, 2.5, 1.0)
+	_cache[key] = mat
+	return mat

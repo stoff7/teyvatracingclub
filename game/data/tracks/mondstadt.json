@@ -26,6 +26,12 @@
   "fog_density": 0.00055,
   "has_floodlights": false,
   "ground_roughness": 0.95,
+  "terrain": {
+    "base": { "tex": "ground_mondstadt", "tint": "#94EB6B", "uv": 0.042 },
+    "rock": { "tex": "rock_generic", "tint": "#DBDBE6", "uv": 0.030 },
+    "detail": { "tex": "dirt_dry", "tint": "#B8A37E", "uv": 0.058 },
+    "macro_variation": 0.18
+  },
   "sector_splits": [0.33, 0.66],
   "drs_zones": [
     [0.03, 0.16],
