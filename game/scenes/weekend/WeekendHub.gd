@@ -112,10 +112,11 @@ func _build_ui() -> void:
 	left_info.add_child(weather_pill)
 
 	_upgrades_nav_btn = _add_top_btn(top_bar, "Улучшения", "wrench", _open_upgrades, 150)
-	_add_top_btn(top_bar, "Симуляция", "sparkles", func() -> void:
-		var sm_script: GDScript = load("res://scripts/ui/StorySimulatorModal.gd")
-		add_child(sm_script.new(func() -> void: _refresh_all()))
-	, 132)
+	if OS.is_debug_build():
+		_add_top_btn(top_bar, "Симуляция", "sparkles", func() -> void:
+			var sm_script: GDScript = load("res://scripts/ui/StorySimulatorModal.gd")
+			add_child(sm_script.new(func() -> void: _refresh_all()))
+		, 132)
 	_add_top_btn(top_bar, "Таблица", "trophy", _open_standings, 122)
 	_add_top_btn(top_bar, "Сейв", "save", func() -> void: add_child(SaveLoadModal.new("save")), 106)
 	_add_top_btn(top_bar, "Настройки", "settings", func() -> void: add_child(SettingsModal.new()), 132)

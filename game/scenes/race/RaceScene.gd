@@ -1147,7 +1147,7 @@ func _build_pause_menu() -> void:
 	)
 	box.add_child(tut_btn)
 
-	if not _is_mp:
+	if not _is_mp and OS.is_debug_build():
 		_rain_test_btn = _make_pause_btn("Тест: Вызвать дождь шамачурлов", false, "cloud-rain")
 		_rain_test_btn.pressed.connect(func() -> void:
 			_weather.force_rain(not _weather.is_raining)

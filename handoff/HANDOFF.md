@@ -93,8 +93,8 @@
     - **Заполнение пустых слоёв и фасады Фонтейна:** 34 дома Фонтейна заменены на фасады Beaux-Arts (цоколь, карнизы, окна с рамами, балконы, мансарды + луговая основа за городом, скамейки/клумбы); заполнены `mid`/`detail` Нод-Края (причалы, хижины, буи, льдины, сугробы), `detail` Натлана (базальт с лавой, флаги, жаровни) и Снежной (фонари, штакетник, сугробы, сани).
     - **Горизонт и обочина:** подключены дальние горы (`HorizonMountains`), сплошные шинные стенки (`TyreWalls`) и сетка-ограждение (`CatchFencePosts`/`CatchFencePanels`, тёмная сталь `#3B424D`); `camera_far` поднят (`Low 1500 / Med 2200 / High 2400 / Ultra 2600`).
     - **Автотесты и съёмка:** добавлены `game/tests/capture_track_shots.gd` (с `frame_post_draw`) и `_test_tier_a_tracks_and_budgets()` в `validate_project.gd` (`ALL CHECKS PASSED`). Средний FPS на Medium (`3420×2146`, Apple M2): **74.6 – 89.1 FPS** на всех 9 трассах.
-- **Windows-сборка (2026-12-27 03:36, релиз `v1.2.0`):**
-  - Установщик (NSIS MUI2, LZMA): `build/TeyvatRacingClub-Setup.exe` (**`216M`**, SHA-256 `96e5601888feed9db2dea95f6c2808056d2f4cfd2d918ff87626462ed7997746`).
+- **Windows-сборка (2026-12-27 16:59, релиз `v1.2.0`, отладочные кнопки скрыты через `OS.is_debug_build()`):**
+  - Установщик (NSIS MUI2, LZMA): `build/TeyvatRacingClub-Setup.exe` (**`216M`**, SHA-256 `8758c168867cbd4ce1a15b4bf288e161d44c12464a1c7df32df72e769fb0a6bf`).
   - Портативный архив: `build/TeyvatRacingClub-Windows-x64.zip` (**`268M`**).
   - Исполняемый файл: `build/windows/TeyvatRacingClub.exe` (**`348M`**, PE32+ x86-64).
   - Пайплайн пересборки: `tools/installer/generate_installer_art.py`, `tools/installer/installer.nsi`, `tools/installer/build_installer.sh`.
@@ -102,8 +102,8 @@
 ## Проверено vs Не проверено
 - **Проверено (2026-12-27):**
   - `HOME=/tmp/godot_home godot --headless --path game --quit` (exit `0`).
-  - `HOME=/tmp/godot_home godot --headless --path game --script res://tests/validate_project.gd` → **`ALL CHECKS PASSED.`** (`0` падений, `0` `SCRIPT ERROR`), включая `_test_tier_a_tracks_and_budgets()`.
-  - Пересборка `build/TeyvatRacingClub-Setup.exe` (`216M`, SHA-256 `96e5601888feed9db2dea95f6c2808056d2f4cfd2d918ff87626462ed7997746`).
+  - `HOME=/tmp/godot_home godot --headless --path game --script res://tests/validate_project.gd` → **`ALL CHECKS PASSED.`** (`0` падений, `0` `SCRIPT ERROR`), включая `_test_tier_a_tracks_and_budgets()` и release-gate проверки `OS.is_debug_build()`.
+  - Пересборка `build/TeyvatRacingClub-Setup.exe` (`216M`, SHA-256 `8758c168867cbd4ce1a15b4bf288e161d44c12464a1c7df32df72e769fb0a6bf`).
 - **Не проверено:**
   - Живой проезд на реальной Windows с Intel UHD Graphics (FPS, визуал PBR/HDRI под `GL Compatibility`, SmartScreen, ощущение быстрого возврата камеры и взгляда назад в борьбе).
 

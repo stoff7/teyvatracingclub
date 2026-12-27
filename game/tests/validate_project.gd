@@ -2463,3 +2463,22 @@ func _test_tier_a_tracks_and_budgets() -> void:
 		and fb_mat.get_shader_parameter("has_detail_albedo") == false,
 		"Tier A: terrain_splat gracefully falls back without textures"
 	)
+
+	# 5. Release gate check: debug/test/simulation UI buttons gated behind OS.is_debug_build()
+	for gate_info: Array in [
+		["res://scenes/weekend/WeekendHub.gd", "Симуляция"],
+		["res://scenes/race/RaceScene.gd", "Тест: Вызвать дождь шамачурлов"],
+		["res://scenes/multiplayer/MultiplayerLobby.gd", "Сервер релея (Render / локальный тест)"],
+	]:
+		var g_path := str(gate_info[0])
+		var g_label := str(gate_info[1])
+		var gf := FileAccess.open(g_path, FileAccess.READ)
+		var g_ok := false
+		if gf != null:
+			var g_src := gf.get_as_text()
+			gf.close()
+			var pos := g_src.find(g_label)
+			if pos > 0:
+				var before := g_src.substr(maxi(0, pos - 220), mini(220, pos))
+				g_ok = before.contains("OS.is_debug_build()")
+		_assert(g_ok, "Release gate: '%s' in %s is gated by OS.is_debug_build()" % [g_label, g_path.get_file()])

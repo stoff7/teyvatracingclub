@@ -281,43 +281,44 @@ func _build_ui() -> void:
 	c_hint.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
 	c_vbox.add_child(c_hint)
 
-	# Сворачиваемое поле сервера
-	_server_toggle_btn = Button.new()
-	_server_toggle_btn.text = "Сервер релея (Render / локальный тест)"
-	_server_toggle_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	TRCTheme.style_button(_server_toggle_btn, "secondary", 13, "chevron-right")
-	_server_toggle_btn.pressed.connect(_on_toggle_server_box)
-	l_vbox.add_child(_server_toggle_btn)
+	# Сворачиваемое поле сервера (только в debug-сборке)
+	if OS.is_debug_build():
+		_server_toggle_btn = Button.new()
+		_server_toggle_btn.text = "Сервер релея (Render / локальный тест)"
+		_server_toggle_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		TRCTheme.style_button(_server_toggle_btn, "secondary", 13, "chevron-right")
+		_server_toggle_btn.pressed.connect(_on_toggle_server_box)
+		l_vbox.add_child(_server_toggle_btn)
 
-	_server_box = VBoxContainer.new()
-	_server_box.visible = false
-	_server_box.add_theme_constant_override("separation", 6)
-	l_vbox.add_child(_server_box)
+		_server_box = VBoxContainer.new()
+		_server_box.visible = false
+		_server_box.add_theme_constant_override("separation", 6)
+		l_vbox.add_child(_server_box)
 
-	_server_edit = LineEdit.new()
-	_server_edit.text = NetworkManager.server_url
-	_server_edit.placeholder_text = NetworkManager.DEFAULT_SERVER_URL
-	_server_edit.add_theme_font_size_override("font_size", 13)
-	_server_edit.text_changed.connect(_on_server_url_changed)
-	_server_box.add_child(_server_edit)
+		_server_edit = LineEdit.new()
+		_server_edit.text = NetworkManager.server_url
+		_server_edit.placeholder_text = NetworkManager.DEFAULT_SERVER_URL
+		_server_edit.add_theme_font_size_override("font_size", 13)
+		_server_edit.text_changed.connect(_on_server_url_changed)
+		_server_box.add_child(_server_edit)
 
-	var srv_presets := HBoxContainer.new()
-	srv_presets.add_theme_constant_override("separation", 8)
-	_server_box.add_child(srv_presets)
+		var srv_presets := HBoxContainer.new()
+		srv_presets.add_theme_constant_override("separation", 8)
+		_server_box.add_child(srv_presets)
 
-	var cloud_btn := Button.new()
-	cloud_btn.text = "Облако Render"
-	cloud_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	TRCTheme.style_button(cloud_btn, "secondary", 13)
-	cloud_btn.pressed.connect(func() -> void: _set_server_preset(NetworkManager.DEFAULT_SERVER_URL))
-	srv_presets.add_child(cloud_btn)
+		var cloud_btn := Button.new()
+		cloud_btn.text = "Облако Render"
+		cloud_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		TRCTheme.style_button(cloud_btn, "secondary", 13)
+		cloud_btn.pressed.connect(func() -> void: _set_server_preset(NetworkManager.DEFAULT_SERVER_URL))
+		srv_presets.add_child(cloud_btn)
 
-	var local_btn := Button.new()
-	local_btn.text = "Локально (127.0.0.1:8765)"
-	local_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	TRCTheme.style_button(local_btn, "secondary", 13)
-	local_btn.pressed.connect(func() -> void: _set_server_preset(NetworkManager.LOCAL_SERVER_URL))
-	srv_presets.add_child(local_btn)
+		var local_btn := Button.new()
+		local_btn.text = "Локально (127.0.0.1:8765)"
+		local_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		TRCTheme.style_button(local_btn, "secondary", 13)
+		local_btn.pressed.connect(func() -> void: _set_server_preset(NetworkManager.LOCAL_SERVER_URL))
+		srv_presets.add_child(local_btn)
 
 	# Правая колонка: вход/создание или открытая комната
 	var right_col := Control.new()
@@ -722,6 +723,8 @@ func _update_team_and_compound_styles() -> void:
 
 
 func _on_toggle_server_box() -> void:
+	if _server_box == null:
+		return
 	_server_box.visible = not _server_box.visible
 
 
@@ -731,7 +734,8 @@ func _on_server_url_changed(new_url: String) -> void:
 
 
 func _set_server_preset(url: String) -> void:
-	_server_edit.text = url
+	if _server_edit != null:
+		_server_edit.text = url
 	GameState.multiplayer_server_url = url
 	SaveManager.save_settings()
 
@@ -741,7 +745,8 @@ func _on_create_room_pressed() -> void:
 	var nick := _nick_edit.text.strip_edges()
 	if nick == "":
 		nick = GameState.player_name
-	NetworkManager.create_room(nick, _selected_team_id, _selected_compound, _server_edit.text)
+	var srv_url := _server_edit.text if _server_edit != null else NetworkManager.DEFAULT_SERVER_URL
+	NetworkManager.create_room(nick, _selected_team_id, _selected_compound, srv_url)
 
 
 func _on_join_room_pressed() -> void:
@@ -753,7 +758,8 @@ func _on_join_room_pressed() -> void:
 	var nick := _nick_edit.text.strip_edges()
 	if nick == "":
 		nick = GameState.player_name
-	NetworkManager.join_room(code, nick, _selected_team_id, _selected_compound, _server_edit.text)
+	var srv_url := _server_edit.text if _server_edit != null else NetworkManager.DEFAULT_SERVER_URL
+	NetworkManager.join_room(code, nick, _selected_team_id, _selected_compound, srv_url)
 
 
 func _on_copy_code() -> void:
