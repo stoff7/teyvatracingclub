@@ -11,52 +11,64 @@
   ```
 
 ## Проверки и тесты (Headless)
-*(В песочнице/автоматических скриптах удобно указывать `HOME=/tmp/godot_home`, чтобы Godot не упирался в домашние конфиги).*
+*(В песочнице/скриптах указывать `HOME=/tmp/godot_home`.)*
 
-- Первичный импорт / обновление кэша `class_name` и `.import` после добавления ассетов или классов:
+- Обновить кэш `class_name` и `.import` (обязательно после добавления новых классов или ассетов):
   ```bash
-  HOME=/tmp/godot_home godot --headless --path game --import --quit
+  HOME=/tmp/godot_home godot --headless --path game --import
   ```
 - Проверка загрузки проекта и Autoload без ошибок GDScript:
   ```bash
   HOME=/tmp/godot_home godot --headless --path game --quit
   ```
-- Запуск полного набора автотестов (JSON, 9 трасс, бюджеты Tier A, физика, ИИ, стюард, аудио мотора, ВН, сохранения, сцены):
+- Полный набор автотестов (`validate_project.gd`):
   ```bash
   HOME=/tmp/godot_home godot --headless --path game --script res://tests/validate_project.gd
   ```
-- GPU-захват скриншотов и метрик по трассам (вне песочницы на macOS):
+- GPU-захват скриншотов и метрик по трассам (macOS):
   ```bash
-  godot --path game --resolution 1280x720 --script res://tests/capture_track_shots.gd -- all after
+  HOME=/tmp/godot_home godot --path game --script res://tests/capture_track_shots.gd -- sumeru_desert v122_polish
   ```
 - Обновление 1K CC0 PBR-текстур с Poly Haven:
   ```bash
   python3 tools/assets/fetch_cc0_assets.py --size 1024 --skip-hdri
   ```
 
-## Сборка под Windows x64 (`build/`)
-*(Требуются шаблоны Godot `4.8.stable` в `Export Templates/4.8.stable` внутри `$HOME/Library/Application Support/Godot/export_templates/4.8.stable` — для `HOME=/tmp/godot_home` уже распакованы Windows-шаблоны).*
+## Сборка и публикация релиза Windows x64 (`v1.3.0`)
+Локальные шаблоны экспорта `4.8.stable` на macOS не установлены — `.exe` собирается в GitHub Actions (`build-windows.yml`), а NSIS-установщик пакуется локально:
 
-- Экспорт standalone `.exe` (со вшитым `.pck`) и упаковка ZIP-архива:
-  ```bash
-  mkdir -p build/windows
-  HOME=/tmp/godot_home godot --headless --path game --import --quit
-  HOME=/tmp/godot_home godot --headless --path game --export-release "Windows Desktop" ../build/windows/TeyvatRacingClub.exe
-  (cd build/windows && zip -9 ../TeyvatRacingClub-Windows-x64.zip TeyvatRacingClub.exe)
-  ```
+1. Запушить `main` (автоматически запускает `build-windows.yml`, ~1.5 мин) и дождаться завершения:
+   ```bash
+   git push origin main
+   RUN_ID=$(gh run list --limit 1 --workflow="build-windows.yml" --json databaseId --jq '.[0].databaseId')
+   gh run watch "$RUN_ID" --exit-status
+   ```
+2. Скачать артефакт и собрать `TeyvatRacingClub-Setup.exe`:
+   ```bash
+   rm -rf /tmp/trc_win_dl build/windows && mkdir -p /tmp/trc_win_dl build/windows
+   gh run download "$RUN_ID" -n TeyvatRacingClub-Windows-x64 -D /tmp/trc_win_dl
+   mv /tmp/trc_win_dl/TeyvatRacingClub-Windows-x64.zip build/TeyvatRacingClub-Windows-x64.zip
+   unzip -o build/TeyvatRacingClub-Windows-x64.zip -d build/windows/
+   rm -rf /tmp/trc_win_dl
+   bash tools/installer/build_installer.sh --skip-export
+   ```
+3. Обновить тег и перезалить файлы в GitHub Release:
+   ```bash
+   git tag -fa v1.3.0 -m "Teyvat Racing Club v1.3.0"
+   git push --force origin v1.3.0
+   gh release upload v1.3.0 build/TeyvatRacingClub-Setup.exe build/TeyvatRacingClub-Windows-x64.zip --clobber
+   ```
+
+## Телеметрия Драйватаров
+- Сохраняемые чистые круги игрока: `user://telemetry/<track_id>_<pilot>_<ms>ms.json` (в игре есть кнопка **«Папка телеметрии»** в настройках).
+- Встроенные эталоны для ботов: `game/data/drivatars/<track_id>.json`.
 
 ## Мультиплеер-релей (локально)
-- Запустить локальный WebSocket-релей (`http://127.0.0.1:8765/health` и `ws://127.0.0.1:8765/ws`):
+- Запустить локальный WebSocket-релей:
   ```bash
   python3 server/relay_server.py
   ```
-- Запустить автотест релея (6 игроков, смена настроек, ретрансляция, миграция хоста):
+- Автотест релея:
   ```bash
   python3 server/test_relay.py
-  ```
-
-## Прочие локальные инструменты
-- Yandex Cloud CLI (если понадобится перелогин для проекта `music maker`):
-  ```bash
-  /Users/staslisicin/yandex-cloud/bin/yc resource-manager folder list
   ```

@@ -242,6 +242,7 @@ teyvatracingclub/
 - текстуры рельефа: 3 слоя × 1K (1024×1024) с VRAM-сжатием (`compress/mode=2`, mipmaps, `normal_map=1` для нормалей);
 - прирост установщика: ≤ +25 МБ; время постройки трассы: ≤ +20 % к замеру «до»;
 - FPS на `Medium` (1080p): ≥ 90 % от базового замера и ≥ 60 FPS.
+- **Оптимизация под `gl_compatibility` (v1.3.0):** `terrain_splat.gdshader` ограничен до **≤ 6 `sampler2D`** (шероховатость передаётся скалярами); для `MW_Water` используется 1-сэмплеровый шейдер `water_surface.gdshader` (Френель к `sky_horizon` + 2 волны нормалей, статично на `low`). Контактные тени, объёмные лучи прожекторов, гоночные частицы (`RainSpray` / `Spark` / `TireSmoke`), цветокоррекция `color_grade` и `SpeedLinesOverlay` масштабируются пресетами `GraphicsSettings`.
 
 ### 5.2. Физика болида, шины и повреждения
 - За один физический тик (`_physics_process`) болид вычисляет:
@@ -250,10 +251,12 @@ teyvatracingclub/
   - клифф шин: при ресурсе `< 25%` коэффициент сцепления нелинейно падает и усиливается скольжение кормы;
   - при столкновении с барьером/машиной угол удара относительно носа болида определяет поражённый узел (Перед Л / Перед П / Зад / Шасси / СУ) с коротким кулдауном 0.5 сек, чтобы не нанести двойной урон за одно касание.
 
-### 5.3. ИИ соперников (`AIDriver.gd`)
+### 5.3. ИИ соперников (`AIDriver.gd`) и Драйватары (`DrivatarSystem.gd`)
 - 9 ИИ-болидов двигаются по предрасчитанной кривой трассы с индивидуальным боковым смещением (`lane_offset`) для уворотов, обгонов, обороны и пит-стопов в 2-полосном пит-лейне.
-- Темп каждой машины задаётся базовым рейтингом команды из `teams.json` × множитель сложности (`rookie: 0.88`, `racer: 1.00`, `tutututu: 1.11`, с бонусом `+0.03` для Red Boar) + мягкое сглаживание разрывов, чтобы гонка оставалась плотной.
-- После пересечения финишной черты бот отключает коллизию `AICollider` и плавно уходит на круг остывания вдоль края трассы (`_step_cooldown_lap`), не блокируя финишную черту.
+- **Скорость по Backward Pass:** при загрузке трассы `TrackBuilder._build_ai_speed_profile()` строит массив `v_opt[0..255]` по реальной кривизне сплайна ($\sqrt{a_{\text{lat}} / \kappa}$) с 2 круговыми обратными проходами торможения (`A_BRAKE = 54.0`). Поперечная скорость перестроения ограничена (`max_lat_spd`), а `sync_transform_from_progress(delta)` сглаживает поворот корпуса через `slerp`.
+- **Множители сложности:** `rookie: 0.90`, `racer: 1.02`, `tutututu: 1.055` (с `diff_corner_mult`: `0.88` / `0.98` / `1.035`).
+- **Драйватары (`trc_drivatar_v1`):** `DrivatarSystem.gd` записывает лучший чистый круг игрока в `user://telemetry/<track_id>_<pilot>_<ms>ms.json` (200 точек) и подгружает `res://data/drivatars/<track_id>.json` (или лучший локальный круг) с мягким подмешиванием до системы объезда препятствий.
+- **Пит-лейн без дедлоков:** финишировавшие машины отключают коллизию (`AICollider`), а очередь Fast Lane проверяет строго коридор `9.2..15.2`/`15.8` и игнорирует финишировавшего игрока, `yielding_pit_release` и стоящих ботов; во время `in_pit_stop` болид доводится до `PIT_BOX_X` (`19.2`).
 - Питы ИИ планируются по стратегии старта (`soft`/`medium`/`hard`), деградации шин, критическим повреждениям крыльев и дождю.
 
 ### 5.4. Погода и сценарий шамачурлов
@@ -262,14 +265,14 @@ teyvatracingclub/
 
 ---
 
-## 6. Сборка и CI/CD (GitHub Actions → Windows `.exe`)
+## 6. Сборка и CI/CD (GitHub Actions → Windows `.exe` + NSIS)
 
 Файл `.github/workflows/build-windows.yml`:
 1. Запускается на `ubuntu-latest` (по push в `main` или ручному `workflow_dispatch`).
 2. Скачивает и кэширует **Godot 4.8-stable Linux Headless** и соответствующие **Export Templates**.
-3. Прогоняет headless-валидацию скриптов и данных (`godot --headless --path game --quit`).
-4. Выполняет экспорт пресета `"Windows Desktop"` в `build/windows/TeyvatRacingClub.exe`.
-5. Копирует рядом `launch_opengl3_fallback.bat` и загружает `TeyvatRacingClub-Windows.zip` как артефакт GitHub Actions (срок хранения 30 дней) или Release.
+3. Прогоняет импорт, загрузку проекта и `validate_project.gd`.
+4. Выполняет экспорт пресета `"Windows Desktop"` (`opengl3_angle` / `export_angle=1` — **ANGLE / Direct3D 11** поверх `gl_compatibility`) в `build/windows/TeyvatRacingClub.exe` и упаковывает `TeyvatRacingClub-Windows-x64.zip` (с автоматическим подхватом `*.dll`, если они присутствуют).
+5. Локально на macOS артефакт скачивается через `gh run download` и пакуется в LZMA-установщик `build/TeyvatRacingClub-Setup.exe` (`bash tools/installer/build_installer.sh --skip-export`).
 
 ---
 

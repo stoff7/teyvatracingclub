@@ -1,5 +1,13 @@
 # Архитектурные и геймдизайн-решения — Teyvat Racing Club
 
+## 2026-12-28 — 2026-12-29 (v1.3.0)
+- **Windows `gl_compatibility` через ANGLE / Direct3D 11 (`opengl3_angle`):** по `BugReport.mp4` (`00:08.333`) и `godot_engine_(2).log` подтвердился 1-кадровый сброс непрозрачной 3D-геометрии на старом драйвере Intel OpenGL 3.3 (`27.20.100.9664`). Переключение на `opengl3_angle` (`application/export_angle=1`) обходит OpenGL ICD Intel без потери совместимости со слабыми ноутбуками.
+- **Масштабирование новых визуальных эффектов по пресетам качества (`GraphicsSettings.PRESETS`):** добавлены 5 ключей (`contact_shadows`, `volumetric_floodlights`, `racing_particles`, `color_grade_enabled`, `speed_lines_enabled`). На `low` включена только дешёвая контактная тень под болидом; `terrain_splat.gdshader` ограничен до `<= 6` `sampler2D`.
+- **Лёгкий шейдер воды (`water_surface.gdshader`):** 1 `sampler2D` нормалей, Френель к цвету горизонта неба и две встречные волны нормалей (без `DEPTH_TEXTURE`, статично на `low`), автоматически применяется к `MW_Water`.
+- **ИИ на основе Backward Pass (`_ai_speed_profile[256]`) и Драйватары (`trc_drivatar_v1`):** вместо эвристического `corner_factor` скорость в поворотах предрасчитывается по кривизне сплайна с 2 круговыми обратными проходами торможения (`A_BRAKE = 54.0`), а `sync_transform_from_progress(delta)` ограничивает угловую скорость поворота корпуса. Сложность `tutututu` слегка ослаблена (`1.055`, `diff_corner_mult = 1.035`). `DrivatarSystem` пишет чистые круги в `user://telemetry/` (200 точек) и мягко подмешивает траекторию/скорость до модуля объезда препятствий.
+- **Строгое разделение Fast Lane и Working Lane на пит-лейне:** финишировавший игрок помечается `finished = true` (без ложного `on_pit_lane = true`), очередь Fast Lane проверяет только `9.2..15.2`/`15.8` и игнорирует `yielding_pit_release`/стоящих ботов.
+- **Единая высота посадки болида и ИИ:** `col.position.y = 0.405` в `F1CarController.gd` и `target_pos.y = 0.025` в `AIDriver.gd`, чтобы колёса стояли ровно на `RoadMesh` (`y = 0.02`).
+
 ## 2026-12-25
 - **Отказ от Glass-Tech; дизайн-система «Teyvat Grand Prix» (`docs/UI_DESIGN_SYSTEM.md`):** вместо холодного синего glassmorphism (`#1888FF`, радиусы 12–22, таблетки везде) утверждены два режима на общей тёплой палитре — «Паддок» (VN, меню, хаб, модалки, орнамент Genshin) и «Трансляция» (HUD гонки, скошенная ТВ-графика F1). Золото (`#D9B465`) — основной акцент; единая `Theme` строится в `TRCTheme.gd` (`build_theme()`), а `GenshinTheme.gd` на время миграции `S0`–`S4` остаётся фасадом.
 
