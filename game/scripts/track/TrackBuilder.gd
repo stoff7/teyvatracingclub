@@ -23,10 +23,15 @@ var pit_lane_range: Array = [0.89, 0.07]
 var _track_width: float = 16.0
 var _wall_offset: float = 11.5
 var _baked_length: float = 1.0
+var _ai_speed_profile: PackedFloat32Array = PackedFloat32Array()
 var _generated_root: Node3D
 var _road_mat: StandardMaterial3D
 var _pit_lane_mat: StandardMaterial3D
 var _base_asphalt_color: Color = Color(0.15, 0.16, 0.19)
+var _dry_road_color: Color = Color(0.15, 0.16, 0.19)
+var _dry_pit_color: Color = Color(0.13, 0.14, 0.17)
+var _dry_road_roughness: float = 0.85
+var _dry_pit_roughness: float = 0.82
 var curve_only_mode: bool = false
 var _start_light_mats: Array[StandardMaterial3D] = []
 var _team_pit_spots: Dictionary = {}
@@ -111,7 +116,8 @@ func apply_graphics_settings(cfg: Dictionary) -> void:
 	var landmark_shadows := bool(cfg.get("landmark_shadows", true))
 	_animated_landmarks_enabled = bool(cfg.get("animated_landmarks", true))
 	var use_hdri := bool(cfg.get("use_hdri_sky", true))
-	_apply_graphics_recursive(_generated_root, foliage_density, crowd_density, clouds_mode, aurora_enabled, landmark_detail, landmark_cull_dist, landmark_shadows, use_hdri)
+	var volumetric_floodlights := bool(cfg.get("volumetric_floodlights", landmark_detail != "essential"))
+	_apply_graphics_recursive(_generated_root, foliage_density, crowd_density, clouds_mode, aurora_enabled, landmark_detail, landmark_cull_dist, landmark_shadows, use_hdri, volumetric_floodlights)
 
 
 func _load_world_layer(tid: String, layer_name: String) -> PackedScene:
@@ -204,6 +210,11 @@ func _apply_terrain_shader_recursive(node: Node) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		var nm := String(mi.name)
+		if nm.contains("MW_Water"):
+			var sky_h := Color.from_string(str(track_config.get("sky_horizon", "#BAE6FD")), Color(0.73, 0.90, 0.99))
+			mi.material_override = TrackMaterialLibrary.get_water_shader_material(str(track_config.get("biome", track_id)), sky_h)
+			mi.set_meta("is_water_surface", true)
+			return
 		if nm.contains("MW_Terrain") and track_config.has("terrain") and track_config["terrain"] is Dictionary:
 			mi.material_override = TrackMaterialLibrary.get_terrain_splat_material(track_id, track_config["terrain"] as Dictionary, true)
 			mi.set_meta("is_terrain_splat", true)
@@ -389,7 +400,8 @@ func _apply_graphics_recursive(
 	landmark_detail: String = "full",
 	landmark_cull_dist: float = 1250.0,
 	landmark_shadows: bool = true,
-	use_hdri: bool = true
+	use_hdri: bool = true,
+	volumetric_floodlights: bool = true
 ) -> void:
 	if node is Node3D and node.has_meta("world_layer"):
 		_apply_world_layer_lod(node as Node3D, landmark_detail, landmark_shadows)
@@ -398,6 +410,10 @@ func _apply_graphics_recursive(
 				var mat_s := (smi as MeshInstance3D).material_override
 				if mat_s is ShaderMaterial:
 					(mat_s as ShaderMaterial).set_shader_parameter("rock_triplanar", landmark_detail != "essential")
+			elif bool(smi.get_meta("is_water_surface", false)):
+				var mat_w := (smi as MeshInstance3D).material_override
+				if mat_w is ShaderMaterial:
+					(mat_w as ShaderMaterial).set_shader_parameter("animate_waves", landmark_detail != "essential")
 		return
 	if node is Node3D and node.has_meta("detail_tier"):
 		var tier := str(node.get_meta("detail_tier"))
@@ -457,11 +473,13 @@ func _apply_graphics_recursive(
 					mmi.multimesh.visible_instance_count = maxi(1, int(round(float(total) * crowd_density))) if total > 0 else 0
 	if node is OmniLight3D and bool(node.get_meta("floodlight_omni", false)):
 		(node as OmniLight3D).visible = (landmark_detail != "essential")
+	if node is MeshInstance3D and bool(node.get_meta("floodlight_beam", false)):
+		(node as MeshInstance3D).visible = volumetric_floodlights
 	if String(node.name).begins_with("AuroraRibbon_"):
 		if node is Node3D:
 			(node as Node3D).visible = aurora_enabled
 	for child: Node in node.get_children():
-		_apply_graphics_recursive(child, foliage_density, crowd_density, clouds_mode, aurora_enabled, landmark_detail, landmark_cull_dist, landmark_shadows, use_hdri)
+		_apply_graphics_recursive(child, foliage_density, crowd_density, clouds_mode, aurora_enabled, landmark_detail, landmark_cull_dist, landmark_shadows, use_hdri, volumetric_floodlights)
 
 
 func _apply_landmark_mesh_lod(node: Node, cull_end: float, allow_shadow: bool) -> void:
@@ -581,6 +599,7 @@ func _build_curve() -> void:
 		curve.closed = true
 	path_node.curve = curve
 	_baked_length = maxf(1.0, curve.get_baked_length())
+	_build_ai_speed_profile()
 
 
 func _build_ground() -> void:
@@ -890,6 +909,10 @@ func _build_road_curbs_and_barriers() -> void:
 	var asphalt_nrm: Texture2D = asphalt_pbr["normal"] if asphalt_pbr.has("normal") else asphalt_n
 	var road_col := _base_asphalt_color.lerp(Color.WHITE, 0.55) if asphalt_pbr.has("albedo") else _base_asphalt_color
 	var pit_col := _base_asphalt_color.darkened(0.08).lerp(Color.WHITE, 0.50) if asphalt_pbr.has("albedo") else _base_asphalt_color.darkened(0.08)
+	_dry_road_color = road_col
+	_dry_pit_color = pit_col
+	_dry_road_roughness = 1.0 if asphalt_pbr.has("roughness") else 0.85
+	_dry_pit_roughness = 1.0 if asphalt_pbr.has("roughness") else 0.82
 	_road_mat = _finalize_mesh(st_road, "RoadMesh", road_col, 0.85, asphalt_alb)
 	_road_mat.normal_enabled = true
 	_road_mat.normal_texture = asphalt_nrm
@@ -2225,6 +2248,36 @@ func _build_floodlights(root: Node3D) -> void:
 	var bulb_mat := _make_mat(Color(0.98, 0.96, 0.88), 0.2, 3.0)
 	var is_night := str(track_config.get("time_of_day", "day")) == "night"
 	var omni_color := Color(1.0, 0.95, 0.86) if is_night else Color(0.92, 0.90, 1.0)
+
+	var grad_img := Image.create(1, 64, false, Image.FORMAT_RGBA8)
+	for gy: int in range(64):
+		var a := 0.0
+		if gy <= 3:
+			a = float(gy) / 3.0
+		else:
+			var t_g := float(gy - 3) / 60.0
+			a = pow(1.0 - t_g, 1.8)
+		grad_img.set_pixel(0, gy, Color(1.0, 1.0, 1.0, clampf(a, 0.0, 1.0)))
+	var beam_tex := ImageTexture.create_from_image(grad_img)
+
+	var beam_mat := StandardMaterial3D.new()
+	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beam_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	beam_mat.albedo_texture = beam_tex
+	beam_mat.albedo_color = Color(omni_color.r, omni_color.g, omni_color.b, 0.14 if is_night else 0.09)
+
+	var beam_mesh := CylinderMesh.new()
+	beam_mesh.top_radius = 0.55
+	beam_mesh.bottom_radius = 6.2
+	beam_mesh.height = 14.5
+	beam_mesh.radial_segments = 14
+	beam_mesh.rings = 1
+	beam_mesh.cap_top = false
+	beam_mesh.cap_bottom = false
+
 	var omni_count := 0
 	for i: int in range(12):
 		var t := fposmod(0.04 + float(i) * (1.0 / 12.0), 1.0)
@@ -2233,6 +2286,7 @@ func _build_floodlights(root: Node3D) -> void:
 		if not bool(res["ok"]):
 			continue
 		var xf := res["xf"] as Transform3D
+		var actual_side := float(res.get("side", side))
 		var mast := _spawn_landmark(root, "f1_floodlight_tower", xf, Vector3.ONE, "major", i, false)
 		if mast == null:
 			mast = Node3D.new()
@@ -2249,6 +2303,29 @@ func _build_floodlights(root: Node3D) -> void:
 			light.shadow_enabled = false
 			light.set_meta("floodlight_omni", true)
 			root.add_child(light)
+
+			var inward := (-xf.basis.x * actual_side).normalized()
+			if path_node != null and path_node.curve != null and _baked_length > 1.0:
+				var track_pt := path_node.curve.sample_baked(t * _baked_length, false)
+				var to_track := Vector3(track_pt.x - xf.origin.x, 0.0, track_pt.z - xf.origin.z)
+				if to_track.length_squared() > 0.01:
+					inward = to_track.normalized()
+			var beam_dir := (Vector3(0.0, -1.0, 0.0) + inward * 0.42).normalized()
+			var up_axis := -beam_dir
+			var ref_fwd := Vector3.FORWARD if absf(up_axis.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT
+			var x_axis := up_axis.cross(ref_fwd).normalized()
+			var z_axis := x_axis.cross(up_axis).normalized()
+			var lamp_pos := xf.origin + Vector3(0.0, 12.8, 0.0)
+			var beam := MeshInstance3D.new()
+			beam.name = "FloodlightBeam_%d" % i
+			beam.mesh = beam_mesh
+			beam.material_override = beam_mat
+			beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			beam.basis = Basis(x_axis, up_axis, z_axis)
+			beam.position = lamp_pos + beam_dir * (beam_mesh.height * 0.5)
+			beam.set_meta("floodlight_beam", true)
+			beam.set_meta("overhead_arch", true)
+			root.add_child(beam)
 			omni_count += 1
 
 
@@ -2396,11 +2473,48 @@ func set_start_lights(lit_count: int, all_green: bool = false) -> void:
 func set_wetness_visual(wetness: float) -> void:
 	var w := clampf(wetness, 0.0, 1.0)
 	if _road_mat != null:
-		_road_mat.albedo_color = _base_asphalt_color.lerp(Color(0.07, 0.08, 0.10), w * 0.75)
-		_road_mat.roughness = lerpf(0.85, 0.24, w)
+		_road_mat.albedo_color = _dry_road_color.lerp(_dry_road_color.darkened(0.58), w * 0.80)
+		_road_mat.roughness = lerpf(_dry_road_roughness, 0.24, w)
 	if _pit_lane_mat != null:
-		_pit_lane_mat.albedo_color = _base_asphalt_color.darkened(0.08).lerp(Color(0.06, 0.07, 0.09), w * 0.75)
-		_pit_lane_mat.roughness = lerpf(0.82, 0.24, w)
+		_pit_lane_mat.albedo_color = _dry_pit_color.lerp(_dry_pit_color.darkened(0.58), w * 0.80)
+		_pit_lane_mat.roughness = lerpf(_dry_pit_roughness, 0.24, w)
+
+
+func _build_ai_speed_profile() -> void:
+	const N := 256
+	_ai_speed_profile.resize(N)
+	var ds := maxf(1.0, _baked_length / float(N))
+	for i: int in range(N):
+		var t_prev := fposmod(float(i - 1) / float(N), 1.0)
+		var t_next := fposmod(float(i + 1) / float(N), 1.0)
+		var f0 := -get_transform_at_progress(t_prev).basis.z
+		var f1 := -get_transform_at_progress(t_next).basis.z
+		var dtheta := acos(clampf(f0.dot(f1), -1.0, 1.0))
+		var kappa := dtheta / (2.0 * ds)
+		var v_corner := 115.0 if kappa < 0.0018 else clampf(sqrt(46.0 / kappa), 32.0, 115.0)
+		_ai_speed_profile[i] = v_corner
+	# 2 круговых обратных прохода торможения (Backward Pass)
+	const A_BRAKE := 54.0
+	for _pass: int in range(2):
+		for k: int in range(N):
+			var i := (N - 1) - k
+			var ni := (i + 1) % N
+			var vn := _ai_speed_profile[ni]
+			var v_lim := sqrt(vn * vn + 2.0 * A_BRAKE * ds)
+			if v_lim < _ai_speed_profile[i]:
+				_ai_speed_profile[i] = v_lim
+
+
+func get_ai_optimal_speed_at(t: float) -> float:
+	var n := _ai_speed_profile.size()
+	if n < 2:
+		return 85.0
+	var p := fposmod(t, 1.0)
+	var fidx := p * float(n)
+	var i0 := int(floor(fidx)) % n
+	var i1 := (i0 + 1) % n
+	var frac: float = fidx - floor(fidx)
+	return lerpf(_ai_speed_profile[i0], _ai_speed_profile[i1], frac)
 
 
 func get_curvature_at(t: float) -> float:

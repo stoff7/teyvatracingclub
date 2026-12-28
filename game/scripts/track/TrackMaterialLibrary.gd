@@ -542,6 +542,59 @@ static func get_water_material(biome: String) -> StandardMaterial3D:
 	return mat
 
 
+static func get_water_shader_material(biome: String, sky_horizon: Color) -> Material:
+	var key := "water_sh_%s_%s" % [biome, sky_horizon.to_html(false)]
+	if _cache.has(key):
+		return _cache[key] as Material
+	var sh_path := "res://assets/shaders/water_surface.gdshader"
+	if not ResourceLoader.exists(sh_path):
+		return get_water_material(biome)
+	var sh := load(sh_path) as Shader
+	if sh == null:
+		return get_water_material(biome)
+
+	var deep_col := Color("#0C4A6E")
+	var shallow_col := Color("#0284C7")
+	match biome:
+		"fontaine":
+			deep_col = Color("#04396C")
+			shallow_col = Color("#0EA5E9")
+		"liyue":
+			deep_col = Color("#0B4F4A")
+			shallow_col = Color("#14B8A6")
+		"inazuma":
+			deep_col = Color("#1E1B4B")
+			shallow_col = Color("#4338CA")
+		"nodkrai":
+			deep_col = Color("#102A43")
+			shallow_col = Color("#38BDF8")
+		"snezhnaya":
+			deep_col = Color("#172554")
+			shallow_col = Color("#60A5FA")
+		"sumeru_forest":
+			deep_col = Color("#064E3B")
+			shallow_col = Color("#10B981")
+
+	var n_tex_key := "water_wave_normal_256"
+	var n_tex: ImageTexture = null
+	if _cache.has(n_tex_key):
+		n_tex = _cache[n_tex_key] as ImageTexture
+	else:
+		var n_img := _noise_image(409, 0.08, FastNoiseLite.TYPE_SIMPLEX_SMOOTH, FastNoiseLite.FRACTAL_FBM, 3, FastNoiseLite.RETURN_DISTANCE, 256)
+		n_tex = _make_normal_tex(n_img, 2.6)
+		_cache[n_tex_key] = n_tex
+
+	var sm := ShaderMaterial.new()
+	sm.shader = sh
+	sm.set_shader_parameter("normal_tex", n_tex)
+	sm.set_shader_parameter("deep_color", deep_col)
+	sm.set_shader_parameter("shallow_color", shallow_col)
+	sm.set_shader_parameter("sky_horizon_color", sky_horizon)
+	sm.set_shader_parameter("animate_waves", true)
+	_cache[key] = sm
+	return sm
+
+
 static func get_billboard_material(primary: Color, secondary: Color) -> StandardMaterial3D:
 	var key := "billboard_%s_%s" % [primary.to_html(false), secondary.to_html(false)]
 	if _cache.has(key):

@@ -31,6 +31,11 @@ const PRESETS: Dictionary = {
 		"landmark_shadows": false,
 		"animated_landmarks": false,
 		"use_hdri_sky": false,
+		"contact_shadows": true,
+		"volumetric_floodlights": false,
+		"racing_particles": "off",
+		"color_grade_enabled": false,
+		"speed_lines_enabled": false,
 	},
 	"medium": {
 		"label": "Среднее",
@@ -55,6 +60,11 @@ const PRESETS: Dictionary = {
 		"landmark_shadows": false,
 		"animated_landmarks": true,
 		"use_hdri_sky": true,
+		"contact_shadows": true,
+		"volumetric_floodlights": true,
+		"racing_particles": "reduced",
+		"color_grade_enabled": true,
+		"speed_lines_enabled": true,
 	},
 	"high": {
 		"label": "Высокое",
@@ -79,6 +89,11 @@ const PRESETS: Dictionary = {
 		"landmark_shadows": true,
 		"animated_landmarks": true,
 		"use_hdri_sky": true,
+		"contact_shadows": true,
+		"volumetric_floodlights": true,
+		"racing_particles": "full",
+		"color_grade_enabled": true,
+		"speed_lines_enabled": true,
 	},
 	"ultra": {
 		"label": "Ультра",
@@ -103,6 +118,11 @@ const PRESETS: Dictionary = {
 		"landmark_shadows": true,
 		"animated_landmarks": true,
 		"use_hdri_sky": true,
+		"contact_shadows": true,
+		"volumetric_floodlights": true,
+		"racing_particles": "full",
+		"color_grade_enabled": true,
+		"speed_lines_enabled": true,
 	},
 }
 

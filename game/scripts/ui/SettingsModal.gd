@@ -140,6 +140,14 @@ func _build_ui() -> void:
 	logs_btn.pressed.connect(func() -> void: LogManager.open_log_folder())
 	footer_row.add_child(logs_btn)
 
+	var tel_btn := Button.new()
+	tel_btn.text = "Папка телеметрии"
+	tel_btn.custom_minimum_size = Vector2(210, 50)
+	tel_btn.tooltip_text = DrivatarSystem.get_telemetry_dir()
+	TRCTheme.style_button(tel_btn, "secondary", 15, "folder-open")
+	tel_btn.pressed.connect(func() -> void: DrivatarSystem.open_telemetry_folder())
+	footer_row.add_child(tel_btn)
+
 	var save_btn := Button.new()
 	save_btn.text = "Сохранить настройки и закрыть"
 	save_btn.custom_minimum_size = Vector2(0, 50)

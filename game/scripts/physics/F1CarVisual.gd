@@ -29,6 +29,9 @@ var _glb_secondary_mats: Array[StandardMaterial3D] = []
 var _glb_accent_mats: Array[StandardMaterial3D] = []
 var _glb_tire_ring_mats: Array[StandardMaterial3D] = []
 
+static var _contact_shadow_mat: StandardMaterial3D = null
+var _contact_shadow: MeshInstance3D = null
+
 
 func _ready() -> void:
 	_build_visual()
@@ -41,8 +44,55 @@ func _build_visual() -> void:
 		var inst := custom_scene.instantiate()
 		add_child(inst)
 		_setup_custom_glb(inst)
+		_add_contact_shadow()
 		return
 	_build_procedural_car()
+	_add_contact_shadow()
+
+
+static func _get_contact_shadow_material() -> StandardMaterial3D:
+	if _contact_shadow_mat != null:
+		return _contact_shadow_mat
+	var size := 64
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y: int in range(size):
+		var ny := (float(y) + 0.5) / float(size) * 2.0 - 1.0
+		for x: int in range(size):
+			var nx := (float(x) + 0.5) / float(size) * 2.0 - 1.0
+			var d := sqrt(nx * nx + ny * ny)
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			a = a * a * 0.68
+			img.set_pixel(x, y, Color(0.02, 0.02, 0.03, a))
+	var tex := ImageTexture.create_from_image(img)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = tex
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.cull_mode = BaseMaterial3D.CULL_BACK
+	mat.render_priority = -1
+	_contact_shadow_mat = mat
+	return _contact_shadow_mat
+
+
+func _add_contact_shadow() -> void:
+	if _contact_shadow != null:
+		return
+	var mi := MeshInstance3D.new()
+	mi.name = "ContactShadow"
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(2.35, 5.15)
+	mi.mesh = pm
+	mi.position = Vector3(0.0, 0.030, -0.05)
+	mi.material_override = _get_contact_shadow_material()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	_contact_shadow = mi
+
+
+func set_contact_shadow_visible(vis: bool) -> void:
+	if _contact_shadow != null:
+		_contact_shadow.visible = vis
 
 
 func _setup_custom_glb(root_node: Node) -> void:

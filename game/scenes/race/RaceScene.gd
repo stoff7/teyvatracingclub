@@ -62,11 +62,13 @@ var _pit_exit_cooldown: float = 0.0
 
 # HUD-узлы
 var _hud_layer: CanvasLayer
+var _speed_lines: SpeedLinesOverlay = null
 var _telemetry_widget: CarTelemetryWidget
 var _minimap_widget: MinimapWidget
 var _timing_tower: F1TimingTower
 var _session_hint_text: String = ""
 var _lap_label_text: String = ""
+var _drivatar_rec: Dictionary = {}
 var _last_cam_mode_ru: String = "сзади"
 var _prev_looking_back_ui: bool = false
 var _drs_panel: PanelContainer
@@ -301,10 +303,18 @@ func _exit_tree() -> void:
 
 
 func _apply_graphics_settings() -> void:
+	var preset_cfg := GraphicsSettings.get_preset_config()
 	GraphicsSettings.apply_to_scene(_env, _sun, _track, _car.camera if _car != null else null)
+	_apply_track_color_grade(preset_cfg)
+	if _car != null:
+		_car.apply_graphics_settings(preset_cfg)
+	var show_contact := bool(preset_cfg.get("contact_shadows", true))
+	for ai: AIDriver in _ai_drivers:
+		if ai != null and ai.car_visual != null:
+			ai.car_visual.set_contact_shadow_visible(show_contact)
 	if _env != null and _env.sky != null and _track != null:
 		var cfg_t: Dictionary = _track.track_config
-		var use_hdri := bool(GraphicsSettings.get_preset_config().get("use_hdri_sky", true))
+		var use_hdri := bool(preset_cfg.get("use_hdri_sky", true))
 		var hdri_tex: Texture2D = AssetResolver.load_hdri_or_null(_config.track_id, str(cfg_t.get("time_of_day", "day"))) if use_hdri else null
 		if hdri_tex != null:
 			if not (_env.sky.sky_material is PanoramaSkyMaterial):
@@ -321,6 +331,32 @@ func _apply_graphics_settings() -> void:
 			sky_mat.sun_angle_max = 8.0
 			sky_mat.sun_curve = 0.12
 			_env.sky.sky_material = sky_mat
+
+
+func _apply_track_color_grade(preset_cfg: Dictionary) -> void:
+	if _env == null or _track == null:
+		return
+	if not bool(preset_cfg.get("color_grade_enabled", true)):
+		_env.adjustment_enabled = false
+		_env.adjustment_color_correction = null
+		return
+	var cg: Dictionary = _track.track_config.get("color_grade", {})
+	_env.adjustment_enabled = true
+	_env.adjustment_brightness = float(cg.get("brightness", 1.0))
+	_env.adjustment_contrast = float(cg.get("contrast", 1.06))
+	_env.adjustment_saturation = float(cg.get("saturation", 1.05))
+	var tint_strength := clampf(float(cg.get("tint_strength", 0.0)), 0.0, 0.15)
+	if tint_strength > 0.001:
+		var tint_col := Color.from_string(str(cg.get("tint", "#FFFFFF")), Color.WHITE)
+		var grad := Gradient.new()
+		grad.set_color(0, Color(0.0, 0.0, 0.0))
+		grad.set_color(1, Color.WHITE.lerp(tint_col, tint_strength))
+		var gtex := GradientTexture1D.new()
+		gtex.width = 64
+		gtex.gradient = grad
+		_env.adjustment_color_correction = gtex
+	else:
+		_env.adjustment_color_correction = null
 
 
 func _get_race_music_path() -> String:
@@ -652,6 +688,13 @@ func _build_hud() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(root)
+
+	_speed_lines = SpeedLinesOverlay.new()
+	_speed_lines.name = "SpeedLinesOverlay"
+	_speed_lines.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_speed_lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_speed_lines.visible = false
+	root.add_child(_speed_lines)
 
 	var team_col := Color.from_string(str(_team.get("colors", {}).get("primary", "#D9B465")), TRCTheme.GOLD)
 
@@ -1502,6 +1545,9 @@ func _physics_process(delta: float) -> void:
 	if _is_mp and not _race_finished:
 		_check_remote_player_contacts()
 
+	if not _race_finished and _player_lap >= 1 and not _car.in_pit_stop and not bool(player_state["on_pit_lane"]):
+		DrivatarSystem.record_sample(_drivatar_rec, float(player_state["progress"]), float(player_state["lane_offset"]), float(player_state["speed"]), _car.brake_val)
+
 	_update_opponent_3d_audio()
 
 
@@ -1755,11 +1801,17 @@ func _update_lap_tracking() -> void:
 			_lap_time = 0.0
 			_passed_s1 = false
 			_passed_s2 = false
+			_drivatar_rec = DrivatarSystem.create_lap_recorder(_config.track_id, GameState.player_name, _car.tire_system.compound, _weather.track_wetness)
 			_lap_label_text = "ПРАКТИКА • КРУГ 1 (∞)" if _config.session_type == "practice" else ("КРУГ 1 / %d" % _config.laps)
 		elif _passed_s1 and _passed_s2:
 			var is_new_best := _best_lap <= 0.0 or _lap_time < _best_lap
 			if is_new_best:
 				_best_lap = _lap_time
+				if DisplayServer.get_name() != "headless" and not _drivatar_rec.is_empty():
+					var drv_prof := DrivatarSystem.build_profile_dict(_drivatar_rec, _lap_time)
+					if not drv_prof.is_empty():
+						DrivatarSystem.save_profile(drv_prof)
+			_drivatar_rec = DrivatarSystem.create_lap_recorder(_config.track_id, GameState.player_name, _car.tire_system.compound, _weather.track_wetness)
 			var set_session_fl := _fastest_lap_time <= 0.0 or _lap_time < _fastest_lap_time
 			if set_session_fl:
 				_fastest_lap_time = _lap_time
@@ -2081,6 +2133,9 @@ func _update_hud_values(delta: float) -> void:
 		if _radio_timer <= 0.0:
 			_radio_panel.visible = false
 			AudioManager.play_sfx("res://assets/audio/sfx/radio_beep_out.wav", -6.0)
+	if _speed_lines != null:
+		var sl_enabled := bool(GraphicsSettings.get_preset_config().get("speed_lines_enabled", true)) and not _car.looking_back
+		_speed_lines.update_speed_lines(delta, _car.speed_kmh, _car.drs_active, _car.ers_active, sl_enabled)
 
 
 func _on_rain_state_changed(is_raining: bool) -> void:

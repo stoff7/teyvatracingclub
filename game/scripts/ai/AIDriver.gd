@@ -76,6 +76,8 @@ var _exiting_pit: bool = false
 var _yield_wait_timer: float = 0.0
 var _launch_reaction_timer: float = 0.0
 var _last_contact_ms: int = -10000
+var _drivatar_profile: Dictionary = {}
+var _drivatar_loaded: bool = false
 
 
 func _ready() -> void:
@@ -148,7 +150,7 @@ func configure(
 		"rookie":
 			difficulty_mult = 0.90
 		"tutututu":
-			difficulty_mult = 1.07
+			difficulty_mult = 1.055
 		_:
 			difficulty_mult = 1.02
 
@@ -374,23 +376,34 @@ func compute_corner_factor(prog: float) -> float:
 		return 1.0
 	var c0 := track_builder.get_curvature_at(prog)
 	var c1 := track_builder.get_curvature_at(prog + 0.016)
-	var c2 := track_builder.get_curvature_at(prog + 0.032)
-	var c3 := track_builder.get_curvature_at(prog + 0.052)
-	var eff := maxf(maxf(c0, c1 * 0.92), maxf(c2 * 0.72, c3 * 0.42))
-	var base_cf := clampf(1.0 - maxf(0.0, eff - 0.025) * 1.00, 0.46, 1.0)
+	var c2 := track_builder.get_curvature_at(prog + 0.034)
+	var c3 := track_builder.get_curvature_at(prog + 0.056)
+	var eff := maxf(maxf(c0, c1 * 0.94), maxf(c2 * 0.78, c3 * 0.52))
+	var base_cf := clampf(1.0 - maxf(0.0, eff - 0.025) * 1.15 - maxf(0.0, eff - 0.18) * 0.65, 0.34, 1.0)
 	if eff > 0.04:
 		var corner_severity := clampf((eff - 0.04) / 0.22, 0.0, 1.0)
-		base_cf = clampf(base_cf + _corner_speed_bonus * corner_severity, 0.44, 1.0)
+		base_cf = clampf(base_cf + _corner_speed_bonus * corner_severity, 0.32, 1.0)
 	return base_cf
 
 
-func sync_transform_from_progress() -> void:
+func sync_transform_from_progress(delta: float = 0.0) -> void:
 	if track_builder == null:
 		return
 	var xf := track_builder.get_transform_at_progress(progress)
-	xf.origin += xf.basis.x * lane_offset
-	xf.origin.y = 0.1
-	global_transform = xf
+	var target_pos := xf.origin + xf.basis.x * lane_offset
+	target_pos.y = 0.025
+	if delta <= 0.0 or simulation_only:
+		global_transform = Transform3D(xf.basis, target_pos)
+		return
+	var spline_fwd := -xf.basis.z
+	var travel_fwd := (spline_fwd * maxf(current_speed, 8.0) + xf.basis.x * clampf(lat_vel, -9.0, 9.0)).normalized()
+	var target_basis := Basis.looking_at(travel_fwd, Vector3.UP)
+	var cur_q := global_transform.basis.get_rotation_quaternion()
+	var tgt_q := target_basis.get_rotation_quaternion()
+	var ang := cur_q.angle_to(tgt_q)
+	var max_step := clampf(2.8 + (1.0 - clampf(current_speed / 85.0, 0.0, 1.0)) * 1.4, 2.4, 4.2) * delta
+	var frac := 1.0 if ang < 0.0005 else minf(1.0, max_step / ang)
+	global_transform = Transform3D(Basis(cur_q.slerp(tgt_q, frac)), target_pos)
 
 
 func simulate_qualifying_hotlap(
@@ -562,22 +575,41 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 
 	var dmg_mods := damage_system.get_physics_modifiers() if damage_system != null else {"top_speed_mult": 1.0, "downforce_mult": 1.0, "drs_allowed": true}
 	var corner_factor := compute_corner_factor(progress)
-	corner_factor = clampf(corner_factor * clampf(0.55 + float(dmg_mods["downforce_mult"]) * 0.45, 0.50, 1.0), 0.35, 1.0)
 	var straight_bonus := _straight_speed_mult if corner_factor > 0.92 else lerpf(1.0, _straight_speed_mult, 0.35)
 	var wet_mult := 1.0 + _wet_pace_bonus * clampf(track_wetness, 0.0, 1.0)
 	var tire_grip := clampf(tire_system.get_grip_multiplier(track_wetness), 0.55, 1.03)
 	var drs_bonus := 1.09 if (bool(dmg_mods["drs_allowed"]) and (current_lap >= 2 or qualifying_mode) and not is_raining and track_builder.is_in_drs_zone(progress)) else 1.0
 	var fwd_vec := -global_transform.basis.z
 	var catchup_mult := 1.0 if qualifying_mode else (1.06 if fwd_vec.dot(player_pos - global_position) > 95.0 else 1.0)
-	var target_speed := base_speed * difficulty_mult * straight_bonus * wet_mult * float(dmg_mods["top_speed_mult"]) * corner_factor * tire_grip * drs_bonus * catchup_mult
+	var straight_top := base_speed * difficulty_mult * straight_bonus * wet_mult * float(dmg_mods["top_speed_mult"]) * tire_grip * drs_bonus * catchup_mult
+
+	var v_opt := track_builder.get_ai_optimal_speed_at(progress)
+	var diff_corner_mult := 0.88 if difficulty_mult <= 0.92 else (0.98 if difficulty_mult <= 1.03 else 1.035)
+	var df_corner_mult := clampf(1.0 + _corner_speed_bonus * 1.5, 0.92, 1.08) * clampf(0.55 + float(dmg_mods["downforce_mult"]) * 0.45, 0.50, 1.0) * clampf(tire_grip, 0.58, 1.04)
+	var corner_cap := v_opt * diff_corner_mult * df_corner_mult
 
 	var on_main_track := not on_entry_ramp and not on_pit_inside and not on_exit_ramp
+	var drv_sample: Dictionary = {"valid": false}
+	if on_main_track and not qualifying_mode:
+		if not _drivatar_loaded:
+			_drivatar_loaded = true
+			_drivatar_profile = DrivatarSystem.load_track_drivatar(track_builder.track_id)
+		if not _drivatar_profile.is_empty():
+			drv_sample = DrivatarSystem.sample_drivatar(_drivatar_profile, progress)
+			if bool(drv_sample.get("valid", false)):
+				var drv_spd := clampf(float(drv_sample["speed"]) * difficulty_mult, corner_cap * 0.85, corner_cap * 1.12)
+				corner_cap = lerpf(corner_cap, drv_spd, 0.40)
+
+	var target_speed := minf(straight_top, corner_cap)
 	var obstacles: Array[Dictionary] = []
 	if not qualifying_mode:
 		obstacles = _collect_track_obstacles(all_bots, player_state, player_pos, track_len)
 
 	if on_main_track:
 		target_lane_offset = compute_optimal_racing_line(progress, max_lane)
+		if bool(drv_sample.get("valid", false)):
+			var drv_lane := clampf(float(drv_sample["lane"]), -max_lane * 0.94, max_lane * 0.94)
+			target_lane_offset = clampf(lerpf(target_lane_offset, drv_lane, 0.65), -max_lane * 0.94, max_lane * 0.94)
 		if not qualifying_mode:
 			var nav := _apply_f1_evasion_and_spacing(obstacles, max_lane, track_len, target_speed)
 			target_lane_offset = float(nav["target_lane"])
@@ -620,9 +652,13 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 	else:
 		ers_active = false
 
-	var lane_rate := 6.8 if evasive_active else (5.4 if (on_entry_ramp or on_pit_inside or on_exit_ramp) else 3.2)
+	var lane_rate := 5.5 if evasive_active else (5.0 if (on_entry_ramp or on_pit_inside or on_exit_ramp) else 2.8)
 	var prev_lane := lane_offset
-	lane_offset = lerpf(lane_offset, target_lane_offset, clampf(delta * lane_rate, 0.0, 1.0))
+	var desired_lane := lerpf(lane_offset, target_lane_offset, clampf(delta * lane_rate, 0.0, 1.0))
+	var max_lat_spd := clampf(current_speed * (0.28 if evasive_active else 0.18), 3.0, 13.5 if evasive_active else 9.5)
+	if on_entry_ramp or on_pit_inside or on_exit_ramp:
+		max_lat_spd = maxf(max_lat_spd, 8.5)
+	lane_offset = move_toward(lane_offset, desired_lane, max_lat_spd * delta)
 	lat_vel = (lane_offset - prev_lane) / maxf(delta, 0.001)
 	is_braking_hard = is_braking
 
@@ -633,7 +669,7 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 		var ai_accel := 40.0 * difficulty_mult * _accel_mult * (1.20 if ers_active else 1.0) * speed_factor
 		current_speed = move_toward(current_speed, target_speed, ai_accel * delta)
 	else:
-		current_speed = move_toward(current_speed, target_speed, 52.0 * _brake_mult * delta)
+		current_speed = move_toward(current_speed, target_speed, 58.0 * _brake_mult * delta)
 
 	# Продвижение вдоль сплайна
 	var prev_prog := progress
@@ -659,7 +695,7 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 			finished_race.emit(self)
 
 	total_progress = (progress - 1.0) if current_lap == 0 else (float(current_lap - 1) + progress)
-	sync_transform_from_progress()
+	sync_transform_from_progress(delta)
 	if finished:
 		return
 
@@ -694,7 +730,7 @@ func _step_cooldown_lap(delta: float) -> void:
 	var side_sign := -1.0 if (abs(driver_id.hash()) % 2 == 0) else 1.0
 	lane_offset = lerpf(lane_offset, side_sign * max_lane * 0.72, clampf(delta * 2.5, 0.0, 1.0))
 	progress = fposmod(progress + (current_speed * delta) / maxf(1.0, track_len), 1.0)
-	sync_transform_from_progress()
+	sync_transform_from_progress(delta)
 	if car_visual != null:
 		car_visual.update_visuals(delta, current_speed, 0.0, current_speed > cool_target + 4.0, false)
 

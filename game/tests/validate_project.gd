@@ -39,6 +39,8 @@ func _run_all() -> void:
 	_test_camera_dynamics_and_track_landmarks()
 	_test_tier_a_tracks_and_budgets()
 	_test_v121_bugfixes()
+	_test_v122_visual_polish()
+	_test_v123_water_ai_drivatar()
 	_test_scenes_load()
 
 	if _failures > 0:
@@ -2604,3 +2606,227 @@ func _test_v121_bugfixes() -> void:
 		"v121: sumeru_desert DRSLinesMesh has emission enabled (>= 1.2)"
 	)
 	_assert(flood_lights >= 8, "v121: sumeru_desert spawns 8 direct floodlight OmniLight3Ds (got %d)" % flood_lights)
+
+
+func _test_v122_visual_polish() -> void:
+	var gs := root.get_node_or_null("/root/GraphicsSettings")
+	_assert(gs != null, "v122: GraphicsSettings autoload exists")
+	if gs == null:
+		return
+
+	# 1. GraphicsSettings presets include all 5 polish keys scaled by quality
+	var req_keys: Array[String] = [
+		"contact_shadows", "volumetric_floodlights", "racing_particles",
+		"color_grade_enabled", "speed_lines_enabled",
+	]
+	for p_id: String in ["low", "medium", "high", "ultra"]:
+		var cfg := gs.call("get_preset_config", p_id) as Dictionary
+		var ok := true
+		for k: String in req_keys:
+			if not cfg.has(k):
+				ok = false
+		_assert(ok, "v122: preset '%s' has all 5 visual polish keys" % p_id)
+	var low_cfg := gs.call("get_preset_config", "low") as Dictionary
+	_assert(
+		bool(low_cfg.get("contact_shadows", false))
+		and not bool(low_cfg.get("volumetric_floodlights", true))
+		and str(low_cfg.get("racing_particles", "")) == "off"
+		and not bool(low_cfg.get("color_grade_enabled", true))
+		and not bool(low_cfg.get("speed_lines_enabled", true)),
+		"v122: low preset enables only cheap contact_shadows and disables heavy effects"
+	)
+
+	# 2. F1CarVisual ContactShadow exists and toggles visibility
+	var vis := F1CarVisual.new()
+	root.add_child(vis)
+	var cs := vis.get_node_or_null("ContactShadow") as MeshInstance3D
+	_assert(cs != null and cs.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "v122: F1CarVisual has ContactShadow with cast_shadow OFF")
+	vis.set_contact_shadow_visible(false)
+	var toggled_off := (cs != null and not cs.visible)
+	vis.set_contact_shadow_visible(true)
+	var toggled_on := (cs != null and cs.visible)
+	root.remove_child(vis)
+	vis.free()
+	_assert(toggled_off and toggled_on, "v122: F1CarVisual.set_contact_shadow_visible toggles cleanly")
+
+	# 3. F1CarController racing particles respond to quality presets
+	var car := F1CarController.new()
+	root.add_child(car)
+	var p_spray := car.get_node_or_null("RainSprayParticles") as CPUParticles3D
+	var p_spark := car.get_node_or_null("SparkParticles") as CPUParticles3D
+	var p_smoke := car.get_node_or_null("TireSmokeParticles") as CPUParticles3D
+	var all_exist := (p_spray != null and p_spark != null and p_smoke != null)
+	car.apply_graphics_settings(low_cfg)
+	var low_hidden := all_exist and (not p_spray.visible and not p_spark.visible and not p_smoke.visible)
+	car.apply_graphics_settings(gs.call("get_preset_config", "high") as Dictionary)
+	var high_visible := all_exist and (p_spray.visible and p_spark.visible and p_smoke.visible)
+	root.remove_child(car)
+	car.free()
+	_assert(all_exist and low_hidden and high_visible, "v122: racing particles exist, hide on low, show on high")
+
+	# 4. Floodlight volumetric beams on sumeru_desert toggle with preset
+	var tb := TrackBuilder.new()
+	root.add_child(tb)
+	tb.build_from_track_id("sumeru_desert")
+	var beams: Array[MeshInstance3D] = []
+	var sc := tb.get_node_or_null("GeneratedTrack/BiomeScenery")
+	if sc != null:
+		for ch: Node in sc.get_children():
+			if ch is MeshInstance3D and bool(ch.get_meta("floodlight_beam", false)):
+				beams.append(ch as MeshInstance3D)
+	tb.apply_graphics_settings(low_cfg)
+	var beams_hidden_low := beams.size() >= 4
+	for b: MeshInstance3D in beams:
+		if b.visible:
+			beams_hidden_low = false
+	tb.apply_graphics_settings(gs.call("get_preset_config", "medium") as Dictionary)
+	var beams_visible_med := beams.size() >= 4
+	for b: MeshInstance3D in beams:
+		if not b.visible:
+			beams_visible_med = false
+	root.remove_child(tb)
+	tb.free()
+	_assert(beams.size() >= 4, "v122: sumeru_desert spawns >= 4 floodlight volumetric beams (got %d)" % beams.size())
+	_assert(beams_hidden_low and beams_visible_med, "v122: floodlight beams hidden on low, visible on medium")
+
+	# 5. All 9 tracks define valid color_grade block
+	var track_ids: Array[String] = [
+		"mondstadt", "liyue", "inazuma", "sumeru_forest",
+		"sumeru_desert", "fontaine", "natlan", "nodkrai", "snezhnaya",
+	]
+	var cg_ok := true
+	for tid: String in track_ids:
+		var tv: Variant = _read_json("res://data/tracks/%s.json" % tid)
+		if not (tv is Dictionary) or not ((tv as Dictionary).get("color_grade", null) is Dictionary):
+			cg_ok = false
+			continue
+		var cg: Dictionary = (tv as Dictionary)["color_grade"]
+		if not (cg.has("brightness") and cg.has("contrast") and cg.has("saturation")):
+			cg_ok = false
+	_assert(cg_ok, "v122: all 9 track JSON files define valid color_grade block")
+
+	# 6. SpeedLinesOverlay visibility gating
+	var sl := SpeedLinesOverlay.new()
+	root.add_child(sl)
+	sl.update_speed_lines(0.5, 100.0, false, false, true)
+	var sl_slow := not sl.visible
+	sl.update_speed_lines(0.5, 310.0, true, true, false)
+	var sl_disabled := not sl.visible
+	sl.update_speed_lines(0.5, 310.0, true, true, true)
+	var sl_fast := sl.visible
+	root.remove_child(sl)
+	sl.free()
+	_assert(sl_slow and sl_disabled and sl_fast, "v122: SpeedLinesOverlay gates visibility by speed & enabled flag")
+
+	# 7. Asphalt dry color/roughness continuity across set_wetness_visual(0.0)
+	var tb_dry := TrackBuilder.new()
+	root.add_child(tb_dry)
+	tb_dry.build_from_track_id("sumeru_desert")
+	var road_mi := tb_dry.get_node_or_null("GeneratedTrack/RoadMesh") as MeshInstance3D
+	var road_mat := road_mi.material_override as StandardMaterial3D if road_mi != null else null
+	var dry_col := road_mat.albedo_color if road_mat != null else Color.BLACK
+	var dry_rgh := road_mat.roughness if road_mat != null else -1.0
+	tb_dry.set_wetness_visual(0.0)
+	var dry_unchanged := (
+		road_mat != null
+		and dry_col.is_equal_approx(road_mat.albedo_color)
+		and absf(dry_rgh - road_mat.roughness) < 0.001
+	)
+	tb_dry.set_wetness_visual(1.0)
+	var wet_darker := (
+		road_mat != null
+		and road_mat.albedo_color.get_luminance() < dry_col.get_luminance()
+		and road_mat.roughness <= 0.30
+	)
+	root.remove_child(tb_dry)
+	tb_dry.free()
+	_assert(dry_unchanged and wet_darker, "v122: asphalt dry color/roughness unchanged at wetness=0.0, darkens+glosses at 1.0")
+
+	# 8. AI cornering floor and bounded yaw-rate smoothing on Fontaine
+	var tb_fon := TrackBuilder.new()
+	root.add_child(tb_fon)
+	tb_fon.build_from_track_id("fontaine")
+	var ai_bot := AIDriver.new()
+	ai_bot.track_builder = tb_fon
+	root.add_child(ai_bot)
+	ai_bot.configure("yaw_test", "Yaw Bot", "YAW", {"id": "fontaine_arrows", "stats": {"speed": 8, "downforce": 8}, "colors": {"primary": "#2563EB"}}, false, "tutututu", "soft", 5)
+	var min_cf := 1.0
+	for k: int in range(100):
+		min_cf = minf(min_cf, ai_bot.compute_corner_factor(float(k) / 100.0))
+	ai_bot.progress = 0.05
+	ai_bot.current_speed = 65.0
+	ai_bot.lat_vel = 0.0
+	ai_bot.sync_transform_from_progress(0.0)
+	var start_q := ai_bot.global_transform.basis.get_rotation_quaternion()
+	ai_bot.progress = 0.55 # large jump simulating sudden heading change
+	ai_bot.sync_transform_from_progress(0.016)
+	var step_ang := start_q.angle_to(ai_bot.global_transform.basis.get_rotation_quaternion())
+	root.remove_child(ai_bot)
+	ai_bot.free()
+	root.remove_child(tb_fon)
+	tb_fon.free()
+	_assert(min_cf <= 0.45, "v122: AI slows deeper in Fontaine tight corners (min_cf=%.2f <= 0.45)" % min_cf)
+	_assert(step_ang < 0.12, "v122: AI sync_transform_from_progress(0.016) caps per-frame yaw step (%.3f rad < 0.12)" % step_ang)
+
+
+func _test_v123_water_ai_drivatar() -> void:
+	var gs := root.get_node_or_null("/root/GraphicsSettings")
+	_assert(gs != null, "v123: GraphicsSettings present")
+	if gs == null:
+		return
+
+	# 1. Realistic water shader on Fontaine MW_Water meshes
+	var tb_w := TrackBuilder.new()
+	root.add_child(tb_w)
+	tb_w.build_from_track_id("fontaine")
+	var water_meshes: Array[MeshInstance3D] = []
+	for m: Node in tb_w.find_children("*", "MeshInstance3D", true, false):
+		if bool(m.get_meta("is_water_surface", false)):
+			water_meshes.append(m as MeshInstance3D)
+	var water_ok := not water_meshes.is_empty()
+	var low_static := true
+	var high_anim := true
+	for wm: MeshInstance3D in water_meshes:
+		if not (wm.material_override is ShaderMaterial):
+			water_ok = false
+	tb_w.apply_graphics_settings(gs.call("get_preset_config", "low") as Dictionary)
+	for wm: MeshInstance3D in water_meshes:
+		if wm.material_override is ShaderMaterial:
+			if bool((wm.material_override as ShaderMaterial).get_shader_parameter("animate_waves")):
+				low_static = false
+	tb_w.apply_graphics_settings(gs.call("get_preset_config", "high") as Dictionary)
+	for wm: MeshInstance3D in water_meshes:
+		if wm.material_override is ShaderMaterial:
+			if not bool((wm.material_override as ShaderMaterial).get_shader_parameter("animate_waves")):
+				high_anim = false
+
+	# 2. Backward-pass AI speed profile on Fontaine
+	var prof_min := 999.0
+	var prof_max := 0.0
+	for k: int in range(256):
+		var v := tb_w.get_ai_optimal_speed_at(float(k) / 256.0)
+		prof_min = minf(prof_min, v)
+		prof_max = maxf(prof_max, v)
+	root.remove_child(tb_w)
+	tb_w.free()
+	_assert(water_ok and low_static and high_anim, "v123: Fontaine MW_Water uses water shader, static on low, animated on high (count=%d)" % water_meshes.size())
+	_assert(prof_min > 25.0 and prof_min < 55.0 and prof_max > 80.0, "v123: AI backward-pass profile valid on Fontaine (min=%.1f, max=%.1f m/s)" % [prof_min, prof_max])
+
+	# 3. Drivatar recorder -> build -> save -> load -> sample roundtrip
+	var rec := DrivatarSystem.create_lap_recorder("mondstadt", "Tester", "soft", 0.0)
+	for i: int in range(200):
+		var p := float(i) / 200.0
+		DrivatarSystem.record_sample(rec, p, sin(p * TAU) * 3.5, 65.0 + cos(p * TAU) * 15.0, 0.0 if i % 20 != 0 else 0.7)
+	var prof := DrivatarSystem.build_profile_dict(rec, 22.5)
+	var build_ok := (
+		str(prof.get("schema", "")) == DrivatarSystem.SCHEMA_VERSION
+		and (prof.get("samples", []) as Array).size() == 200
+	)
+	var sample := DrivatarSystem.sample_drivatar(prof, 0.25)
+	var sample_ok := bool(sample.get("valid", false)) and absf(float(sample.get("lane", 0.0)) - 3.5) < 0.2
+	var tmp_dir := "/tmp/trc_drivatar_test"
+	var saved_path := DrivatarSystem.save_profile(prof, tmp_dir)
+	var save_ok := saved_path != "" and FileAccess.file_exists(saved_path)
+	if save_ok:
+		DirAccess.remove_absolute(saved_path)
+	_assert(build_ok and sample_ok and save_ok, "v123: DrivatarSystem record/build/sample/save roundtrip ok")

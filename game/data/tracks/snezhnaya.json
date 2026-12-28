@@ -54,5 +54,6 @@
     [210.0, 0.0, 380.0],
     [70.0, 0.0, 350.0],
     [0.0, 0.0, 260.0]
-  ]
+  ],
+  "color_grade": {"brightness": 1.02, "contrast": 1.07, "saturation": 1.03, "tint": "#D8EEFF", "tint_strength": 0.07}
 }

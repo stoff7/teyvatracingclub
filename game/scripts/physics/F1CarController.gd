@@ -120,6 +120,10 @@ var _cam_roll_rad: float = 0.0
 var _cam_long_accel_smooth: float = 0.0
 var _prev_fwd_speed: float = 0.0
 var engine_audio: F1EngineAudio
+var _particles_mode: String = "full"
+var _spray_particles: CPUParticles3D = null
+var _spark_particles: CPUParticles3D = null
+var _smoke_particles: CPUParticles3D = null
 
 
 func _exit_tree() -> void:
@@ -140,6 +144,7 @@ func _ready() -> void:
 	car_visual = F1CarVisual.new()
 	car_visual.name = "Visual"
 	add_child(car_visual)
+	_setup_racing_particles()
 
 	camera = Camera3D.new()
 	camera.name = "CarCamera"
@@ -279,7 +284,7 @@ func _setup_collision() -> void:
 	var box := BoxShape3D.new()
 	box.size = Vector3(1.56, 0.85, 4.25)
 	col.shape = box
-	col.position = Vector3(0, 0.50, -0.10)
+	col.position = Vector3(0, 0.405, -0.10)
 	add_child(col)
 	floor_max_angle = deg_to_rad(30.0)
 	floor_snap_length = float(_handling["floor_snap_length"])
@@ -605,12 +610,144 @@ func _physics_process(delta: float) -> void:
 	if engine_audio != null:
 		engine_audio.update_engine(delta, rpm_ratio, throttle_val, brake_val, gear, ers_active, speed_kmh)
 	_update_car_sfx(abs_speed, lat_speed)
+	_update_racing_particles(abs_speed, lat_speed)
 	if car_visual != null:
 		car_visual.update_visuals(delta, fwd_speed, _steer_smoothed, brake_val > 0.1 and fwd_speed > 1.5, drs_active)
 	var raw_long_accel := clampf((fwd_speed - _prev_fwd_speed) / maxf(delta, 0.001), -38.0, 38.0)
 	_prev_fwd_speed = fwd_speed
 	_cam_long_accel_smooth = lerpf(_cam_long_accel_smooth, raw_long_accel, 1.0 - exp(-3.2 * delta))
 	_update_camera(delta, fwd_speed, lat_speed, _cam_long_accel_smooth)
+
+
+func _setup_racing_particles() -> void:
+	_spray_particles = CPUParticles3D.new()
+	_spray_particles.name = "RainSprayParticles"
+	_spray_particles.position = Vector3(0.0, 0.28, 2.25)
+	_spray_particles.amount = 48
+	_spray_particles.lifetime = 0.42
+	_spray_particles.emitting = false
+	_spray_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_spray_particles.emission_box_extents = Vector3(0.95, 0.14, 0.25)
+	_spray_particles.direction = Vector3(0.0, 0.35, 1.0)
+	_spray_particles.spread = 22.0
+	_spray_particles.gravity = Vector3(0.0, -3.5, 0.0)
+	_spray_particles.initial_velocity_min = 4.0
+	_spray_particles.initial_velocity_max = 9.0
+	_spray_particles.scale_amount_min = 0.35
+	_spray_particles.scale_amount_max = 0.90
+	var spray_mesh := QuadMesh.new()
+	spray_mesh.size = Vector2(0.55, 0.55)
+	var spray_mat := StandardMaterial3D.new()
+	spray_mat.albedo_color = Color(0.84, 0.90, 0.96, 0.32)
+	spray_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	spray_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	spray_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spray_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	spray_mat.billboard_keep_scale = true
+	spray_mesh.material = spray_mat
+	_spray_particles.mesh = spray_mesh
+	_spray_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_spray_particles)
+
+	_spark_particles = CPUParticles3D.new()
+	_spark_particles.name = "SparkParticles"
+	_spark_particles.position = Vector3(0.0, 0.14, 1.15)
+	_spark_particles.amount = 28
+	_spark_particles.lifetime = 0.28
+	_spark_particles.emitting = false
+	_spark_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_spark_particles.emission_box_extents = Vector3(0.42, 0.04, 0.25)
+	_spark_particles.direction = Vector3(0.0, 0.22, 1.0)
+	_spark_particles.spread = 18.0
+	_spark_particles.gravity = Vector3(0.0, -14.0, 0.0)
+	_spark_particles.initial_velocity_min = 10.0
+	_spark_particles.initial_velocity_max = 18.0
+	var spark_mesh := BoxMesh.new()
+	spark_mesh.size = Vector3(0.025, 0.025, 0.24)
+	var spark_mat := StandardMaterial3D.new()
+	spark_mat.albedo_color = Color(1.0, 0.80, 0.32)
+	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spark_mesh.material = spark_mat
+	_spark_particles.mesh = spark_mesh
+	_spark_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_spark_particles)
+
+	_smoke_particles = CPUParticles3D.new()
+	_smoke_particles.name = "TireSmokeParticles"
+	_smoke_particles.position = Vector3(0.0, 0.20, 1.45)
+	_smoke_particles.amount = 26
+	_smoke_particles.lifetime = 0.45
+	_smoke_particles.emitting = false
+	_smoke_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_smoke_particles.emission_box_extents = Vector3(0.85, 0.08, 0.35)
+	_smoke_particles.direction = Vector3(0.0, 0.45, 1.0)
+	_smoke_particles.spread = 30.0
+	_smoke_particles.gravity = Vector3(0.0, 0.4, 0.0)
+	_smoke_particles.initial_velocity_min = 2.0
+	_smoke_particles.initial_velocity_max = 5.0
+	_smoke_particles.scale_amount_min = 0.35
+	_smoke_particles.scale_amount_max = 0.85
+	var smoke_mesh := QuadMesh.new()
+	smoke_mesh.size = Vector2(0.45, 0.45)
+	var smoke_mat := StandardMaterial3D.new()
+	smoke_mat.albedo_color = Color(0.88, 0.88, 0.90, 0.26)
+	smoke_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smoke_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	smoke_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smoke_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	smoke_mat.billboard_keep_scale = true
+	smoke_mesh.material = smoke_mat
+	_smoke_particles.mesh = smoke_mesh
+	_smoke_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_smoke_particles)
+
+
+func apply_graphics_settings(cfg: Dictionary) -> void:
+	if car_visual != null:
+		car_visual.set_contact_shadow_visible(bool(cfg.get("contact_shadows", true)))
+	_particles_mode = str(cfg.get("racing_particles", "full"))
+	var off := (_particles_mode == "off")
+	var spray_amt := 48 if _particles_mode == "full" else 24
+	var spark_amt := 28 if _particles_mode == "full" else 14
+	var smoke_amt := 26 if _particles_mode == "full" else 12
+	if _spray_particles != null:
+		_spray_particles.visible = not off
+		if off:
+			_spray_particles.emitting = false
+		else:
+			_spray_particles.amount = spray_amt
+	if _spark_particles != null:
+		_spark_particles.visible = not off
+		if off:
+			_spark_particles.emitting = false
+		else:
+			_spark_particles.amount = spark_amt
+	if _smoke_particles != null:
+		_smoke_particles.visible = not off
+		if off:
+			_smoke_particles.emitting = false
+		else:
+			_smoke_particles.amount = smoke_amt
+
+
+func _update_racing_particles(_abs_speed: float, lat_speed: float) -> void:
+	if _particles_mode == "off" or in_pit_stop:
+		if _spray_particles != null:
+			_spray_particles.emitting = false
+		if _spark_particles != null:
+			_spark_particles.emitting = false
+		if _smoke_particles != null:
+			_smoke_particles.emitting = false
+		return
+	if _spray_particles != null:
+		var spray_on := track_wetness > 0.20 and speed_kmh > 65.0
+		_spray_particles.emitting = spray_on
+		if spray_on:
+			_spray_particles.initial_velocity_max = clampf(6.0 + speed_kmh * 0.04, 6.0, 18.0)
+	if _spark_particles != null:
+		_spark_particles.emitting = speed_kmh > 215.0 and (current_surface == "curb" or speed_kmh > 265.0 or absf(lat_speed) > 5.0)
+	if _smoke_particles != null:
+		_smoke_particles.emitting = speed_kmh > 35.0 and track_wetness < 0.35 and ((brake_val > 0.72 and not assist_abs) or absf(lat_speed) > 6.5 or current_surface == "gravel")
 
 
 func _silence_car_loops() -> void:
