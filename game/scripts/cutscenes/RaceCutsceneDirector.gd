@@ -28,6 +28,7 @@ func _ready() -> void:
 	cam = Camera3D.new()
 	cam.name = "CutsceneCam"
 	cam.fov = 58.0
+	cam.near = 0.25
 	cam.far = 2200.0
 	cam.current = false
 	add_child(cam)

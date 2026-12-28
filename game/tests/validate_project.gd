@@ -38,6 +38,7 @@ func _run_all() -> void:
 	_test_windows_compat_quali_soft_and_ai_balance()
 	_test_camera_dynamics_and_track_landmarks()
 	_test_tier_a_tracks_and_budgets()
+	_test_v121_bugfixes()
 	_test_scenes_load()
 
 	if _failures > 0:
@@ -2482,3 +2483,124 @@ func _test_tier_a_tracks_and_budgets() -> void:
 				var before := g_src.substr(maxi(0, pos - 220), mini(220, pos))
 				g_ok = before.contains("OS.is_debug_build()")
 		_assert(g_ok, "Release gate: '%s' in %s is gated by OS.is_debug_build()" % [g_label, g_path.get_file()])
+
+
+func _test_v121_bugfixes() -> void:
+	# 1. terrain_splat.gdshader sampler budget <= 6 (OpenGL 3.3 safe)
+	var sf := FileAccess.open("res://assets/shaders/terrain_splat.gdshader", FileAccess.READ)
+	var sampler_count := 0
+	if sf != null:
+		var src := sf.get_as_text()
+		sf.close()
+		for line: String in src.split("\n"):
+			if line.strip_edges().begins_with("uniform sampler2D "):
+				sampler_count += 1
+	_assert(sampler_count > 0 and sampler_count <= 6, "v121: terrain_splat.gdshader uses <= 6 sampler2D uniforms (got %d)" % sampler_count)
+
+	# 2. GraphicsSettings gl_compatibility safety (no rescale flicker, no unsupported FXAA/TAA)
+	var gfx: Node = root.get_node("GraphicsSettings")
+	var low_cfg: Dictionary = gfx.call("get_preset_config", "low")
+	var med_cfg: Dictionary = gfx.call("get_preset_config", "medium")
+	var high_cfg: Dictionary = gfx.call("get_preset_config", "high")
+	var ultra_cfg: Dictionary = gfx.call("get_preset_config", "ultra")
+	_assert(
+		int(low_cfg.get("screen_space_aa", -1)) == Viewport.SCREEN_SPACE_AA_DISABLED
+		and is_equal_approx(float(low_cfg.get("render_scale", 0.0)), 1.0)
+		and is_equal_approx(float(med_cfg.get("render_scale", 0.0)), 1.0)
+		and (not bool(high_cfg.get("use_taa", true)))
+		and (not bool(ultra_cfg.get("use_taa", true))),
+		"v121: GraphicsSettings disables rescale/FXAA/TAA in gl_compatibility"
+	)
+
+	# 3. Camera near plane >= 0.2 for better 24-bit depth precision
+	var car_tmp := F1CarController.new()
+	root.add_child(car_tmp)
+	_assert(car_tmp.camera != null and car_tmp.camera.near >= 0.2, "v121: F1CarController camera.near >= 0.2 (got %.2f)" % (car_tmp.camera.near if car_tmp.camera != null else -1.0))
+	root.remove_child(car_tmp)
+	car_tmp.free()
+
+	# 4. Inazuma MW_Terrain casts no shadow even on high preset; WorldScatter visibility_range_end == 0.0
+	var tb_ina := TrackBuilder.new()
+	root.add_child(tb_ina)
+	tb_ina.build_from_track_id("inazuma")
+	tb_ina.apply_graphics_settings(high_cfg)
+	var mw_terr := tb_ina.get_node_or_null("GeneratedTrack/CustomWorld/WorldLayer_core")
+	var terrain_no_shadow := true
+	var saw_terrain := false
+	if mw_terr != null:
+		for mi_v: Node in mw_terr.find_children("*", "MeshInstance3D", true, false):
+			if String(mi_v.name).contains("MW_Terrain"):
+				saw_terrain = true
+				if (mi_v as MeshInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+					terrain_no_shadow = false
+	var scatter_root := tb_ina.get_node_or_null("GeneratedTrack/CustomWorld/WorldScatter")
+	var scatter_no_pop := true
+	var saw_scatter := false
+	if scatter_root != null:
+		for ch: Node in scatter_root.get_children():
+			if ch is MultiMeshInstance3D:
+				saw_scatter = true
+				if not is_zero_approx((ch as MultiMeshInstance3D).visibility_range_end):
+					scatter_no_pop = false
+	root.remove_child(tb_ina)
+	tb_ina.free()
+	_assert(saw_terrain and terrain_no_shadow, "v121: MW_Terrain has cast_shadow OFF on high preset")
+	_assert(saw_scatter and scatter_no_pop, "v121: WorldScatter MultiMeshes disable visibility_range_end popping")
+
+	# 5. Slipstream rectangular wake geometry checks
+	var race_script := load("res://scenes/race/RaceScene.gd") as GDScript
+	var rival_xf := Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -20.0)) # facing -Z
+	var p_center := Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -8.0)) # 12m behind, 0m lat -> true
+	var p_edge := Transform3D(Basis.IDENTITY, Vector3(2.0, 0.0, -2.0)) # 18m behind, 2m lat -> true
+	var p_pit := Transform3D(Basis.IDENTITY, Vector3(10.0, 0.0, -10.0)) # 10m behind, +10m lat (dist 14.1m < 26m) -> false
+	var p_close := Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -18.0)) # 2m behind -> false
+	var p_far := Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 12.0)) # 32m behind -> false
+	var p_ahead := Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -30.0)) # ahead of rival -> false
+	var p_opp := Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, 0.0, -8.0)) # opposite heading -> false
+	_assert(bool(race_script.call("is_in_slipstream_wake", p_center, rival_xf)), "v121: slipstream true directly behind rival (12m)")
+	_assert(bool(race_script.call("is_in_slipstream_wake", p_edge, rival_xf)), "v121: slipstream true inside rectangular wake (18m, 2m lat)")
+	_assert(not bool(race_script.call("is_in_slipstream_wake", p_pit, rival_xf)), "v121: slipstream false for lateral pit-lane rival (+10m lat)")
+	_assert(not bool(race_script.call("is_in_slipstream_wake", p_close, rival_xf)), "v121: slipstream false when too close (2m)")
+	_assert(not bool(race_script.call("is_in_slipstream_wake", p_far, rival_xf)), "v121: slipstream false when too far (32m)")
+	_assert(not bool(race_script.call("is_in_slipstream_wake", p_ahead, rival_xf)), "v121: slipstream false when player is ahead of rival")
+	_assert(not bool(race_script.call("is_in_slipstream_wake", p_opp, rival_xf)), "v121: slipstream false when facing opposite direction")
+
+	# 6. Sumeru Desert night lighting & emissive DRS zones
+	var sd_v: Variant = _read_json("res://data/tracks/sumeru_desert.json")
+	_assert(
+		sd_v is Dictionary
+		and float((sd_v as Dictionary).get("sun_energy", 0.0)) >= 0.85
+		and float((sd_v as Dictionary).get("ambient_energy", 0.0)) >= 0.65,
+		"v121: sumeru_desert.json has brightened night sun_energy & ambient_energy"
+	)
+	var tb_sd := TrackBuilder.new()
+	root.add_child(tb_sd)
+	tb_sd.build_from_track_id("sumeru_desert")
+	var road_mi := tb_sd.get_node_or_null("GeneratedTrack/RoadMesh") as MeshInstance3D
+	var road_winding_ok := false
+	var road_tangents_ok := false
+	if road_mi != null and road_mi.mesh != null and road_mi.mesh.get_surface_count() > 0:
+		var r_arr := road_mi.mesh.surface_get_arrays(0)
+		var r_verts: Variant = r_arr[Mesh.ARRAY_VERTEX] if r_arr.size() > Mesh.ARRAY_VERTEX else null
+		var r_tangs: Variant = r_arr[Mesh.ARRAY_TANGENT] if r_arr.size() > Mesh.ARRAY_TANGENT else null
+		if r_verts is PackedVector3Array and (r_verts as PackedVector3Array).size() >= 3:
+			var rv := r_verts as PackedVector3Array
+			road_winding_ok = (rv[2] - rv[0]).cross(rv[1] - rv[0]).y > 0.0
+		if r_tangs is PackedFloat32Array and (r_tangs as PackedFloat32Array).size() > 0:
+			road_tangents_ok = true
+	var drs_mi := tb_sd.get_node_or_null("GeneratedTrack/DRSLinesMesh") as MeshInstance3D
+	var drs_mat := drs_mi.material_override as StandardMaterial3D if drs_mi != null else null
+	var sc_node := tb_sd.get_node_or_null("GeneratedTrack/BiomeScenery")
+	var flood_lights := 0
+	if sc_node != null:
+		for ch: Node in sc_node.get_children():
+			if ch is OmniLight3D and bool(ch.get_meta("floodlight_omni", false)):
+				flood_lights += 1
+	root.remove_child(tb_sd)
+	tb_sd.free()
+	_assert(road_winding_ok and road_tangents_ok, "v121: RoadMesh has CW upward winding and generated tangents")
+	_assert(
+		drs_mat != null and drs_mat.emission_enabled and drs_mat.emission_energy_multiplier >= 1.2,
+		"v121: sumeru_desert DRSLinesMesh has emission enabled (>= 1.2)"
+	)
+	_assert(flood_lights >= 8, "v121: sumeru_desert spawns 8 direct floodlight OmniLight3Ds (got %d)" % flood_lights)

@@ -587,9 +587,9 @@ static func get_terrain_splat_material(track_id: String, terrain_cfg: Dictionary
 			sm.shader = sh
 
 	var defaults: Dictionary = {
-		"base": {"tex": "", "tint": "#808080", "uv": 0.045},
-		"rock": {"tex": "rock_generic", "tint": "#787878", "uv": 0.030},
-		"detail": {"tex": "dirt_dry", "tint": "#8C7860", "uv": 0.060},
+		"base": {"tex": "", "tint": "#808080", "uv": 0.045, "roughness": 0.90},
+		"rock": {"tex": "rock_generic", "tint": "#787878", "uv": 0.030, "roughness": 0.92},
+		"detail": {"tex": "dirt_dry", "tint": "#8C7860", "uv": 0.060, "roughness": 0.88},
 	}
 	for layer_name: String in ["base", "rock", "detail"]:
 		var def_l: Dictionary = defaults[layer_name]
@@ -598,9 +598,11 @@ static func get_terrain_splat_material(track_id: String, terrain_cfg: Dictionary
 		var tex_folder := str(layer_cfg.get("tex", def_l["tex"]))
 		var tint_str := str(layer_cfg.get("tint", def_l["tint"]))
 		var uv_scale := float(layer_cfg.get("uv", def_l["uv"]))
+		var rgh_val := float(layer_cfg.get("roughness", def_l["roughness"]))
 
 		sm.set_shader_parameter("%s_tint" % layer_name, Color.from_string(tint_str, Color.WHITE))
 		sm.set_shader_parameter("%s_uv" % layer_name, uv_scale)
+		sm.set_shader_parameter("%s_roughness" % layer_name, rgh_val)
 
 		var pbr := _load_external_pbr(tex_folder)
 		if pbr.has("albedo"):
@@ -614,12 +616,6 @@ static func get_terrain_splat_material(track_id: String, terrain_cfg: Dictionary
 			sm.set_shader_parameter("has_%s_normal" % layer_name, true)
 		else:
 			sm.set_shader_parameter("has_%s_normal" % layer_name, false)
-
-		if pbr.has("roughness"):
-			sm.set_shader_parameter("%s_roughness" % layer_name, pbr["roughness"] as Texture2D)
-			sm.set_shader_parameter("has_%s_roughness" % layer_name, true)
-		else:
-			sm.set_shader_parameter("has_%s_roughness" % layer_name, false)
 
 	sm.set_shader_parameter("macro_variation", float(terrain_cfg.get("macro_variation", 0.18)))
 	sm.set_shader_parameter("rock_triplanar", rock_triplanar)

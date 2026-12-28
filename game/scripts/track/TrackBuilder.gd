@@ -351,7 +351,7 @@ func _build_custom_world_scatter(parent: Node3D, tid: String) -> void:
 		mmi.multimesh = mm
 		mmi.set_meta("scatter_species", key)
 		mmi.set_meta("scatter_small", _is_small_scatter_species(key))
-		mmi.visibility_range_end = 240.0 if _is_small_scatter_species(key) else 950.0
+		mmi.visibility_range_end = 0.0
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if _is_small_scatter_species(key) else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		scatter_root.add_child(mmi)
@@ -374,7 +374,7 @@ func _apply_world_layer_lod(cw_node: Node3D, landmark_detail: String, landmark_s
 func _set_world_layer_shadows(node: Node, allow_shadow: bool) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
-		var is_terrain := String(mi.name).contains("MW_Grass") or String(mi.name).contains("MW_Cliff") or String(mi.name).contains("MW_Water") or String(mi.name).contains("MW_Lava")
+		var is_terrain := String(mi.name).contains("MW_Terrain") or String(mi.name).contains("MW_Grass") or String(mi.name).contains("MW_Cliff") or String(mi.name).contains("MW_Water") or String(mi.name).contains("MW_Lava")
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (allow_shadow and not is_terrain) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for ch: Node in node.get_children():
 		_set_world_layer_shadows(ch, allow_shadow)
@@ -438,7 +438,7 @@ func _apply_graphics_recursive(
 					mmi.multimesh.visible_instance_count = -1
 				else:
 					mmi.multimesh.visible_instance_count = maxi(1, int(round(float(total) * foliage_density))) if total > 0 else 0
-				mmi.visibility_range_end = minf(landmark_cull_dist * 0.35, 240.0) if is_small else minf(landmark_cull_dist, 950.0)
+				mmi.visibility_range_end = 0.0
 				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (landmark_shadows and not is_small) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			elif (
 				n_name.begins_with("TreeTrunks_")
@@ -455,6 +455,8 @@ func _apply_graphics_recursive(
 					mmi.multimesh.visible_instance_count = -1
 				else:
 					mmi.multimesh.visible_instance_count = maxi(1, int(round(float(total) * crowd_density))) if total > 0 else 0
+	if node is OmniLight3D and bool(node.get_meta("floodlight_omni", false)):
+		(node as OmniLight3D).visible = (landmark_detail != "essential")
 	if String(node.name).begins_with("AuroraRibbon_"):
 		if node is Node3D:
 			(node as Node3D).visible = aurora_enabled
@@ -732,18 +734,18 @@ func _build_road_curbs_and_barriers() -> void:
 		if is_in_drs_zone(ta):
 			_add_quad(
 				st_drs,
-				pa - ra * (half_road * 0.55) + Vector3(0, 0.035, 0),
-				pa - ra * (half_road * 0.45) + Vector3(0, 0.035, 0),
-				pb - rb * (half_road * 0.45) + Vector3(0, 0.035, 0),
-				pb - rb * (half_road * 0.55) + Vector3(0, 0.035, 0),
+				pa - ra * (half_road * 0.58) + Vector3(0, 0.042, 0),
+				pa - ra * (half_road * 0.42) + Vector3(0, 0.042, 0),
+				pb - rb * (half_road * 0.42) + Vector3(0, 0.042, 0),
+				pb - rb * (half_road * 0.58) + Vector3(0, 0.042, 0),
 				Vector3.UP
 			)
 			_add_quad(
 				st_drs,
-				pa + ra * (half_road * 0.45) + Vector3(0, 0.035, 0),
-				pa + ra * (half_road * 0.55) + Vector3(0, 0.035, 0),
-				pb + rb * (half_road * 0.55) + Vector3(0, 0.035, 0),
-				pb + rb * (half_road * 0.45) + Vector3(0, 0.035, 0),
+				pa + ra * (half_road * 0.42) + Vector3(0, 0.042, 0),
+				pa + ra * (half_road * 0.58) + Vector3(0, 0.042, 0),
+				pb + rb * (half_road * 0.58) + Vector3(0, 0.042, 0),
+				pb + rb * (half_road * 0.42) + Vector3(0, 0.042, 0),
 				Vector3.UP
 			)
 
@@ -877,6 +879,11 @@ func _build_road_curbs_and_barriers() -> void:
 	var wall_col := Color.from_string(str(track_config.get("wall_color", "#CBD5E1")), Color.LIGHT_GRAY)
 	var asphalt_n := TrackMaterialLibrary.get_asphalt_normal_texture()
 
+	st_road.generate_tangents()
+	st_pit_road.generate_tangents()
+	st_runoff.generate_tangents()
+	st_wall.generate_tangents()
+
 	_base_asphalt_color = Color.from_string(str(track_config.get("asphalt_color", "#262930")), Color(0.15, 0.16, 0.19))
 	var asphalt_pbr := TrackMaterialLibrary.get_asphalt_pbr_set()
 	var asphalt_alb: Texture2D = asphalt_pbr["albedo"] if asphalt_pbr.has("albedo") else _get_asphalt_texture()
@@ -908,7 +915,11 @@ func _build_road_curbs_and_barriers() -> void:
 	_finalize_mesh(st_pit_divider, "PitDividerMesh", Color(0.95, 0.85, 0.35), 0.55)
 	_finalize_mesh(st_curb_a, "CurbPrimaryMesh", accent_col, 0.7)
 	_finalize_mesh(st_curb_b, "CurbSecondaryMesh", Color.from_string(str(track_config.get("curb_secondary", "#F8FAFC")), Color.WHITE), 0.7)
-	_finalize_mesh(st_drs, "DRSLinesMesh", Color(0.13, 0.85, 0.45), 0.5)
+	var drs_mat := _finalize_mesh(st_drs, "DRSLinesMesh", Color("#22C55E"), 0.42)
+	var drs_tod := str(track_config.get("time_of_day", "day"))
+	drs_mat.emission_enabled = true
+	drs_mat.emission = Color("#22C55E")
+	drs_mat.emission_energy_multiplier = 1.65 if (drs_tod in ["night", "dusk"]) else 0.55
 
 	var barrier_inst := MeshInstance3D.new()
 	barrier_inst.name = "BarrierMesh"
@@ -939,19 +950,34 @@ func _build_road_curbs_and_barriers() -> void:
 
 
 func _add_quad(st: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, norm: Vector3) -> void:
-	st.set_normal(norm)
-	st.add_vertex(p0)
-	st.set_normal(norm)
-	st.add_vertex(p1)
-	st.set_normal(norm)
-	st.add_vertex(p2)
+	if (p2 - p0).cross(p1 - p0).dot(norm) < 0.0:
+		st.set_normal(norm)
+		st.add_vertex(p0)
+		st.set_normal(norm)
+		st.add_vertex(p3)
+		st.set_normal(norm)
+		st.add_vertex(p2)
 
-	st.set_normal(norm)
-	st.add_vertex(p0)
-	st.set_normal(norm)
-	st.add_vertex(p2)
-	st.set_normal(norm)
-	st.add_vertex(p3)
+		st.set_normal(norm)
+		st.add_vertex(p0)
+		st.set_normal(norm)
+		st.add_vertex(p2)
+		st.set_normal(norm)
+		st.add_vertex(p1)
+	else:
+		st.set_normal(norm)
+		st.add_vertex(p0)
+		st.set_normal(norm)
+		st.add_vertex(p1)
+		st.set_normal(norm)
+		st.add_vertex(p2)
+
+		st.set_normal(norm)
+		st.add_vertex(p0)
+		st.set_normal(norm)
+		st.add_vertex(p2)
+		st.set_normal(norm)
+		st.add_vertex(p3)
 
 
 func _add_quad_uv(
@@ -966,25 +992,46 @@ func _add_quad_uv(
 	uv2: Vector2,
 	uv3: Vector2
 ) -> void:
-	st.set_normal(norm)
-	st.set_uv(uv0)
-	st.add_vertex(p0)
-	st.set_normal(norm)
-	st.set_uv(uv1)
-	st.add_vertex(p1)
-	st.set_normal(norm)
-	st.set_uv(uv2)
-	st.add_vertex(p2)
+	if (p2 - p0).cross(p1 - p0).dot(norm) < 0.0:
+		st.set_normal(norm)
+		st.set_uv(uv0)
+		st.add_vertex(p0)
+		st.set_normal(norm)
+		st.set_uv(uv3)
+		st.add_vertex(p3)
+		st.set_normal(norm)
+		st.set_uv(uv2)
+		st.add_vertex(p2)
 
-	st.set_normal(norm)
-	st.set_uv(uv0)
-	st.add_vertex(p0)
-	st.set_normal(norm)
-	st.set_uv(uv2)
-	st.add_vertex(p2)
-	st.set_normal(norm)
-	st.set_uv(uv3)
-	st.add_vertex(p3)
+		st.set_normal(norm)
+		st.set_uv(uv0)
+		st.add_vertex(p0)
+		st.set_normal(norm)
+		st.set_uv(uv2)
+		st.add_vertex(p2)
+		st.set_normal(norm)
+		st.set_uv(uv1)
+		st.add_vertex(p1)
+	else:
+		st.set_normal(norm)
+		st.set_uv(uv0)
+		st.add_vertex(p0)
+		st.set_normal(norm)
+		st.set_uv(uv1)
+		st.add_vertex(p1)
+		st.set_normal(norm)
+		st.set_uv(uv2)
+		st.add_vertex(p2)
+
+		st.set_normal(norm)
+		st.set_uv(uv0)
+		st.add_vertex(p0)
+		st.set_normal(norm)
+		st.set_uv(uv2)
+		st.add_vertex(p2)
+		st.set_normal(norm)
+		st.set_uv(uv3)
+		st.add_vertex(p3)
 
 
 func _finalize_mesh(st: SurfaceTool, node_name: String, color: Color, roughness: float, albedo_tex: Texture2D = null) -> StandardMaterial3D:
@@ -2176,6 +2223,8 @@ func _build_nation_skyline(root: Node3D, biome: String) -> void:
 func _build_floodlights(root: Node3D) -> void:
 	var pole_mat := _make_mat(Color(0.22, 0.25, 0.30), 0.6)
 	var bulb_mat := _make_mat(Color(0.98, 0.96, 0.88), 0.2, 3.0)
+	var is_night := str(track_config.get("time_of_day", "day")) == "night"
+	var omni_color := Color(1.0, 0.95, 0.86) if is_night else Color(0.92, 0.90, 1.0)
 	var omni_count := 0
 	for i: int in range(12):
 		var t := fposmod(0.04 + float(i) * (1.0 / 12.0), 1.0)
@@ -2191,14 +2240,15 @@ func _build_floodlights(root: Node3D) -> void:
 			_add_cyl_part(mast, 0.22, 0.32, 13.0, Vector3(0.0, 6.5, 0.0), pole_mat)
 			_add_box_part(mast, Vector3(2.6, 0.8, 1.2), Vector3(0.0, 13.0, 0.0), bulb_mat)
 			root.add_child(mast)
-		if i % 2 == 0 and omni_count < 6:
+		if omni_count < 8 and (i % 3 != 2):
 			var light := OmniLight3D.new()
-			light.position = Vector3(0.0, 11.5, 0.0)
-			light.omni_range = 65.0
-			light.light_energy = 2.2
-			light.light_color = Color(0.95, 0.95, 1.0)
+			light.position = xf.origin + Vector3(0.0, 13.5, 0.0)
+			light.omni_range = 125.0
+			light.light_energy = 3.6
+			light.light_color = omni_color
 			light.shadow_enabled = false
-			mast.add_child(light)
+			light.set_meta("floodlight_omni", true)
+			root.add_child(light)
 			omni_count += 1
 
 

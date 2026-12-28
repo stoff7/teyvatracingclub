@@ -10,9 +10,9 @@ const RESOLUTION_OPTIONS: Array[String] = ["1280x720", "1600x900", "1920x1080", 
 const PRESETS: Dictionary = {
 	"low": {
 		"label": "Низкое",
-		"render_scale": 0.67,
+		"render_scale": 1.0,
 		"msaa_3d": Viewport.MSAA_DISABLED,
-		"screen_space_aa": Viewport.SCREEN_SPACE_AA_FXAA,
+		"screen_space_aa": Viewport.SCREEN_SPACE_AA_DISABLED,
 		"use_taa": false,
 		"shadows_enabled": false,
 		"shadow_size": 1024,
@@ -34,7 +34,7 @@ const PRESETS: Dictionary = {
 	},
 	"medium": {
 		"label": "Среднее",
-		"render_scale": 0.85,
+		"render_scale": 1.0,
 		"msaa_3d": Viewport.MSAA_2X,
 		"screen_space_aa": Viewport.SCREEN_SPACE_AA_DISABLED,
 		"use_taa": false,
@@ -61,7 +61,7 @@ const PRESETS: Dictionary = {
 		"render_scale": 1.0,
 		"msaa_3d": Viewport.MSAA_4X,
 		"screen_space_aa": Viewport.SCREEN_SPACE_AA_DISABLED,
-		"use_taa": true,
+		"use_taa": false,
 		"shadows_enabled": true,
 		"shadow_size": 4096,
 		"shadow_distance": 500.0,
@@ -85,7 +85,7 @@ const PRESETS: Dictionary = {
 		"render_scale": 1.0,
 		"msaa_3d": Viewport.MSAA_4X,
 		"screen_space_aa": Viewport.SCREEN_SPACE_AA_DISABLED,
-		"use_taa": true,
+		"use_taa": false,
 		"shadows_enabled": true,
 		"shadow_size": 4096,
 		"shadow_distance": 600.0,
@@ -268,6 +268,7 @@ func apply_to_scene(env: Environment, sun: DirectionalLight3D, track: TrackBuild
 		sun.shadow_enabled = bool(cfg.get("shadows_enabled", true))
 		sun.directional_shadow_max_distance = float(cfg.get("shadow_distance", 300.0))
 	if camera != null:
+		camera.near = 0.25
 		camera.far = float(cfg.get("camera_far", 1400.0))
 	if track != null and track.has_method("apply_graphics_settings"):
 		track.apply_graphics_settings(cfg)

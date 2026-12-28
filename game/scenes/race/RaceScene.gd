@@ -1803,6 +1803,42 @@ func _update_lap_tracking() -> void:
 	_prev_progress = prog
 
 
+static func is_in_slipstream_wake(
+	player_xf: Transform3D,
+	rival_xf: Transform3D,
+	min_long: float = 3.5,
+	max_long: float = 28.0,
+	half_width: float = 2.6
+) -> bool:
+	var p_fwd := -player_xf.basis.z
+	p_fwd.y = 0.0
+	var r_fwd := -rival_xf.basis.z
+	r_fwd.y = 0.0
+	if p_fwd.length_squared() < 0.0001 or r_fwd.length_squared() < 0.0001:
+		return false
+	p_fwd = p_fwd.normalized()
+	r_fwd = r_fwd.normalized()
+	if p_fwd.dot(r_fwd) < 0.75:
+		return false
+	var r_right := r_fwd.cross(Vector3.UP)
+	if r_right.length_squared() < 0.0001:
+		return false
+	r_right = r_right.normalized()
+	var rel := player_xf.origin - rival_xf.origin
+	rel.y = 0.0
+	var behind_dist := -rel.dot(r_fwd)
+	if behind_dist < min_long or behind_dist > max_long:
+		return false
+	return absf(rel.dot(r_right)) <= half_width
+
+
+func _is_pos_in_pit_corridor(world_pos: Vector3) -> bool:
+	if _track == null or not _track.is_on_pit_lane(world_pos):
+		return false
+	var lat := _track.get_lateral_offset_at(world_pos)
+	return lat > 9.2 and lat < 42.0
+
+
 func _update_slipstream_and_drs() -> void:
 	var has_rivals := not _ai_drivers.is_empty() or not _remote_players.is_empty() or not _remote_bots.is_empty()
 	if not has_rivals:
@@ -1810,27 +1846,41 @@ func _update_slipstream_and_drs() -> void:
 		_slipstream_label.visible = false
 		_car.drs_allowed_by_race = true
 		return
+	var player_in_pit := _car.pit_limiter_active or _car.in_pit_stop or _is_pos_in_pit_corridor(_car.global_position)
 	var min_ahead_dist := 9999.0
+	var in_wake := false
 	for bot: AIDriver in _ai_drivers:
+		if not is_instance_valid(bot) or bot.finished or bot.in_pit_stop or bot.waiting_in_pit_queue or _is_pos_in_pit_corridor(bot.global_position):
+			continue
 		if bot.total_progress > _player_total_progress:
 			var d := _car.global_position.distance_to(bot.global_position)
 			if d < min_ahead_dist:
 				min_ahead_dist = d
+		if not in_wake and is_in_slipstream_wake(_car.global_transform, bot.global_transform):
+			in_wake = true
 	for p_var: Variant in _remote_players.values():
 		var rp := p_var as RemoteCarProxy
-		if rp != null and rp.total_progress > _player_total_progress:
+		if rp == null or not is_instance_valid(rp) or rp.finished or rp.on_pit or _is_pos_in_pit_corridor(rp.global_position):
+			continue
+		if rp.total_progress > _player_total_progress:
 			var d := _car.global_position.distance_to(rp.global_position)
 			if d < min_ahead_dist:
 				min_ahead_dist = d
+		if not in_wake and is_in_slipstream_wake(_car.global_transform, rp.global_transform):
+			in_wake = true
 	for b_var: Variant in _remote_bots.values():
 		var rb := b_var as RemoteCarProxy
-		if rb != null and rb.total_progress > _player_total_progress:
+		if rb == null or not is_instance_valid(rb) or rb.finished or rb.on_pit or _is_pos_in_pit_corridor(rb.global_position):
+			continue
+		if rb.total_progress > _player_total_progress:
 			var d := _car.global_position.distance_to(rb.global_position)
 			if d < min_ahead_dist:
 				min_ahead_dist = d
-	_car.slipstream_active = min_ahead_dist < 26.0
+		if not in_wake and is_in_slipstream_wake(_car.global_transform, rb.global_transform):
+			in_wake = true
+	_car.slipstream_active = (not player_in_pit) and (_car.speed_kmh >= 90.0) and in_wake
 	_slipstream_label.visible = _car.slipstream_active
-	_car.drs_allowed_by_race = (_player_lap >= 2) and (min_ahead_dist < 52.0)
+	_car.drs_allowed_by_race = (not player_in_pit) and (_player_lap >= 2) and (min_ahead_dist < 52.0)
 
 
 func _on_ai_lap_completed(bot: AIDriver, lap_num: int, lap_t: float) -> void:

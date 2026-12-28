@@ -2,20 +2,21 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
 // 3-layer splat terrain shader compatible with Godot gl_compatibility (OpenGL 3 / WebGL 2).
-// Total samplers: 9 (3 layers x albedo/normal/roughness), safely under the 16-sampler limit.
+// Total samplers: 6 (3 layers x albedo/normal), safely under the 16-sampler limit.
 // Vertex color channels: R = rock weight, G = detail weight, B = macro brightness variation.
 
 uniform sampler2D base_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D base_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D base_roughness : hint_roughness_r, filter_linear_mipmap_anisotropic, repeat_enable;
 
 uniform sampler2D rock_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D rock_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D rock_roughness : hint_roughness_r, filter_linear_mipmap_anisotropic, repeat_enable;
 
 uniform sampler2D detail_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D detail_roughness : hint_roughness_r, filter_linear_mipmap_anisotropic, repeat_enable;
+
+uniform float base_roughness = 0.90;
+uniform float rock_roughness = 0.92;
+uniform float detail_roughness = 0.88;
 
 uniform vec4 base_tint : source_color = vec4(1.0);
 uniform vec4 rock_tint : source_color = vec4(1.0);
@@ -29,15 +30,12 @@ uniform bool rock_triplanar = true;
 
 uniform bool has_base_albedo = false;
 uniform bool has_base_normal = false;
-uniform bool has_base_roughness = false;
 
 uniform bool has_rock_albedo = false;
 uniform bool has_rock_normal = false;
-uniform bool has_rock_roughness = false;
 
 uniform bool has_detail_albedo = false;
 uniform bool has_detail_normal = false;
-uniform bool has_detail_roughness = false;
 
 varying vec3 world_pos;
 varying vec3 world_norm;
@@ -67,10 +65,6 @@ vec3 sample_dual_color(sampler2D tex, vec2 uv_near, vec2 uv_far, float far_mix) 
 	return mix(texture(tex, uv_near).rgb, texture(tex, uv_far).rgb, far_mix);
 }
 
-float sample_dual_r(sampler2D tex, vec2 uv_near, vec2 uv_far, float far_mix) {
-	return mix(texture(tex, uv_near).r, texture(tex, uv_far).r, far_mix);
-}
-
 void fragment() {
 	float dist = length(VERTEX);
 	float far_mix = smoothstep(45.0, 220.0, dist);
@@ -89,12 +83,12 @@ void fragment() {
 	// Base layer
 	vec3 b_col = has_base_albedo ? sample_dual_color(base_albedo, b_uv_near, b_uv_far, far_mix) * base_tint.rgb : base_tint.rgb;
 	vec3 b_nrm = has_base_normal ? sample_dual_color(base_normal, b_uv_near, b_uv_far, far_mix) : vec3(0.5, 0.5, 1.0);
-	float b_rgh = has_base_roughness ? sample_dual_r(base_roughness, b_uv_near, b_uv_far, far_mix) : 0.90;
+	float b_rgh = base_roughness;
 
 	// Detail layer (trackside dirt / city cobblestone)
 	vec3 d_col = has_detail_albedo ? sample_dual_color(detail_albedo, d_uv_near, d_uv_far, far_mix) * detail_tint.rgb : detail_tint.rgb;
 	vec3 d_nrm = has_detail_normal ? sample_dual_color(detail_normal, d_uv_near, d_uv_far, far_mix) : vec3(0.5, 0.5, 1.0);
-	float d_rgh = has_detail_roughness ? sample_dual_r(detail_roughness, d_uv_near, d_uv_far, far_mix) : 0.90;
+	float d_rgh = detail_roughness;
 
 	// Rock layer (triplanar YZ/XZ/XY on Medium/High/Ultra, dual XZ on Low)
 	vec3 r_col;
@@ -125,7 +119,7 @@ void fragment() {
 		r_col = has_rock_albedo ? sample_dual_color(rock_albedo, r_uv_near, r_uv_far, far_mix) * rock_tint.rgb : rock_tint.rgb;
 		r_nrm = has_rock_normal ? sample_dual_color(rock_normal, r_uv_near, r_uv_far, far_mix) : vec3(0.5, 0.5, 1.0);
 	}
-	float r_rgh = has_rock_roughness ? sample_dual_r(rock_roughness, r_uv_near, r_uv_far, far_mix) : 0.90;
+	float r_rgh = rock_roughness;
 
 	// Height-modulated blend: base -> detail -> rock
 	float h_base = luma(b_col) + 0.15;

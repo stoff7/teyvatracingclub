@@ -144,6 +144,7 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	camera.name = "CarCamera"
 	camera.fov = 68.0
+	camera.near = 0.25
 	camera.far = 2200.0
 	add_child(camera)
 	_snap_camera_immediately()
