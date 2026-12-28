@@ -2831,3 +2831,28 @@ func _test_v123_water_ai_drivatar() -> void:
 		DirAccess.remove_absolute(saved_path)
 	_assert(build_ok and sample_ok and save_ok, "v123: DrivatarSystem record/build/sample/save roundtrip ok")
 	_assert(str(ProjectSettings.get_setting("rendering/gl_compatibility/driver.windows", "")) == "opengl3_angle", "v123: Windows gl_compatibility uses opengl3_angle (Direct3D 11) to avoid Intel OpenGL 3.3 flicker")
+
+	# 4. Pit-lane Fast Lane queue must ignore finished player & yielding Working Lane bots
+	var fl_bot := AIDriver.new()
+	fl_bot.simulation_only = true
+	fl_bot.progress = 0.015
+	fl_bot.lane_offset = TrackBuilder.PIT_FAST_LANE_X
+	fl_bot.current_speed = 18.0
+	var yield_bot := AIDriver.new()
+	yield_bot.simulation_only = true
+	yield_bot.yielding_pit_release = true
+	yield_bot.progress = 0.018
+	yield_bot.lane_offset = 16.0
+	yield_bot.current_speed = 0.0
+	var finished_player := {
+		"finished": true,
+		"in_pit_stop": true,
+		"on_pit_lane": false,
+		"lane_offset": 0.0,
+		"progress": 0.02,
+		"speed": 0.0,
+	}
+	var q_spd := fl_bot.call("_limit_speed_for_fast_lane_queue", [fl_bot, yield_bot], finished_player, 1000.0, 22.2) as float
+	fl_bot.free()
+	yield_bot.free()
+	_assert(is_equal_approx(q_spd, 22.2), "v123: Fast Lane bot ignores finished player & yielding Working Lane bot (spd=%.1f)" % q_spd)

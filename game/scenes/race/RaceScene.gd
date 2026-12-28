@@ -1522,8 +1522,9 @@ func _physics_process(delta: float) -> void:
 		"vel": _car.velocity,
 		"speed": _car.velocity.length(),
 		"team_id": _config.player_team_id,
+		"finished": _race_finished,
 		"in_pit_stop": _car.in_pit_stop or _race_finished,
-		"on_pit_lane": _track.is_on_pit_lane(_car.global_position) or _race_finished,
+		"on_pit_lane": (not _race_finished) and _track.is_on_pit_lane(_car.global_position),
 		"progress": _track.get_progress_at(_car.global_position),
 		"lane_offset": _track.get_lateral_offset_at(_car.global_position),
 	}

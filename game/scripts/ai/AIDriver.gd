@@ -485,6 +485,8 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 		pit_timer -= delta
 		current_speed = 0.0
 		waiting_in_pit_queue = false
+		lane_offset = lerpf(lane_offset, TrackBuilder.PIT_BOX_X, clampf(delta * 6.0, 0.0, 1.0))
+		sync_transform_from_progress(0.0)
 		if pit_timer <= 0.0:
 			in_pit_stop = false
 			pit_requested = false
@@ -515,7 +517,7 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 		_yield_wait_timer += delta
 		target_lane_offset = TrackBuilder.PIT_BOX_X
 		lane_offset = lerpf(lane_offset, target_lane_offset, clampf(delta * 6.0, 0.0, 1.0))
-		if _is_fast_lane_busy(all_bots, player_state, track_len) and _yield_wait_timer < 4.0:
+		if _is_fast_lane_busy(all_bots, player_state, track_len) and _yield_wait_timer < 2.5:
 			current_speed = 0.0
 			sync_transform_from_progress()
 			return
@@ -748,18 +750,26 @@ func _is_team_box_occupied(all_bots: Array, player_state: Dictionary) -> bool:
 
 
 func _is_fast_lane_busy(all_bots: Array, player_state: Dictionary, track_len: float) -> bool:
-	if bool(player_state.get("on_pit_lane", false)) and float(player_state.get("lane_offset", 99.0)) < 16.5:
-		var p_prog := float(player_state.get("progress", 0.0))
-		var dz_m := (fposmod(p_prog - progress + 0.5, 1.0) - 0.5) * track_len
-		if dz_m >= -20.0 and dz_m <= 8.0:
-			return true
+	if (
+		not bool(player_state.get("finished", false))
+		and not bool(player_state.get("in_pit_stop", false))
+		and bool(player_state.get("on_pit_lane", false))
+	):
+		var p_lat := float(player_state.get("lane_offset", 99.0))
+		if p_lat >= 9.2 and p_lat <= 15.8:
+			var p_prog := float(player_state.get("progress", 0.0))
+			var dz_m := (fposmod(p_prog - progress + 0.5, 1.0) - 0.5) * track_len
+			if dz_m >= -20.0 and dz_m <= 8.0:
+				return true
 	for other_v: Variant in all_bots:
 		if not (other_v is AIDriver):
 			continue
 		var other := other_v as AIDriver
-		if other == self or other.finished or other.in_pit_stop:
+		if other == self or other.finished or other.in_pit_stop or other.yielding_pit_release:
 			continue
-		if other.is_on_pit_lane() and other.lane_offset < 16.5:
+		if other.current_speed < 2.0:
+			continue
+		if other.is_on_pit_lane() and other.lane_offset >= 9.2 and other.lane_offset <= 15.8:
 			var dz_m := (fposmod(other.progress - progress + 0.5, 1.0) - 0.5) * track_len
 			if dz_m >= -20.0 and dz_m <= 8.0:
 				return true
@@ -768,19 +778,25 @@ func _is_fast_lane_busy(all_bots: Array, player_state: Dictionary, track_len: fl
 
 func _limit_speed_for_fast_lane_queue(all_bots: Array, player_state: Dictionary, track_len: float, base_spd: float) -> float:
 	var spd := base_spd
-	if bool(player_state.get("on_pit_lane", false)) and float(player_state.get("lane_offset", 99.0)) < 16.0:
-		var dz_m := (fposmod(float(player_state.get("progress", 0.0)) - progress + 0.5, 1.0) - 0.5) * track_len
-		if dz_m > 0.0 and dz_m < 5.5:
-			return 0.0
-		elif dz_m > 0.0 and dz_m < 10.5:
-			spd = minf(spd, maxf(6.0, float(player_state.get("speed", 15.0)) * 0.85))
+	if (
+		not bool(player_state.get("finished", false))
+		and not bool(player_state.get("in_pit_stop", false))
+		and bool(player_state.get("on_pit_lane", false))
+	):
+		var p_lat := float(player_state.get("lane_offset", 99.0))
+		if p_lat >= 9.2 and p_lat <= 15.2:
+			var dz_m := (fposmod(float(player_state.get("progress", 0.0)) - progress + 0.5, 1.0) - 0.5) * track_len
+			if dz_m > 0.0 and dz_m < 5.5:
+				return 0.0
+			elif dz_m > 0.0 and dz_m < 10.5:
+				spd = minf(spd, maxf(6.0, float(player_state.get("speed", 15.0)) * 0.85))
 	for other_v: Variant in all_bots:
 		if not (other_v is AIDriver):
 			continue
 		var other := other_v as AIDriver
-		if other == self or other.finished or other.in_pit_stop:
+		if other == self or other.finished or other.in_pit_stop or other.yielding_pit_release:
 			continue
-		if other.is_on_pit_lane() and other.lane_offset < 16.0:
+		if other.is_on_pit_lane() and other.lane_offset >= 9.2 and other.lane_offset <= 15.2:
 			var dz_m := (fposmod(other.progress - progress + 0.5, 1.0) - 0.5) * track_len
 			if dz_m > 0.0 and dz_m < 5.5:
 				return 0.0
