@@ -59,6 +59,7 @@ Section "Teyvat Racing Club (обязательно)" SecMain
     SectionIn RO
     SetOutPath "$INSTDIR"
     File "../../build/windows/TeyvatRacingClub.exe"
+    File /nonfatal "../../build/windows/*.dll"
     File /oname=TeyvatRacingClub.ico "trc_installer.ico"
 
     WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -100,6 +101,9 @@ SectionEnd
 ; --- Uninstaller (preserves player saves in %APPDATA%\Godot\app_userdata\Teyvat Racing Club) ---
 Section "Uninstall"
     Delete "$INSTDIR\TeyvatRacingClub.exe"
+    Delete "$INSTDIR\libEGL.dll"
+    Delete "$INSTDIR\libGLESv2.dll"
+    Delete "$INSTDIR\d3dcompiler_47.dll"
     Delete "$INSTDIR\TeyvatRacingClub.ico"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir "$INSTDIR"

@@ -2830,3 +2830,4 @@ func _test_v123_water_ai_drivatar() -> void:
 	if save_ok:
 		DirAccess.remove_absolute(saved_path)
 	_assert(build_ok and sample_ok and save_ok, "v123: DrivatarSystem record/build/sample/save roundtrip ok")
+	_assert(str(ProjectSettings.get_setting("rendering/gl_compatibility/driver.windows", "")) == "opengl3_angle", "v123: Windows gl_compatibility uses opengl3_angle (Direct3D 11) to avoid Intel OpenGL 3.3 flicker")

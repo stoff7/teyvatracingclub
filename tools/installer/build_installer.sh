@@ -15,7 +15,7 @@ if [[ "$SKIP_EXPORT" -eq 0 ]]; then
   mkdir -p build/windows
   HOME="${HOME:-/tmp/godot_home}" godot --headless --path game --import --quit
   HOME="${HOME:-/tmp/godot_home}" godot --headless --path game --export-release "Windows Desktop" ../build/windows/TeyvatRacingClub.exe
-  (cd build/windows && rm -f ../TeyvatRacingClub-Windows-x64.zip && zip -9 ../TeyvatRacingClub-Windows-x64.zip TeyvatRacingClub.exe)
+  (cd build/windows && rm -f ../TeyvatRacingClub-Windows-x64.zip && (ls *.dll >/dev/null 2>&1 && zip -9 ../TeyvatRacingClub-Windows-x64.zip TeyvatRacingClub.exe *.dll || zip -9 ../TeyvatRacingClub-Windows-x64.zip TeyvatRacingClub.exe))
 fi
 
 python3 "$SCRIPT_DIR/generate_installer_art.py"

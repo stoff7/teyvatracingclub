@@ -51,7 +51,8 @@ jobs:
         run: |
           mkdir -p build/windows
           /tmp/godot/godot --headless --path game --export-release "Windows Desktop" ../build/windows/TeyvatRacingClub.exe
-          (cd build/windows && zip -9 ../TeyvatRacingClub-Windows-x64.zip TeyvatRacingClub.exe)
+          ls -lh build/windows/
+          (cd build/windows && (ls *.dll >/dev/null 2>&1 && zip -9 ../TeyvatRacingClub-Windows-x64.zip TeyvatRacingClub.exe *.dll || zip -9 ../TeyvatRacingClub-Windows-x64.zip TeyvatRacingClub.exe))
           ls -lh build/windows/TeyvatRacingClub.exe build/TeyvatRacingClub-Windows-x64.zip
 
       - name: Upload Windows build artifact
