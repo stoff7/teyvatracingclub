@@ -43,6 +43,7 @@ func _run_all() -> void:
 	_test_v123_water_ai_drivatar()
 	_test_forward_plus_graphics_upgrade()
 	_test_stage2_visual_upgrade()
+	_test_ai_rebalance_stage2()
 	_test_scenes_load()
 
 	if _failures > 0:
@@ -3167,3 +3168,55 @@ func _test_stage2_visual_upgrade() -> void:
 
 	gfx.call("from_dict", prev_state)
 	gfx.call("apply_all", false)
+
+
+func _test_ai_rebalance_stage2() -> void:
+	var sm: Node = root.get_node_or_null("SeasonManager")
+	var gs: Node = root.get_node_or_null("GameState")
+	_assert(sm != null and gs != null, "AI Rebalance: SeasonManager and GameState present")
+	if sm == null or gs == null:
+		return
+
+	var prev_diff := str(gs.get("difficulty"))
+	var prev_career := bool(gs.get("in_career_mode"))
+	var prev_upg: Dictionary = (gs.get("car_upgrades") as Dictionary).duplicate(true)
+	var prev_round := int(sm.get("current_round"))
+
+	sm.set("current_round", 0)
+	gs.set("in_career_mode", false)
+	gs.set("difficulty", "rookie")
+	var rookie_gold := float((sm.call("get_practice_targets") as Dictionary)["gold"])
+	gs.set("difficulty", "racer")
+	var racer_gold := float((sm.call("get_practice_targets") as Dictionary)["gold"])
+	gs.set("difficulty", "tutututu")
+	var tutu_gold := float((sm.call("get_practice_targets") as Dictionary)["gold"])
+	_assert(
+		tutu_gold < racer_gold - 1.0 and racer_gold < rookie_gold - 1.0,
+		"AI Rebalance: practice gold scales with difficulty (tutu=%.1fs < racer=%.1fs < rookie=%.1fs)" % [tutu_gold, racer_gold, rookie_gold]
+	)
+
+	gs.set("in_career_mode", true)
+	gs.set("difficulty", "tutututu")
+	gs.set("car_upgrades", {"speed": 3, "downforce": 0, "tire_wear": 0, "ers_capacity": 0})
+	var r0_bonus: Dictionary = sm.call("get_ai_season_upgrade_bonus", "red_boar", 0) as Dictionary
+	_assert(
+		float(r0_bonus.get("speed", 0.0)) >= 0.70,
+		"AI Rebalance: career Round 0 AI mirrors player upgrades on tutututu (bonus=%.2f)" % float(r0_bonus.get("speed", 0.0))
+	)
+
+	gs.set("in_career_mode", false)
+	var empty_ids: Array[String] = []
+	var q_tutu: Array = sm.call("simulate_qualifying_field", "mondstadt", "tutututu", "q1", empty_ids)
+	q_tutu.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["lap_sec"]) < float(b["lap_sec"])
+	)
+	var pole_tutu := float((q_tutu[0] as Dictionary)["lap_sec"]) if not q_tutu.is_empty() else 99.0
+	_assert(
+		pole_tutu >= 19.5 and pole_tutu <= 22.0,
+		"AI Rebalance: Mondstadt tutututu Q1 pole is competitive (%.2fs in [19.5, 22.0])" % pole_tutu
+	)
+
+	sm.set("current_round", prev_round)
+	gs.set("difficulty", prev_diff)
+	gs.set("in_career_mode", prev_career)
+	gs.set("car_upgrades", prev_upg)

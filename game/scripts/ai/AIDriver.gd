@@ -139,7 +139,7 @@ func configure(
 	stat_downforce = float(stats.get("downforce", 7))
 	stat_tire_care = float(stats.get("tire_care", 7))
 	stat_ers = float(stats.get("ers", 7))
-	base_speed = 73.6 + stat_speed * 0.62 + stat_downforce * 0.28
+	base_speed = 75.5 + stat_speed * 0.78 + stat_downforce * 0.24
 	base_ers_capacity = 90.0 + stat_ers * 2.5
 	ers_charge = base_ers_capacity
 	ers_active = false
@@ -148,15 +148,15 @@ func configure(
 
 	match p_difficulty:
 		"rookie":
-			difficulty_mult = 0.90
+			difficulty_mult = 0.88
 		"tutututu":
-			difficulty_mult = 1.055
+			difficulty_mult = 1.095
 		_:
-			difficulty_mult = 1.02
+			difficulty_mult = 1.015
 
 	# Лидер Red Boar Racing чуть быстрее на любой сложности для вайба «ТУТУТУТУ»
 	if team_id == "red_boar":
-		difficulty_mult += 0.008
+		difficulty_mult += 0.010
 
 	var max_pit_lap := maxi(1, _target_laps - 1)
 	var tire_pit_shift := clampi(int(round((stat_tire_care - 7.5) * 0.35)), -1, 1)
@@ -579,15 +579,16 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 	var corner_factor := compute_corner_factor(progress)
 	var straight_bonus := _straight_speed_mult if corner_factor > 0.92 else lerpf(1.0, _straight_speed_mult, 0.35)
 	var wet_mult := 1.0 + _wet_pace_bonus * clampf(track_wetness, 0.0, 1.0)
-	var tire_grip := clampf(tire_system.get_grip_multiplier(track_wetness), 0.55, 1.03)
-	var drs_bonus := 1.09 if (bool(dmg_mods["drs_allowed"]) and (current_lap >= 2 or qualifying_mode) and not is_raining and track_builder.is_in_drs_zone(progress)) else 1.0
+	var tire_grip := clampf(tire_system.get_grip_multiplier(track_wetness), 0.55, 1.10)
+	var straight_tire_mult := clampf(tire_grip, 0.55, 1.04)
+	var drs_bonus := 1.105 if (bool(dmg_mods["drs_allowed"]) and (current_lap >= 2 or qualifying_mode) and not is_raining and track_builder.is_in_drs_zone(progress)) else 1.0
 	var fwd_vec := -global_transform.basis.z
 	var catchup_mult := 1.0 if qualifying_mode else (1.06 if fwd_vec.dot(player_pos - global_position) > 95.0 else 1.0)
-	var straight_top := base_speed * difficulty_mult * straight_bonus * wet_mult * float(dmg_mods["top_speed_mult"]) * tire_grip * drs_bonus * catchup_mult
+	var straight_top := base_speed * difficulty_mult * straight_bonus * wet_mult * float(dmg_mods["top_speed_mult"]) * straight_tire_mult * drs_bonus * catchup_mult
 
 	var v_opt := track_builder.get_ai_optimal_speed_at(progress)
-	var diff_corner_mult := 0.88 if difficulty_mult <= 0.92 else (0.98 if difficulty_mult <= 1.03 else 1.035)
-	var df_corner_mult := clampf(1.0 + _corner_speed_bonus * 1.5, 0.92, 1.08) * clampf(0.55 + float(dmg_mods["downforce_mult"]) * 0.45, 0.50, 1.0) * clampf(tire_grip, 0.58, 1.04)
+	var diff_corner_mult := 0.82 if difficulty_mult <= 0.92 else (0.98 if difficulty_mult <= 1.04 else 1.10)
+	var df_corner_mult := clampf(1.0 + _corner_speed_bonus * 1.5, 0.92, 1.08) * clampf(0.55 + float(dmg_mods["downforce_mult"]) * 0.45, 0.50, 1.0) * clampf(tire_grip, 0.58, 1.10)
 	var corner_cap := v_opt * diff_corner_mult * df_corner_mult
 
 	var on_main_track := not on_entry_ramp and not on_pit_inside and not on_exit_ramp
@@ -637,18 +638,18 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 	elif is_coasting and current_speed > 15.0:
 		ers_active = false
 		ers_charge = minf(base_ers_capacity, ers_charge + 10.5 * delta)
-	elif on_main_track and corner_factor > 0.92 and current_speed > 35.0:
+	elif on_main_track and corner_factor > 0.74 and current_speed > 30.0:
 		var push_ers := qualifying_mode or _has_car_ahead_in_range(obstacles, track_len, 42.0)
 		var charge_pct := ers_charge / maxf(1.0, base_ers_capacity)
-		var deploy_min := 0.10 if qualifying_mode else _ers_deploy_threshold
-		var hold_min := 0.05 if qualifying_mode else maxf(0.05, _ers_deploy_threshold - 0.07)
+		var deploy_min := 0.04 if qualifying_mode else _ers_deploy_threshold
+		var hold_min := 0.01 if qualifying_mode else maxf(0.05, _ers_deploy_threshold - 0.07)
 		if (push_ers and charge_pct > deploy_min) or charge_pct > 0.72:
 			ers_active = true
 		elif (not push_ers and charge_pct < 0.45) or charge_pct < hold_min:
 			ers_active = false
 		if ers_active:
 			ers_charge = maxf(0.0, ers_charge - 22.0 * delta)
-			target_speed *= 1.03
+			target_speed *= (1.055 if qualifying_mode else 1.045)
 		if ers_charge <= 0.5:
 			ers_active = false
 	else:
@@ -668,14 +669,21 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 		current_speed = move_toward(current_speed, 0.0, 55.0 * delta)
 	elif target_speed > current_speed:
 		var speed_factor := clampf(1.0 - (current_speed / maxf(1.0, target_speed)) * 0.45, 0.25, 1.0)
-		var ai_accel := 40.0 * difficulty_mult * _accel_mult * (1.20 if ers_active else 1.0) * speed_factor
+		var ai_accel := 40.0 * difficulty_mult * _accel_mult * clampf(tire_grip, 0.50, 1.10) * (1.26 if ers_active else 1.0) * speed_factor
 		current_speed = move_toward(current_speed, target_speed, ai_accel * delta)
 	else:
-		current_speed = move_toward(current_speed, target_speed, 58.0 * _brake_mult * delta)
+		current_speed = move_toward(current_speed, target_speed, 72.0 * _brake_mult * clampf(tire_grip, 0.55, 1.10) * delta)
 
-	# Продвижение вдоль сплайна
+	# Продвижение вдоль сплайна с учётом сокращения дуги на внутреннем апексе
 	var prev_prog := progress
-	var delta_prog := (current_speed * delta) / maxf(1.0, track_len)
+	var arc_mult := 1.0
+	if on_main_track:
+		var curv_apex := track_builder.get_signed_curvature_at(progress)
+		var inner_s := float(curv_apex["inner_side"])
+		if inner_s != 0.0:
+			var k_eff := float(curv_apex["curvature"]) * 0.14
+			arc_mult = clampf(1.0 - (lane_offset * inner_s) * k_eff, 0.92, 1.06)
+	var delta_prog := (current_speed * delta) / maxf(1.0, track_len * arc_mult)
 	progress = fposmod(progress + delta_prog, 1.0)
 
 	# Пересечение линии старт-финиш

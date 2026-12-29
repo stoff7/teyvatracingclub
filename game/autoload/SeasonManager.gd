@@ -90,10 +90,12 @@ func _get_analytical_ref_lap_sec(tid: String) -> float:
 	return maxf(18.0, total_len / 79.0)
 
 
-func get_reference_lap_sec(track_id: String = "") -> float:
+func get_reference_lap_sec(track_id: String = "", difficulty: String = "racer") -> float:
 	var tid := track_id if track_id != "" else str(get_round_info(current_round).get("track_id", "mondstadt"))
-	if _sim_ref_lap_cache.has(tid):
-		return float(_sim_ref_lap_cache[tid])
+	var diff := difficulty if difficulty != "" else "racer"
+	var cache_key := "%s|%s" % [tid, diff]
+	if _sim_ref_lap_cache.has(cache_key):
+		return float(_sim_ref_lap_cache[cache_key])
 	if not is_inside_tree():
 		return _get_analytical_ref_lap_sec(tid)
 
@@ -119,12 +121,12 @@ func get_reference_lap_sec(track_id: String = "") -> float:
 		"id": "ref_mid",
 		"stats": {"speed": 7, "downforce": 7, "ers": 7},
 	}
-	var sim_time := float(sim_bot.call("simulate_qualifying_hotlap", sim_tb, neutral_team, "racer", false, 1.0, 0.025))
+	var sim_time := float(sim_bot.call("simulate_qualifying_hotlap", sim_tb, neutral_team, diff, false, 1.0, 0.025))
 	remove_child(sim_root)
 	sim_root.free()
 
 	if sim_time > 10.0 and sim_time < 59.9:
-		_sim_ref_lap_cache[tid] = sim_time
+		_sim_ref_lap_cache[cache_key] = sim_time
 		return sim_time
 	return _get_analytical_ref_lap_sec(tid)
 
@@ -144,11 +146,28 @@ func get_track_default_laps(track_id: String = "") -> int:
 
 
 func get_practice_targets() -> Dictionary:
-	var ref := get_reference_lap_sec()
-	return {
-		"gold": snappedf(ref * 1.05, 0.1),
-		"silver": snappedf(ref * 1.15, 0.1),
-	}
+	var diff := GameState.difficulty
+	var ref := get_reference_lap_sec("", diff)
+	if GameState.in_career_mode:
+		var upg: Dictionary = GameState.car_upgrades
+		var avg_upg := (float(upg.get("speed", 0)) + float(upg.get("downforce", 0))) * 0.5
+		ref *= clampf(1.0 - avg_upg * 0.008, 0.94, 1.0)
+	match diff:
+		"rookie":
+			return {
+				"gold": snappedf(ref * 1.06, 0.1),
+				"silver": snappedf(ref * 1.15, 0.1),
+			}
+		"tutututu":
+			return {
+				"gold": snappedf(ref * 1.015, 0.1),
+				"silver": snappedf(ref * 1.08, 0.1),
+			}
+		_:
+			return {
+				"gold": snappedf(ref * 1.03, 0.1),
+				"silver": snappedf(ref * 1.11, 0.1),
+			}
 
 
 func simulate_practice() -> Dictionary:
@@ -238,7 +257,9 @@ func simulate_qualifying_field(
 		var is_tm := bool(entry["is_teammate"])
 		var pace_mult := 1.0
 		if stage == "q2":
-			pace_mult = randf_range(1.004, 1.016)
+			pace_mult = randf_range(1.008, 1.022) if difficulty == "tutututu" else randf_range(1.004, 1.016)
+		elif difficulty == "tutututu":
+			pace_mult = randf_range(0.996, 1.010)
 		else:
 			pace_mult = randf_range(0.990, 1.006) if is_tm else randf_range(0.992, 1.008)
 
@@ -503,16 +524,20 @@ func build_race_config(track_id: String = "mondstadt", session_type: String = "r
 
 
 func get_ai_season_upgrade_bonus(team_id: String, round_idx: int) -> Dictionary:
-	if round_idx <= 0:
-		return {"speed": 0.0, "downforce": 0.0, "ers": 0.0, "tire_care": 0.0}
 	var prog := clampf(float(round_idx) / 8.0, 0.0, 1.0)
 	var h := float(abs(team_id.hash()) % 100) / 100.0
 	var team_var := (h - 0.5) * 0.24 * prog
+	var mirror_scale := 0.35 if GameState.difficulty == "rookie" else (0.90 if GameState.difficulty == "tutututu" else 0.70)
+	var p_upg: Dictionary = GameState.car_upgrades if GameState.in_career_mode else {}
+	var p_spd_b := float(p_upg.get("speed", 0)) * 0.30 * mirror_scale
+	var p_df_b := float(p_upg.get("downforce", 0)) * 0.30 * mirror_scale
+	var p_ers_b := float(p_upg.get("ers_capacity", 0)) * 0.35 * mirror_scale
+	var p_tire_b := float(p_upg.get("tire_wear", 0)) * 0.35 * mirror_scale
 	return {
-		"speed": 1.25 * prog + team_var,
-		"downforce": 1.25 * prog + team_var * 0.8,
-		"ers": 1.20 * prog,
-		"tire_care": 1.20 * prog,
+		"speed": minf(1.38, maxf(1.28 * prog, p_spd_b) + team_var),
+		"downforce": minf(1.38, maxf(1.28 * prog, p_df_b) + team_var * 0.8),
+		"ers": minf(1.38, maxf(1.25 * prog, p_ers_b)),
+		"tire_care": minf(1.38, maxf(1.25 * prog, p_tire_b)),
 	}
 
 

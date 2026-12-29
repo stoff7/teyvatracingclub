@@ -2589,10 +2589,10 @@ func _build_ai_speed_profile() -> void:
 		var f1 := -get_transform_at_progress(t_next).basis.z
 		var dtheta := acos(clampf(f0.dot(f1), -1.0, 1.0))
 		var kappa := dtheta / (2.0 * ds)
-		var v_corner := 115.0 if kappa < 0.0018 else clampf(sqrt(46.0 / kappa), 32.0, 115.0)
+		var v_corner := 118.0 if kappa < 0.0018 else clampf(sqrt(76.0 / kappa), 36.0, 118.0)
 		_ai_speed_profile[i] = v_corner
 	# 2 круговых обратных прохода торможения (Backward Pass)
-	const A_BRAKE := 54.0
+	const A_BRAKE := 74.0
 	for _pass: int in range(2):
 		for k: int in range(N):
 			var i := (N - 1) - k
