@@ -393,6 +393,8 @@ func _apply_track_color_grade(preset_cfg: Dictionary) -> void:
 func _get_race_music_path() -> String:
 	if _config != null and _config.track_id == "sumeru_desert":
 		return "res://assets/audio/music/tamam_full.ogg"
+	if _config != null and _config.track_id == "inazuma" and ResourceLoader.exists("res://assets/audio/music/triple_threat.ogg"):
+		return "res://assets/audio/music/triple_threat.ogg"
 	var tracks: Array[String] = [
 		"res://assets/audio/music/race_01.ogg",
 		"res://assets/audio/music/race_02.ogg",
