@@ -95,6 +95,40 @@ func set_contact_shadow_visible(vis: bool) -> void:
 		_contact_shadow.visible = vis
 
 
+static func _tune_livery_material(mat: StandardMaterial3D, role: String) -> void:
+	match role:
+		"primary":
+			mat.metallic = 0.40
+			mat.roughness = 0.24
+			mat.clearcoat_enabled = true
+			mat.clearcoat = 0.90
+			mat.clearcoat_roughness = 0.08
+		"secondary":
+			mat.metallic = 0.28
+			mat.roughness = 0.28
+			mat.clearcoat_enabled = true
+			mat.clearcoat = 0.78
+			mat.clearcoat_roughness = 0.12
+		"accent":
+			mat.metallic = 0.18
+			mat.roughness = 0.30
+			mat.clearcoat_enabled = true
+			mat.clearcoat = 0.65
+			mat.clearcoat_roughness = 0.14
+		"carbon":
+			mat.metallic = 0.12
+			mat.roughness = 0.46
+			mat.clearcoat_enabled = true
+			mat.clearcoat = 0.25
+			mat.clearcoat_roughness = 0.32
+		"visor":
+			mat.metallic = 0.78
+			mat.roughness = 0.10
+			mat.clearcoat_enabled = true
+			mat.clearcoat = 0.95
+			mat.clearcoat_roughness = 0.05
+
+
 func _setup_custom_glb(root_node: Node) -> void:
 	var found_wheels: Dictionary = {}
 	var found_pivots: Dictionary = {}
@@ -119,6 +153,9 @@ func _setup_custom_glb(root_node: Node) -> void:
 				_drs_flap = cur as Node3D
 		if cur is MeshInstance3D:
 			var mi := cur as MeshInstance3D
+			var mi_low := cur.name.to_lower()
+			if ("tire_ring" in mi_low) or ("brake_light" in mi_low) or ("pitot" in mi_low) or ("led" in mi_low):
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var mat_count := mi.get_surface_override_material_count()
 			if mi.mesh != null:
 				mat_count = maxi(mat_count, mi.mesh.get_surface_count())
@@ -130,14 +167,23 @@ func _setup_custom_glb(root_node: Node) -> void:
 					mi.set_surface_override_material(s, dup)
 					if "tire_ring" in mname:
 						_glb_tire_ring_mats.append(dup)
+						mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					elif "brake_light" in mname:
 						_brake_light_mat = dup
+						mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					elif "secondary" in mname or "wing" in mname:
+						_tune_livery_material(dup, "secondary")
 						_glb_secondary_mats.append(dup)
 					elif "accent" in mname or "trim" in mname:
+						_tune_livery_material(dup, "accent")
 						_glb_accent_mats.append(dup)
 					elif "primary" in mname or "body" in mname or "paint" in mname:
+						_tune_livery_material(dup, "primary")
 						_glb_primary_mats.append(dup)
+					elif "carbon" in mname or "floor" in mname or "halo" in mname:
+						_tune_livery_material(dup, "carbon")
+					elif "visor" in mname or "glass" in mname:
+						_tune_livery_material(dup, "visor")
 		for ch: Node in cur.get_children():
 			stack.append(ch)
 
@@ -165,29 +211,19 @@ func _setup_custom_glb(root_node: Node) -> void:
 func _build_procedural_car() -> void:
 	_primary_mat = StandardMaterial3D.new()
 	_primary_mat.albedo_color = Color(0.11, 0.31, 0.85)
-	_primary_mat.metallic = 0.50
-	_primary_mat.roughness = 0.22
-	_primary_mat.clearcoat_enabled = true
-	_primary_mat.clearcoat = 0.85
-	_primary_mat.clearcoat_roughness = 0.15
+	_tune_livery_material(_primary_mat, "primary")
 
 	_secondary_mat = StandardMaterial3D.new()
 	_secondary_mat.albedo_color = Color(0.22, 0.85, 0.75)
-	_secondary_mat.metallic = 0.30
-	_secondary_mat.roughness = 0.28
-	_secondary_mat.clearcoat_enabled = true
-	_secondary_mat.clearcoat = 0.70
+	_tune_livery_material(_secondary_mat, "secondary")
 
 	_accent_mat = StandardMaterial3D.new()
 	_accent_mat.albedo_color = Color(0.95, 0.96, 0.98)
-	_accent_mat.roughness = 0.30
-	_accent_mat.clearcoat_enabled = true
-	_accent_mat.clearcoat = 0.60
+	_tune_livery_material(_accent_mat, "accent")
 
 	var carbon_mat := StandardMaterial3D.new()
 	carbon_mat.albedo_color = Color(0.08, 0.09, 0.11)
-	carbon_mat.metallic = 0.15
-	carbon_mat.roughness = 0.68
+	_tune_livery_material(carbon_mat, "carbon")
 
 	var dark_intake_mat := StandardMaterial3D.new()
 	dark_intake_mat.albedo_color = Color(0.02, 0.02, 0.03)
@@ -200,10 +236,7 @@ func _build_procedural_car() -> void:
 
 	var visor_mat := StandardMaterial3D.new()
 	visor_mat.albedo_color = Color(0.04, 0.07, 0.12)
-	visor_mat.metallic = 0.75
-	visor_mat.roughness = 0.12
-	visor_mat.clearcoat_enabled = true
-	visor_mat.clearcoat = 0.95
+	_tune_livery_material(visor_mat, "visor")
 
 	var tire_mat := StandardMaterial3D.new()
 	tire_mat.albedo_color = Color(0.07, 0.07, 0.08)
@@ -362,7 +395,7 @@ func _build_procedural_car() -> void:
 		var sfx := "L" if sx < 0.0 else "R"
 		_add_box("MirrorStay_%s" % sfx, Vector3(0.22, 0.025, 0.05), Vector3(sx * 0.36, 0.62, -0.52), carbon_mat)
 		_add_box("Mirror_%s" % sfx, Vector3(0.16, 0.06, 0.12), Vector3(sx * 0.46, 0.65, -0.52), _accent_mat)
-		_add_box("MirrorGlass_%s" % sfx, Vector3(0.13, 0.045, 0.02), Vector3(sx * 0.46, 0.65, -0.455), chrome_mat)
+		_add_box("MirrorGlass_%s" % sfx, Vector3(0.13, 0.045, 0.02), Vector3(sx * 0.46, 0.65, -0.455), chrome_mat).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var pitot_v := MeshInstance3D.new()
 	pitot_v.name = "PitotTube"
 	var pv_m := CylinderMesh.new()
@@ -373,6 +406,7 @@ func _build_procedural_car() -> void:
 	pitot_v.mesh = pv_m
 	pitot_v.position = Vector3(0.0, 0.42, -1.65)
 	pitot_v.material_override = chrome_mat
+	pitot_v.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(pitot_v)
 	var pitot_h := MeshInstance3D.new()
 	pitot_h.name = "PitotTubeTip"
@@ -385,6 +419,7 @@ func _build_procedural_car() -> void:
 	pitot_h.rotation_degrees.x = 90.0
 	pitot_h.position = Vector3(0.0, 0.49, -1.71)
 	pitot_h.material_override = chrome_mat
+	pitot_h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(pitot_h)
 
 	# 5. Многоэлементное переднее крыло со стреловидностью и торцевыми пластинами
@@ -415,10 +450,10 @@ func _build_procedural_car() -> void:
 	_brake_light_mat.emission_enabled = true
 	_brake_light_mat.emission = Color(0.95, 0.05, 0.05)
 	_brake_light_mat.emission_energy_multiplier = 0.5
-	_add_box("RearLight", Vector3(0.12, 0.16, 0.08), Vector3(0.0, 0.34, 2.13), _brake_light_mat)
+	_add_box("RearLight", Vector3(0.12, 0.16, 0.08), Vector3(0.0, 0.34, 2.13), _brake_light_mat).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for sx: float in [-1.0, 1.0]:
 		var sfx := "L" if sx < 0.0 else "R"
-		_add_box("RearEndplateLED_%s" % sfx, Vector3(0.03, 0.38, 0.03), Vector3(sx * 0.58, 0.72, 2.34), _brake_light_mat)
+		_add_box("RearEndplateLED_%s" % sfx, Vector3(0.03, 0.38, 0.03), Vector3(sx * 0.58, 0.72, 2.34), _brake_light_mat).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	# 7. Двойные поперечные рычаги подвески и 4 высокополигональных колеса
 	var susp_configs: Array[Dictionary] = [
@@ -493,6 +528,7 @@ func _build_procedural_car() -> void:
 		ring_mi.rotation_degrees = Vector3(0, 0, 90)
 		ring_mi.position = Vector3(outer_sign * 0.175, 0.0, 0.0)
 		ring_mi.material_override = _tire_ring_mat
+		ring_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		spin_hub.add_child(ring_mi)
 
 		var nut_mi := MeshInstance3D.new()
@@ -506,6 +542,7 @@ func _build_procedural_car() -> void:
 		nut_mi.rotation_degrees = Vector3(0, 0, 90)
 		nut_mi.position = Vector3(outer_sign * 0.19, 0.0, 0.0)
 		nut_mi.material_override = _accent_mat
+		nut_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		spin_hub.add_child(nut_mi)
 
 		# Многоспицевые крестовины на диске, чтобы вращение колёс чётко считывалось
@@ -649,4 +686,4 @@ func update_visuals(delta: float, forward_speed: float, steer_input: float, brak
 		_drs_flap.rotation.x = lerpf(_drs_flap.rotation.x, target_pitch, clampf(delta * 16.0, 0.0, 1.0))
 
 	if _brake_light_mat != null:
-		_brake_light_mat.emission_energy_multiplier = 3.2 if braking else 0.4
+		_brake_light_mat.emission_energy_multiplier = 3.4 if braking else 0.45

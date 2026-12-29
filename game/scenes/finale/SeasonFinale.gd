@@ -26,10 +26,15 @@ func _build_3d_stage() -> void:
 	sky.sky_material = sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.ambient_light_energy = 0.65
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.02
 	env.glow_enabled = true
-	env.glow_bloom = 0.18
-	env.glow_intensity = 0.55
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	env.glow_bloom = 0.08
+	env.glow_intensity = 0.40
+	env.glow_hdr_threshold = 1.30
 
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -41,6 +46,8 @@ func _build_3d_stage() -> void:
 	sun.light_energy = 1.25
 	sun.shadow_enabled = true
 	add_child(sun)
+
+	GraphicsSettings.apply_to_scene(env, sun, null, null)
 
 	_cutscene = RaceCutsceneDirector.new()
 	_cutscene.name = "FinalePodiumDirector"

@@ -137,6 +137,8 @@ static func _build_f1_furniture(
 	offtrack_root.add_child(board_root)
 	var board_back_mat := track._make_mat(Color("#0F172A"), 0.45)
 	var board_post_mat := track._make_mat(Color("#CBD5E1"), 0.5)
+	var board_post_xfs: Array[Transform3D] = []
+	var board_panel_xfs: Array[Transform3D] = []
 
 	var sample_n := 140
 	var last_brake_t := -1.0
@@ -165,18 +167,24 @@ static func _build_f1_furniture(
 				b_pos.y = 0.0
 				if not _is_safe_offtrack(track, b_pos, wo + 1.1):
 					continue
-				var b_node := Node3D.new()
-				b_node.transform = Transform3D(xf.basis, b_pos)
-				track._add_box_part(b_node, Vector3(0.12, 1.8, 0.12), Vector3(0.0, 0.9, 0.0), board_post_mat)
-				track._add_box_part(b_node, Vector3(1.5, 1.05, 0.14), Vector3(0.0, 1.65, 0.0), board_back_mat)
+				var b_xf := Transform3D(xf.basis, b_pos)
+				board_post_xfs.append(b_xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.9, 0.0)))
+				board_panel_xfs.append(b_xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.65, 0.0)))
 				var lbl := Label3D.new()
 				lbl.text = str(m["label"])
 				lbl.font_size = 96
 				lbl.pixel_size = 0.0085
-				lbl.position = Vector3(0.0, 1.65, 0.09)
+				lbl.transform = Transform3D(b_xf.basis, b_xf * Vector3(0.0, 1.65, 0.09))
 				lbl.modulate = Color("#FACC15")
-				b_node.add_child(lbl)
-				board_root.add_child(b_node)
+				board_root.add_child(lbl)
+
+	if not board_post_xfs.is_empty():
+		var bp_mesh := BoxMesh.new()
+		bp_mesh.size = Vector3(0.12, 1.8, 0.12)
+		_spawn_simple_multimesh(board_root, "BrakingBoardPosts", bp_mesh, board_post_xfs, board_post_mat, false)
+		var pan_mesh := BoxMesh.new()
+		pan_mesh.size = Vector3(1.5, 1.05, 0.14)
+		_spawn_simple_multimesh(board_root, "BrakingBoardPanels", pan_mesh, board_panel_xfs, board_back_mat, false)
 
 	# 2. Внешние шинные / Tecpro барьеры в поворотах
 	for i: int in range(120):
@@ -214,6 +222,7 @@ static func _build_f1_furniture(
 		t_mat.vertex_color_use_as_albedo = true
 		t_mat.roughness = 0.72
 		t_mmi.material_override = t_mat
+		t_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		offtrack_root.add_child(t_mmi)
 
 	# 3. Спонсорские щиты и флаги по обе стороны полотна
@@ -267,6 +276,7 @@ static func _build_f1_furniture(
 		fp_mmi.name = "CircuitFlagPoles"
 		fp_mmi.multimesh = fp_mm
 		fp_mmi.material_override = track._make_mat(Color("#CBD5E1"), 0.45)
+		fp_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		offtrack_root.add_child(fp_mmi)
 
 		var fc_mm := MultiMesh.new()
@@ -286,6 +296,7 @@ static func _build_f1_furniture(
 		fc_mat.vertex_color_use_as_albedo = true
 		fc_mat.roughness = 0.65
 		fc_mmi.material_override = fc_mat
+		fc_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		offtrack_root.add_child(fc_mmi)
 
 	# 4. Посты маршалов (6 детализированных будок на ключевых поворотах -> в BiomeScenery)
@@ -387,11 +398,13 @@ static func _build_f1_furniture(
 				smm.set_instance_transform(k, Transform3D(Basis.IDENTITY, Vector3(sx, sy, sz)))
 				smm.set_instance_color(k, seat_palette[(k * 5 + si) % seat_palette.size()])
 			var smmi := MultiMeshInstance3D.new()
+			smmi.name = "SideSpectators_%d" % si
 			smmi.multimesh = smm
 			var smat := StandardMaterial3D.new()
 			smat.vertex_color_use_as_albedo = true
 			smat.roughness = 0.78
 			smmi.material_override = smat
+			smmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			stand.add_child(smmi)
 			scenery_root.add_child(stand)
 
@@ -586,7 +599,7 @@ static func _build_forest_and_flora(
 			bush_cols_arr.append(bush_cols[rng.randi() % bush_cols.size()])
 
 	if not bush_xfs.is_empty():
-		_spawn_colored_multimesh(offtrack_root, "BushClusters", _get_mesh("bush_cluster"), bush_xfs, bush_cols_arr, foliage_mat)
+		_spawn_colored_multimesh(offtrack_root, "BushClusters", _get_mesh("bush_cluster"), bush_xfs, bush_cols_arr, foliage_mat, false)
 
 	# Скальные валуны и камни биома
 	var rock_xfs: Array[Transform3D] = []
@@ -643,7 +656,7 @@ static func _build_forest_and_flora(
 				sp_mesh.top_radius = 1.15
 				sp_mesh.bottom_radius = 0.45
 				sp_mesh.height = 1.2
-			_spawn_simple_multimesh(offtrack_root, "BiomeSpecialFlora", sp_mesh, sp_xfs, track._make_mat(sp_col, 0.35, 1.5))
+			_spawn_simple_multimesh(offtrack_root, "BiomeSpecialFlora", sp_mesh, sp_xfs, track._make_mat(sp_col, 0.35, 1.5), false)
 
 
 static func _spawn_tree_batch(
@@ -662,7 +675,7 @@ static func _spawn_tree_batch(
 	_spawn_colored_multimesh(parent, "TreeCanopies_%s" % suffix, _get_mesh("canopy_%s" % arch), canopies, colors, foliage_mat)
 
 
-static func _spawn_simple_multimesh(parent: Node3D, node_name: String, mesh: Mesh, xfs: Array[Transform3D], mat: Material) -> void:
+static func _spawn_simple_multimesh(parent: Node3D, node_name: String, mesh: Mesh, xfs: Array[Transform3D], mat: Material, cast_shadow_enabled: bool = true) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -676,6 +689,7 @@ static func _spawn_simple_multimesh(parent: Node3D, node_name: String, mesh: Mes
 	mmi.name = node_name
 	mmi.multimesh = mm
 	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow_enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mmi.set_meta("instance_origins", origins)
 	parent.add_child(mmi)
 
@@ -686,7 +700,8 @@ static func _spawn_colored_multimesh(
 	mesh: Mesh,
 	xfs: Array[Transform3D],
 	colors: Array[Color],
-	mat: Material
+	mat: Material,
+	cast_shadow_enabled: bool = true
 ) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -703,6 +718,7 @@ static func _spawn_colored_multimesh(
 	mmi.name = node_name
 	mmi.multimesh = mm
 	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow_enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mmi.set_meta("instance_origins", origins)
 	parent.add_child(mmi)
 
@@ -1037,6 +1053,7 @@ static func _build_biome_water(offtrack_root: Node3D, biome: String, center: Vec
 		w_inst.position = Vector3(center.x + cos(ang) * offset_r, -0.025, center.y + sin(ang) * offset_r)
 		w_inst.rotation_degrees = Vector3(0.0, rad_to_deg(-ang), 0.0)
 		w_inst.material_override = water_mat
+		w_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		offtrack_root.add_child(w_inst)
 
 
@@ -1086,7 +1103,7 @@ static func _build_sky_features(
 		cloud_mat.emission_energy_multiplier = cloud_emit
 		cloud_mat.roughness = 0.95
 		cloud_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_spawn_simple_multimesh(offtrack_root, "CloudLayer", _get_mesh("cloud_cluster"), cloud_xfs, cloud_mat)
+		_spawn_simple_multimesh(offtrack_root, "CloudLayer", _get_mesh("cloud_cluster"), cloud_xfs, cloud_mat, false)
 
 	var sky_root := Node3D.new()
 	sky_root.name = "SkyCelestial"
@@ -1133,6 +1150,7 @@ static func _build_sky_features(
 			a_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 			a_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			a_inst.material_override = a_mat
+			a_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			sky_root.add_child(a_inst)
 
 	# Ночное небо: звёзды и луна для ночных / сумеречных трасс
@@ -1168,6 +1186,7 @@ static func _build_sky_features(
 				var up_ref := Vector3.RIGHT if absf(dir_n.dot(Vector3.UP)) > 0.95 else Vector3.UP
 				seg_m.basis = Basis.looking_at(dir_n, up_ref) * Basis(Vector3.RIGHT, PI * 0.5)
 				seg_m.material_override = bolt_mat
+				seg_m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				bolt.add_child(seg_m)
 				prev_p = next_p
 			sky_root.add_child(bolt)
@@ -1187,6 +1206,7 @@ static func _build_sky_features(
 		m_mat.emission_energy_multiplier = 1.6
 		m_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		moon.material_override = m_mat
+		moon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		sky_root.add_child(moon)
 
 		var star_xfs: Array[Transform3D] = []
@@ -1203,7 +1223,7 @@ static func _build_sky_features(
 		star_mat.emission = Color("#E0F2FE")
 		star_mat.emission_energy_multiplier = 2.2
 		star_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_spawn_simple_multimesh(sky_root, "StarField", star_box, star_xfs, star_mat)
+		_spawn_simple_multimesh(sky_root, "StarField", star_box, star_xfs, star_mat, false)
 
 
 # ---------------------------------------------------------------------------

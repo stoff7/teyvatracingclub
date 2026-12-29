@@ -41,6 +41,7 @@ func _run_all() -> void:
 	_test_v121_bugfixes()
 	_test_v122_visual_polish()
 	_test_v123_water_ai_drivatar()
+	_test_forward_plus_graphics_upgrade()
 	_test_scenes_load()
 
 	if _failures > 0:
@@ -2118,8 +2119,10 @@ func _test_windows_compat_quali_soft_and_ai_balance() -> void:
 	)
 	var proj_src := FileAccess.get_file_as_string("res://project.godot")
 	_assert(
-		proj_src.contains('renderer/rendering_method="gl_compatibility"') and proj_src.contains("GL Compatibility"),
-		"project.godot uses GL Compatibility renderer for Windows stability"
+		proj_src.contains('renderer/rendering_method="forward_plus"')
+		and proj_src.contains("Forward Plus")
+		and proj_src.contains('renderer/rendering_method.mobile="gl_compatibility"'),
+		"project.godot uses Forward Plus on desktop and preserves gl_compatibility fallback"
 	)
 
 	# 2. Qualifying Q1/Q2 automatically fit Soft tires
@@ -2937,3 +2940,125 @@ func _test_v123_water_ai_drivatar() -> void:
 		and not TireSystem.is_two_compound_rule_violated(["medium"], true, 2),
 		"v131: mandatory 2-compound tire rule enforces dry compounds, waives wet/disabled/<3 laps"
 	)
+
+
+func _test_forward_plus_graphics_upgrade() -> void:
+	var gfx: Node = root.get_node_or_null("GraphicsSettings")
+	_assert(gfx != null, "Forward+: GraphicsSettings autoload exists")
+	if gfx == null:
+		return
+
+	var prev_state: Dictionary = gfx.call("to_dict") as Dictionary
+	var low_cfg: Dictionary = gfx.call("get_preset_config", "low")
+	var med_cfg: Dictionary = gfx.call("get_preset_config", "medium")
+	var high_cfg: Dictionary = gfx.call("get_preset_config", "high")
+	var ultra_cfg: Dictionary = gfx.call("get_preset_config", "ultra")
+
+	var med_dist := float(med_cfg.get("shadow_distance", 0.0))
+	var high_dist := float(high_cfg.get("shadow_distance", 0.0))
+	var ultra_dist := float(ultra_cfg.get("shadow_distance", 0.0))
+	_assert(
+		med_dist >= 200.0 and med_dist <= 250.0
+		and is_equal_approx(high_dist, 300.0)
+		and ultra_dist >= 350.0 and ultra_dist <= 400.0,
+		"Forward+: balanced shadow distances (med=%.0f, high=%.0f, ultra=%.0f)" % [med_dist, high_dist, ultra_dist]
+	)
+	_assert(
+		(not bool(low_cfg.get("ssao", true))) and (not bool(low_cfg.get("ssil", true)))
+		and (not bool(med_cfg.get("ssao", true))) and (not bool(med_cfg.get("ssil", true)))
+		and bool(high_cfg.get("ssao", false)) and bool(high_cfg.get("ssil", false))
+		and bool(ultra_cfg.get("ssao", false)) and bool(ultra_cfg.get("ssil", false)),
+		"Forward+: SSAO/SSIL disabled on low/medium and enabled on high/ultra"
+	)
+
+	var env := Environment.new()
+	var sun := DirectionalLight3D.new()
+	root.add_child(sun)
+	gfx.call("set_preset", "high", false)
+	gfx.call("apply_to_scene", env, sun, null, null)
+	_assert(
+		sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		and is_equal_approx(sun.directional_shadow_fade_start, 0.8),
+		"Forward+: DirectionalLight3D uses PSSM 4 splits with fade_start=0.8"
+	)
+
+	var wc := WeatherController.new()
+	root.add_child(wc)
+	wc.track_wetness = 0.0
+	wc.apply_environment_wetness(env, low_cfg)
+	var ssr_low := env.ssr_enabled
+	wc.apply_environment_wetness(env, med_cfg)
+	var ssr_med := env.ssr_enabled
+	wc.apply_environment_wetness(env, high_cfg)
+	var ssr_high_dry := env.ssr_enabled
+	wc.track_wetness = 0.5
+	wc.apply_environment_wetness(env, high_cfg)
+	var ssr_high_wet := env.ssr_enabled
+	wc.track_wetness = 0.0
+	wc.apply_environment_wetness(env, ultra_cfg)
+	var ssr_ultra_dry := env.ssr_enabled
+	_assert(
+		(not ssr_low) and (not ssr_med) and (not ssr_high_dry) and ssr_high_wet and ssr_ultra_dry,
+		"Forward+: WeatherController enables SSR cleanly on wet high & ultra only"
+	)
+	root.remove_child(wc)
+	wc.free()
+
+	var tb := TrackBuilder.new()
+	root.add_child(tb)
+	tb.build_from_track_id("mondstadt")
+	var road_mi := tb.get_node_or_null("GeneratedTrack/RoadMesh") as MeshInstance3D
+	var curb_mi := tb.get_node_or_null("GeneratedTrack/CurbPrimaryMesh") as MeshInstance3D
+	var gnd_mi := tb.get_node_or_null("GeneratedTrack/Ground/GroundMesh") as MeshInstance3D
+	var grid_mmi := tb.get_node_or_null("GeneratedTrack/StartGridMarkings") as MultiMeshInstance3D
+	var probe := tb.get_node_or_null("GeneratedTrack/StartGantry/StartStraightReflectionProbe") as ReflectionProbe
+	var road_mat := road_mi.material_override as StandardMaterial3D if road_mi != null else null
+	_assert(
+		road_mat != null
+		and road_mat.texture_filter == BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		and road_mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		and curb_mi != null and curb_mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		and gnd_mi != null and gnd_mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		"Forward+: RoadMesh uses anisotropic filtering and flat track meshes disable cast_shadow"
+	)
+	_assert(
+		grid_mmi != null and grid_mmi.multimesh != null and grid_mmi.multimesh.instance_count == 30,
+		"Forward+: StartGridMarkings batched into MultiMeshInstance3D (30 instances)"
+	)
+	tb.apply_graphics_settings(low_cfg)
+	var probe_low_vis := probe != null and probe.visible
+	tb.apply_graphics_settings(high_cfg)
+	var probe_high_vis := probe != null and probe.visible
+	_assert(
+		probe != null and (not probe_low_vis) and probe_high_vis,
+		"Forward+: StartStraightReflectionProbe hidden on low, visible on high"
+	)
+	tb.set_wetness_visual(1.0)
+	var wet_coat := road_mat != null and road_mat.clearcoat_enabled
+	tb.set_wetness_visual(0.0)
+	var dry_coat := road_mat != null and road_mat.clearcoat_enabled
+	_assert(
+		wet_coat and (not dry_coat),
+		"Forward+: wet asphalt enables clearcoat at wetness=1.0 and disables at wetness=0.0"
+	)
+	root.remove_child(tb)
+	tb.free()
+	root.remove_child(sun)
+	sun.free()
+
+	var vis := F1CarVisual.new()
+	root.add_child(vis)
+	var car_clearcoat_ok := false
+	var prim_mats: Array = vis.get("_glb_primary_mats") as Array
+	if not prim_mats.is_empty():
+		var m0 := prim_mats[0] as StandardMaterial3D
+		car_clearcoat_ok = m0 != null and m0.clearcoat_enabled
+	else:
+		var pm := vis.get("_primary_mat") as StandardMaterial3D
+		car_clearcoat_ok = pm != null and pm.clearcoat_enabled
+	_assert(car_clearcoat_ok, "Forward+: F1CarVisual livery material enables clearcoat")
+	root.remove_child(vis)
+	vis.free()
+
+	gfx.call("from_dict", prev_state)
+	gfx.call("apply_all", false)

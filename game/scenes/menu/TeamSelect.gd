@@ -541,28 +541,50 @@ func _build_3d_showroom(stage_wrap: Control) -> void:
 	_showroom_vp = SubViewport.new()
 	_showroom_vp.transparent_bg = false
 	_showroom_vp.own_world_3d = true
-	_showroom_vp.msaa_3d = Viewport.MSAA_DISABLED
+	_showroom_vp.msaa_3d = Viewport.MSAA_DISABLED if GraphicsSettings.preset == "low" else Viewport.MSAA_2X
 	_showroom_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	svc.add_child(_showroom_vp)
 
 	var env_node := WorldEnvironment.new()
 	_showroom_env = Environment.new()
-	_showroom_env.background_mode = Environment.BG_COLOR
-	_showroom_env.background_color = Color(0.035, 0.052, 0.095)
+	_showroom_env.background_mode = Environment.BG_SKY
+	var studio_sky := Sky.new()
+	var studio_sky_mat := ProceduralSkyMaterial.new()
+	studio_sky_mat.sky_top_color = Color(0.032, 0.050, 0.095)
+	studio_sky_mat.sky_horizon_color = Color(0.11, 0.16, 0.26)
+	studio_sky_mat.ground_horizon_color = Color(0.04, 0.06, 0.10)
+	studio_sky_mat.ground_bottom_color = Color(0.02, 0.03, 0.05)
+	studio_sky_mat.sun_angle_max = 0.0
+	studio_sky.sky_material = studio_sky_mat
+	_showroom_env.sky = studio_sky
+	_showroom_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	_showroom_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	_showroom_env.ambient_light_color = Color(0.76, 0.84, 1.0)
 	_showroom_env.ambient_light_energy = 0.65
-	_showroom_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	_showroom_env.tonemap_exposure = 1.08
-	_showroom_env.glow_enabled = true
-	_showroom_env.glow_bloom = 0.18
-	_showroom_env.glow_intensity = 0.55
-	_showroom_env.glow_hdr_threshold = 1.05
+	_showroom_env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	_showroom_env.tonemap_exposure = 1.04
+	var sr_cfg := GraphicsSettings.get_preset_config()
+	_showroom_env.glow_enabled = bool(sr_cfg.get("glow", true))
+	_showroom_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	_showroom_env.glow_bloom = 0.08
+	_showroom_env.glow_intensity = 0.42
+	_showroom_env.glow_hdr_threshold = 1.25
+	_showroom_env.ssao_enabled = bool(sr_cfg.get("ssao", false))
 	_showroom_env.fog_enabled = true
 	_showroom_env.fog_light_color = Color(0.05, 0.08, 0.14)
 	_showroom_env.fog_density = 0.025
 	env_node.environment = _showroom_env
 	_showroom_vp.add_child(env_node)
+
+	var sr_probe := ReflectionProbe.new()
+	sr_probe.name = "ShowroomReflectionProbe"
+	sr_probe.update_mode = ReflectionProbe.UPDATE_ONCE
+	sr_probe.size = Vector3(24.0, 12.0, 24.0)
+	sr_probe.position = Vector3(0.0, 3.0, 0.0)
+	sr_probe.enable_shadows = false
+	sr_probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+	sr_probe.intensity = 0.90
+	_showroom_vp.add_child(sr_probe)
 
 	# Студийный 3-точечный свет + верхний софтбокс
 	_showroom_key_light = DirectionalLight3D.new()
@@ -607,6 +629,7 @@ func _build_3d_showroom(stage_wrap: Control) -> void:
 	floor_mat.metallic = 0.45
 	floor_mat.roughness = 0.18
 	floor_mi.material_override = floor_mat
+	floor_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_showroom_vp.add_child(floor_mi)
 
 	# Камера шоурума
@@ -649,6 +672,7 @@ func _build_3d_showroom(stage_wrap: Control) -> void:
 	ring.mesh = ring_mesh
 	ring.position = Vector3(0.0, 0.055, 0.0)
 	ring.material_override = _podium_ring_mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_hero_slot.add_child(ring)
 
 	_hero_car_holder = Node3D.new()

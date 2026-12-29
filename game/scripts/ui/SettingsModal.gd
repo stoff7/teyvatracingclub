@@ -600,13 +600,15 @@ func _refresh_preset_ui() -> void:
 	if _preset_desc_lbl != null:
 		var cfg := GraphicsSettings.get_preset_config(GraphicsSettings.preset)
 		var rs_pct := int(round(float(cfg.get("render_scale", 1.0)) * 100.0))
-		var aa := "FXAA"
+		var aa := "выкл"
 		if bool(cfg.get("use_taa", false)):
 			aa = "MSAA 4x + TAA"
 		elif int(cfg.get("msaa_3d", 0)) == Viewport.MSAA_2X:
 			aa = "MSAA 2x"
 		elif int(cfg.get("msaa_3d", 0)) == Viewport.MSAA_4X:
 			aa = "MSAA 4x"
+		elif int(cfg.get("screen_space_aa", 0)) == Viewport.SCREEN_SPACE_AA_FXAA:
+			aa = "FXAA"
 		var sh_txt := "выкл"
 		if bool(cfg.get("shadows_enabled", true)):
 			sh_txt = "%d / %dм" % [int(cfg.get("shadow_size", 2048)), int(cfg.get("shadow_distance", 300.0))]

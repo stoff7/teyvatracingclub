@@ -9,6 +9,7 @@ var _weather: WeatherController
 var _sun: DirectionalLight3D
 var _base_sun_energy: float = 1.35
 var _base_fog_density: float = 0.0
+var _cached_preset_cfg: Dictionary = {}
 var _env: Environment
 var _rain_particles: CPUParticles3D
 var _biome_particles: CPUParticles3D
@@ -306,7 +307,12 @@ func _exit_tree() -> void:
 
 func _apply_graphics_settings() -> void:
 	var preset_cfg := GraphicsSettings.get_preset_config()
+	_cached_preset_cfg = preset_cfg
 	GraphicsSettings.apply_to_scene(_env, _sun, _track, _car.camera if _car != null else null)
+	if _env != null:
+		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	if _weather != null:
+		_weather.apply_environment_wetness(_env, preset_cfg, _base_fog_density)
 	_apply_track_color_grade(preset_cfg)
 	if _car != null:
 		_car.apply_graphics_settings(preset_cfg)
@@ -396,6 +402,7 @@ func _build_3d_world() -> void:
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
+	sky.radiance_size = Sky.RADIANCE_SIZE_256
 	var use_hdri := bool(GraphicsSettings.get_preset_config().get("use_hdri_sky", true))
 	var hdri_tex: Texture2D = AssetResolver.load_hdri_or_null(_config.track_id, str(cfg_t.get("time_of_day", "day"))) if use_hdri else null
 	if hdri_tex != null:
@@ -414,16 +421,29 @@ func _build_3d_world() -> void:
 		sky.sky_material = sky_mat
 	_env.sky = sky
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	_env.ambient_light_energy = float(cfg_t.get("ambient_energy", 0.72))
 	_env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	_env.tonemap_exposure = 1.04
+	var tod := str(cfg_t.get("time_of_day", "day"))
+	_env.tonemap_exposure = 1.05 if (tod in ["night", "dusk", "dawn"]) else 1.00
 	_env.adjustment_enabled = true
 	_env.adjustment_saturation = 1.05
 	_env.adjustment_contrast = 1.06
 	_env.glow_enabled = true
-	_env.glow_bloom = 0.08
-	_env.glow_intensity = 0.36
-	_env.glow_hdr_threshold = 1.25
+	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	_env.glow_bloom = 0.06
+	_env.glow_intensity = 0.34
+	_env.glow_strength = 0.85
+	_env.glow_hdr_threshold = 1.35
+	_env.glow_hdr_scale = 2.0
+	_env.glow_hdr_luminance_cap = 12.0
+	_env.set_glow_level(0, 0.0)
+	_env.set_glow_level(1, 0.35)
+	_env.set_glow_level(2, 0.75)
+	_env.set_glow_level(3, 0.55)
+	_env.set_glow_level(4, 0.20)
+	_env.set_glow_level(5, 0.0)
+	_env.set_glow_level(6, 0.0)
 
 	var fog_on := bool(cfg_t.get("fog_enabled", false))
 	_base_fog_density = float(cfg_t.get("fog_density", 0.00024)) if fog_on else 0.00022
@@ -494,6 +514,7 @@ func _build_3d_world() -> void:
 	drop_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	drop_mesh.material = drop_mat
 	_rain_particles.mesh = drop_mesh
+	_rain_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rain_particles.position = Vector3(0, 10.0, -4.0)
 	_car.add_child(_rain_particles)
 
@@ -582,6 +603,7 @@ func _setup_biome_particles(biome: String) -> void:
 		bmat.emission_energy_multiplier = emit_energy
 	bm.material = bmat
 	_biome_particles.mesh = bm
+	_biome_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_biome_particles.position = Vector3(0.0, 5.5, -10.0)
 	_car.add_child(_biome_particles)
 
@@ -1530,6 +1552,9 @@ func _process(delta: float) -> void:
 	_weather.update_weather(delta)
 	_car.track_wetness = _weather.track_wetness
 	_track.set_wetness_visual(_weather.track_wetness)
+	if _cached_preset_cfg.is_empty():
+		_cached_preset_cfg = GraphicsSettings.get_preset_config()
+	_weather.apply_environment_wetness(_env, _cached_preset_cfg, _base_fog_density)
 	if _sun != null:
 		_sun.light_energy = lerpf(_base_sun_energy, _base_sun_energy * 0.52, _weather.track_wetness)
 	AudioManager.update_loop_sfx("rain", "res://assets/audio/sfx/rain_loop.wav", _weather.track_wetness * 0.65)
