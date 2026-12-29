@@ -149,15 +149,15 @@ func configure(
 
 	match p_difficulty:
 		"rookie":
-			difficulty_mult = 0.88
+			difficulty_mult = 0.87
 		"tutututu":
-			difficulty_mult = 1.095
+			difficulty_mult = 1.050
 		_:
-			difficulty_mult = 1.015
+			difficulty_mult = 0.995
 
 	# Лидер Red Boar Racing чуть быстрее на любой сложности для вайба «ТУТУТУТУ»
 	if team_id == "red_boar":
-		difficulty_mult += 0.010
+		difficulty_mult += 0.008
 
 	var max_pit_lap := maxi(1, _target_laps - 1)
 	var tire_pit_shift := clampi(int(round((stat_tire_care - 7.5) * 0.35)), -1, 1)
@@ -582,14 +582,14 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 	var straight_bonus := _straight_speed_mult if corner_factor > 0.92 else lerpf(1.0, _straight_speed_mult, 0.35)
 	var wet_mult := 1.0 + _wet_pace_bonus * clampf(track_wetness, 0.0, 1.0)
 	var tire_grip := clampf(tire_system.get_grip_multiplier(track_wetness), 0.55, 1.10)
-	var straight_tire_mult := clampf(tire_grip, 0.55, 1.04)
+	var straight_tire_mult := clampf(tire_grip, 0.55, 1.00)
 	var drs_bonus := 1.105 if (bool(dmg_mods["drs_allowed"]) and (current_lap >= 2 or qualifying_mode) and not is_raining and track_builder.is_in_drs_zone(progress)) else 1.0
 	var fwd_vec := -global_transform.basis.z
 	var catchup_mult := 1.0 if qualifying_mode else (1.06 if fwd_vec.dot(player_pos - global_position) > 95.0 else 1.0)
 	var straight_top := base_speed * difficulty_mult * straight_bonus * wet_mult * float(dmg_mods["top_speed_mult"]) * straight_tire_mult * drs_bonus * catchup_mult
 
 	var v_opt := track_builder.get_ai_optimal_speed_at(progress)
-	var diff_corner_mult := 0.82 if difficulty_mult <= 0.92 else (0.98 if difficulty_mult <= 1.04 else 1.10)
+	var diff_corner_mult := 0.82 if difficulty_mult <= 0.92 else (0.96 if difficulty_mult <= 1.025 else 1.045)
 	var df_corner_mult := clampf(1.0 + _corner_speed_bonus * 1.5, 0.92, 1.08) * clampf(0.55 + float(dmg_mods["downforce_mult"]) * 0.45, 0.50, 1.0) * clampf(tire_grip, 0.58, 1.10)
 	var corner_cap := v_opt * diff_corner_mult * df_corner_mult
 

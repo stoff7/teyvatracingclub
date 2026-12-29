@@ -3212,9 +3212,14 @@ func _test_ai_rebalance_stage2() -> void:
 		return float(a["lap_sec"]) < float(b["lap_sec"])
 	)
 	var pole_tutu := float((q_tutu[0] as Dictionary)["lap_sec"]) if not q_tutu.is_empty() else 99.0
+	var q2_tutu: Array = sm.call("simulate_qualifying_field", "mondstadt", "tutututu", "q2", empty_ids)
+	q2_tutu.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["lap_sec"]) < float(b["lap_sec"])
+	)
+	var pole_q2 := float((q2_tutu[0] as Dictionary)["lap_sec"]) if not q2_tutu.is_empty() else 99.0
 	_assert(
-		pole_tutu >= 19.5 and pole_tutu <= 22.0,
-		"AI Rebalance: Mondstadt tutututu Q1 pole is competitive (%.2fs in [19.5, 22.0])" % pole_tutu
+		pole_tutu >= 21.9 and pole_tutu <= 23.0 and absf(pole_tutu - tutu_gold) <= 0.7 and pole_q2 >= 21.7 and pole_q2 <= 22.9,
+		"AI Rebalance: Mondstadt tutututu pole matches practice gold (gold=%.2fs, Q1=%.2fs, Q2=%.2fs)" % [tutu_gold, pole_tutu, pole_q2]
 	)
 
 	sm.set("current_round", prev_round)

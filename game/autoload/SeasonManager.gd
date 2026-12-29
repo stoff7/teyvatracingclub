@@ -150,23 +150,23 @@ func get_practice_targets() -> Dictionary:
 	var ref := get_reference_lap_sec("", diff)
 	if GameState.in_career_mode:
 		var upg: Dictionary = GameState.car_upgrades
-		var avg_upg := (float(upg.get("speed", 0)) + float(upg.get("downforce", 0))) * 0.5
+		var avg_upg := (float(clampi(int(upg.get("speed", 0)), 0, 5)) + float(clampi(int(upg.get("downforce", 0)), 0, 5))) * 0.5
 		ref *= clampf(1.0 - avg_upg * 0.008, 0.94, 1.0)
 	match diff:
 		"rookie":
 			return {
-				"gold": snappedf(ref * 1.06, 0.1),
-				"silver": snappedf(ref * 1.15, 0.1),
+				"gold": snappedf(ref * 1.05, 0.1),
+				"silver": snappedf(ref * 1.14, 0.1),
 			}
 		"tutututu":
 			return {
-				"gold": snappedf(ref * 1.015, 0.1),
-				"silver": snappedf(ref * 1.08, 0.1),
+				"gold": snappedf(ref * 0.975, 0.1),
+				"silver": snappedf(ref * 1.045, 0.1),
 			}
 		_:
 			return {
-				"gold": snappedf(ref * 1.03, 0.1),
-				"silver": snappedf(ref * 1.11, 0.1),
+				"gold": snappedf(ref * 1.01, 0.1),
+				"silver": snappedf(ref * 1.09, 0.1),
 			}
 
 
@@ -257,11 +257,11 @@ func simulate_qualifying_field(
 		var is_tm := bool(entry["is_teammate"])
 		var pace_mult := 1.0
 		if stage == "q2":
-			pace_mult = randf_range(1.008, 1.022) if difficulty == "tutututu" else randf_range(1.004, 1.016)
+			pace_mult = randf_range(0.998, 1.010)
 		elif difficulty == "tutututu":
-			pace_mult = randf_range(0.996, 1.010)
+			pace_mult = randf_range(0.990, 1.002)
 		else:
-			pace_mult = randf_range(0.990, 1.006) if is_tm else randf_range(0.992, 1.008)
+			pace_mult = randf_range(0.988, 1.004) if is_tm else randf_range(0.990, 1.004)
 
 		var lap_t := float(sim_bot.call("simulate_qualifying_hotlap", sim_track, get_upgraded_team_dict(team_dict, current_round, is_tm), difficulty, is_tm, pace_mult, 0.025))
 		out.append({
