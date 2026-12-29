@@ -44,6 +44,7 @@ func _run_all() -> void:
 	_test_forward_plus_graphics_upgrade()
 	_test_stage2_visual_upgrade()
 	_test_ai_rebalance_stage2()
+	_test_mp_collisions_and_pit_reset()
 	_test_scenes_load()
 
 	if _failures > 0:
@@ -3220,3 +3221,73 @@ func _test_ai_rebalance_stage2() -> void:
 	gs.set("difficulty", prev_diff)
 	gs.set("in_career_mode", prev_career)
 	gs.set("car_upgrades", prev_upg)
+
+
+func _test_mp_collisions_and_pit_reset() -> void:
+	# 1. Pit-lane R reset exploit guard on mondstadt
+	var tb := TrackBuilder.new()
+	root.add_child(tb)
+	tb.build_from_track_id("mondstadt", true)
+	var race_script := load("res://scenes/race/RaceScene.gd") as GDScript
+
+	var pit_box_xf := tb.get_transform_at_progress(0.0)
+	var pit_box_pos := pit_box_xf.origin + pit_box_xf.basis.x * 18.5
+	var blocked_res: Dictionary = race_script.call("compute_reset_transform", tb, pit_box_pos, true, true)
+	_assert(bool(blocked_res.get("blocked", false)), "PitReset: blocked during active pit stop")
+
+	var pit_res: Dictionary = race_script.call("compute_reset_transform", tb, pit_box_pos, false, true)
+	var pit_lat := tb.get_lateral_offset_at((pit_res["xf"] as Transform3D).origin)
+	_assert(
+		(not bool(pit_res.get("blocked", true)))
+		and bool(pit_res.get("on_pit", false))
+		and pit_lat >= 11.0,
+		"PitReset: resetting on pit lane keeps car inside pit lane (lat=%.2f)" % pit_lat
+	)
+
+	var ramp_xf := tb.get_transform_at_progress(0.095)
+	var ramp_pos := ramp_xf.origin + ramp_xf.basis.x * 12.0
+	var ramp_res: Dictionary = race_script.call("compute_reset_transform", tb, ramp_pos, false, false)
+	var ramp_lat := tb.get_lateral_offset_at((ramp_res["xf"] as Transform3D).origin)
+	_assert(
+		(not bool(ramp_res.get("blocked", true)))
+		and bool(ramp_res.get("on_pit", false))
+		and ramp_lat >= 9.0,
+		"PitReset: resetting on pit exit ramp keeps car in pit corridor (lat=%.2f)" % ramp_lat
+	)
+
+	var main_xf := tb.get_transform_at_progress(0.30)
+	var main_pos := main_xf.origin + main_xf.basis.x * 2.0
+	var main_res: Dictionary = race_script.call("compute_reset_transform", tb, main_pos, false, false)
+	var main_lat := tb.get_lateral_offset_at((main_res["xf"] as Transform3D).origin)
+	_assert(
+		(not bool(main_res.get("blocked", true)))
+		and (not bool(main_res.get("on_pit", true)))
+		and absf(main_lat) < 0.5,
+		"PitReset: resetting on main track returns to track centerline (lat=%.2f)" % main_lat
+	)
+	root.remove_child(tb)
+	tb.free()
+
+	# 2. MP collisions_enabled=false propagation & fallback
+	var nm_script := load("res://autoload/NetworkManager.gd") as GDScript
+	var cfg_wp: RaceConfig = nm_script.call("build_race_config_from_start_payload", {
+		"settings": {"track_id": "mondstadt", "laps": 5, "weather_mode": "dry", "difficulty": "racer", "mp_rules": {}},
+		"weather_plan": {"mode": "dry", "mp_rules": {"collisions_enabled": false}},
+		"roster": [],
+	}, 1)
+	_assert(not bool(cfg_wp.mp_rules.get("collisions_enabled", true)), "MP Collisions: empty settings.mp_rules does not shadow weather_plan.mp_rules.collisions_enabled=false")
+
+	var cfg_fb: RaceConfig = nm_script.call("build_race_config_from_start_payload", {
+		"settings": {"track_id": "mondstadt", "laps": 5, "weather_mode": "dry", "difficulty": "racer"},
+		"weather_plan": {"mode": "dry"},
+		"roster": [],
+	}, 1, {"collisions_enabled": false})
+	_assert(not bool(cfg_fb.mp_rules.get("collisions_enabled", true)), "MP Collisions: fallback_rules preserves collisions_enabled=false when payload omits mp_rules")
+
+	var rs_src := FileAccess.get_file_as_string("res://scenes/race/RaceScene.gd")
+	_assert(
+		rs_src.contains("if cols_on:\n\t\t\tvar bot_incidents := AIDriver.resolve_bot_overlaps")
+		and rs_src.contains("func _on_ai_contact(ai_driver: Node, speed_mps: float) -> void:\n\tif not _are_car_collisions_enabled():")
+		and rs_src.contains("bot.ghost_mode = not _are_car_collisions_enabled()"),
+		"MP Collisions: bot overlaps, steward penalties, and promoted bots respect collisions_enabled"
+	)

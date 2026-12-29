@@ -68,6 +68,7 @@ var _driver_line_bias: float = 0.0
 
 var simulation_only: bool = false
 var qualifying_mode: bool = false
+var ghost_mode: bool = false
 
 var _controls_locked: bool = true
 var _target_laps: int = 5
@@ -179,6 +180,7 @@ func configure(
 	_last_contact_ms = -10000
 	lat_vel = 0.0
 	is_braking_hard = false
+	ghost_mode = false
 
 
 func place_on_grid(grid_slot: int) -> void:
@@ -605,7 +607,7 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 
 	var target_speed := minf(straight_top, corner_cap)
 	var obstacles: Array[Dictionary] = []
-	if not qualifying_mode:
+	if not qualifying_mode and not ghost_mode:
 		obstacles = _collect_track_obstacles(all_bots, player_state, player_pos, track_len)
 
 	if on_main_track:
@@ -613,7 +615,7 @@ func step_ai(delta: float, track_wetness: float, is_raining: bool, player_pos: V
 		if bool(drv_sample.get("valid", false)):
 			var drv_lane := clampf(float(drv_sample["lane"]), -max_lane * 0.94, max_lane * 0.94)
 			target_lane_offset = clampf(lerpf(target_lane_offset, drv_lane, 0.65), -max_lane * 0.94, max_lane * 0.94)
-		if not qualifying_mode:
+		if not qualifying_mode and not ghost_mode:
 			var nav := _apply_f1_evasion_and_spacing(obstacles, max_lane, track_len, target_speed)
 			target_lane_offset = float(nav["target_lane"])
 			target_speed = float(nav["target_speed"])

@@ -720,6 +720,9 @@ func _spawn_ai_grid() -> void:
 		)
 		bot.place_on_grid(slot_idx)
 		bot.set_controls_locked(true)
+		if not _are_car_collisions_enabled():
+			bot.call("_set_collider_enabled", false)
+			bot.ghost_mode = true
 		bot.lap_completed.connect(_on_ai_lap_completed)
 		_ai_drivers.append(bot)
 		slot_idx += 1
@@ -1641,21 +1644,23 @@ func _physics_process(delta: float) -> void:
 		"lane_offset": _track.get_lateral_offset_at(_car.global_position),
 	}
 	if not _is_mp or NetworkManager.is_host or not NetworkManager.is_online:
+		var cols_on := _are_car_collisions_enabled()
 		for bot: AIDriver in _ai_drivers:
 			bot.step_ai(delta, _weather.track_wetness, _weather.is_raining, _car.global_position, _ai_drivers, player_state)
-		var bot_incidents := AIDriver.resolve_bot_overlaps(_ai_drivers, _track)
-		for inc: Dictionary in bot_incidents:
-			var pen_add := int(inc.get("penalty_added", 0))
-			if pen_add > 0:
-				var c_bot := inc.get("culprit") as AIDriver
-				if c_bot != null:
-					AudioManager.play_sfx("res://assets/audio/sfx/penalty_gavel.wav", -3.0)
-					_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +%dс для %s (%s): %s." % [pen_add, c_bot.display_name, c_bot.short_code, str(inc.get("reason", ""))], 4.2, "steward_rival_penalty", "steward")
-					break
-		if not _race_finished:
+		if cols_on:
+			var bot_incidents := AIDriver.resolve_bot_overlaps(_ai_drivers, _track)
+			for inc: Dictionary in bot_incidents:
+				var pen_add := int(inc.get("penalty_added", 0))
+				if pen_add > 0:
+					var c_bot := inc.get("culprit") as AIDriver
+					if c_bot != null:
+						AudioManager.play_sfx("res://assets/audio/sfx/penalty_gavel.wav", -3.0)
+						_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +%dс для %s (%s): %s." % [pen_add, c_bot.display_name, c_bot.short_code, str(inc.get("reason", ""))], 4.2, "steward_rival_penalty", "steward")
+						break
+		if not _race_finished and cols_on:
 			_check_bot_contact_with_player(player_state)
 
-	if _is_mp and not _race_finished:
+	if _is_mp and not _race_finished and _are_car_collisions_enabled():
 		_check_remote_player_contacts()
 
 	if not _race_finished and _player_lap >= 1 and not _car.in_pit_stop and not bool(player_state["on_pit_lane"]):
@@ -2395,8 +2400,14 @@ static func is_car_box_overlap(fwd_sep: float, lat_sep: float) -> bool:
 	return absf(fwd_sep) < 4.15 and absf(lat_sep) < 1.62
 
 
+func _are_car_collisions_enabled() -> bool:
+	if _config == null:
+		return true
+	return bool(_config.mp_rules.get("collisions_enabled", true))
+
+
 func _check_bot_contact_with_player(player_state: Dictionary) -> void:
-	if _is_mp and not bool(_config.mp_rules.get("collisions_enabled", true)):
+	if not _are_car_collisions_enabled():
 		return
 	if _total_race_time < 3.0 or _car == null or _track == null:
 		return
@@ -2430,6 +2441,8 @@ func _check_bot_contact_with_player(player_state: Dictionary) -> void:
 
 
 func _on_ai_contact(ai_driver: Node, speed_mps: float) -> void:
+	if not _are_car_collisions_enabled():
+		return
 	if speed_mps < 11.0 or not (ai_driver is AIDriver):
 		return
 	_cam_impact_trauma = clampf(_cam_impact_trauma + clampf(speed_mps / 36.0, 0.20, 0.85), 0.0, 1.0)
@@ -2532,14 +2545,27 @@ func _show_radio(
 		AudioManager.play_sfx("res://assets/audio/sfx/radio_beep_in.wav")
 
 
+static func compute_reset_transform(track: TrackBuilder, car_pos: Vector3, in_pit_stop: bool, pit_limiter_active: bool = false) -> Dictionary:
+	if track == null or in_pit_stop:
+		return {"blocked": true, "on_pit": true, "xf": Transform3D.IDENTITY}
+	var prog := track.get_progress_at(car_pos)
+	var in_pit := pit_limiter_active or track.is_in_pit_corridor(car_pos)
+	if in_pit:
+		return {"blocked": false, "on_pit": true, "xf": track.get_pit_reset_transform(prog)}
+	var xf := track.get_transform_at_progress(prog)
+	xf.origin.y = 0.25
+	return {"blocked": false, "on_pit": false, "xf": xf}
+
+
 func _reset_car_on_track() -> void:
 	if _car == null or _track == null:
 		return
-	var prog := _track.get_progress_at(_car.global_position)
-	var xf := _track.get_transform_at_progress(prog)
-	xf.origin.y = 0.25
-	_car.global_transform = xf
+	var res := compute_reset_transform(_track, _car.global_position, _car.in_pit_stop, _car.pit_limiter_active)
+	if bool(res["blocked"]):
+		return
+	_car.global_transform = res["xf"] as Transform3D
 	_car.velocity = Vector3.ZERO
+	_car.pit_limiter_active = bool(res["on_pit"])
 	_car.reset_physics_interpolation()
 
 
@@ -2938,7 +2964,8 @@ func _simulate_remaining_race_and_finalize() -> void:
 		for bot: AIDriver in _ai_drivers:
 			if is_instance_valid(bot) and not bot.finished:
 				bot.step_ai(dt, _weather.track_wetness, _weather.is_raining, _car.global_position, _ai_drivers, {})
-		AIDriver.resolve_bot_overlaps(_ai_drivers, _track)
+		if _are_car_collisions_enabled():
+			AIDriver.resolve_bot_overlaps(_ai_drivers, _track)
 	_finalize_story_race_results()
 
 
@@ -3367,6 +3394,7 @@ func _spawn_multiplayer_grid() -> void:
 			bot.place_on_grid(slot)
 			bot.set_controls_locked(true)
 			bot.call("_set_collider_enabled", false)
+			bot.ghost_mode = not _are_car_collisions_enabled()
 			bot.lap_completed.connect(_on_ai_lap_completed)
 			_ai_drivers.append(bot)
 		else:
@@ -3476,7 +3504,7 @@ func _send_local_mp_state() -> void:
 
 
 func _check_remote_player_contacts() -> void:
-	if not bool(_config.mp_rules.get("collisions_enabled", true)):
+	if not _are_car_collisions_enabled():
 		return
 	if _total_race_time < 3.0 or _car == null:
 		return
@@ -3658,6 +3686,8 @@ func _on_mp_host_changed(new_host_id: int) -> void:
 		bot.lane_offset = _track.get_lateral_offset_at(rb.global_position)
 		bot.target_lane_offset = bot.lane_offset
 		bot.set_controls_locked(not _race_started)
+		bot.call("_set_collider_enabled", false)
+		bot.ghost_mode = not _are_car_collisions_enabled()
 		bot.lap_completed.connect(_on_ai_lap_completed)
 		_ai_drivers.append(bot)
 		rb.queue_free()

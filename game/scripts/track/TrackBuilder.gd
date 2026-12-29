@@ -2488,6 +2488,26 @@ func is_on_pit_lane(world_pos: Vector3) -> bool:
 	return get_lateral_offset_at(world_pos) > 9.2
 
 
+func is_in_pit_corridor(world_pos: Vector3) -> bool:
+	if is_on_pit_lane(world_pos):
+		return true
+	var t := get_progress_at(world_pos)
+	if not _in_wrapped_range(t, 0.905, 0.110):
+		return false
+	return get_lateral_offset_at(world_pos) > get_half_road_width() + 0.5
+
+
+func get_pit_reset_transform(progress_t: float) -> Transform3D:
+	var t := fposmod(progress_t, 1.0)
+	var xf := get_transform_at_progress(t)
+	var pit_x := PIT_FAST_LANE_X
+	if not _in_wrapped_range(t, 0.936, 0.084):
+		pit_x = (_pit_inner_x(t, _track_width * 0.5) + _pit_outer_x(t)) * 0.5
+	xf.origin += xf.basis.x * pit_x
+	xf.origin.y = 0.25
+	return xf
+
+
 func is_in_team_pit_box(world_pos: Vector3, team_id: String) -> bool:
 	if not is_on_pit_lane(world_pos):
 		return false

@@ -531,7 +531,8 @@ func _handle_server_message(msg: Dictionary) -> void:
 			_apply_lobby_state(msg)
 		"race_starting":
 			in_race = true
-			var cfg := build_race_config_from_start_payload(msg, my_peer_id)
+			var cfg := build_race_config_from_start_payload(msg, my_peer_id, mp_rules)
+			mp_rules = cfg.mp_rules.duplicate(true)
 			race_started.emit(cfg)
 		"state":
 			var pid := int(msg.get("peer_id", 0))
@@ -927,7 +928,7 @@ static func build_weather_plan_for_mode(weather_mode: String, laps: int) -> Dict
 	}
 
 
-static func build_race_config_from_start_payload(payload: Dictionary, local_peer_id: int) -> RaceConfig:
+static func build_race_config_from_start_payload(payload: Dictionary, local_peer_id: int, fallback_rules: Dictionary = {}) -> RaceConfig:
 	var cfg := RaceConfig.new()
 	var settings_v: Variant = payload.get("settings", {})
 	var settings: Dictionary = settings_v as Dictionary if (settings_v is Dictionary) else {}
@@ -973,11 +974,20 @@ static func build_race_config_from_start_payload(payload: Dictionary, local_peer
 		cfg.weather_plan = (raw_wp as Dictionary).duplicate(true)
 	else:
 		cfg.weather_plan = build_weather_plan_for_mode(str(settings.get("weather_mode", "dry")), cfg.laps)
-	var raw_rules: Variant = settings.get("mp_rules", cfg.weather_plan.get("mp_rules", {}))
-	if raw_rules is Dictionary and not (raw_rules as Dictionary).is_empty():
+	var raw_rules: Dictionary = {}
+	var s_rules: Variant = settings.get("mp_rules", null)
+	if s_rules is Dictionary and not (s_rules as Dictionary).is_empty():
+		raw_rules = s_rules as Dictionary
+	else:
+		var wp_rules: Variant = cfg.weather_plan.get("mp_rules", null)
+		if wp_rules is Dictionary and not (wp_rules as Dictionary).is_empty():
+			raw_rules = wp_rules as Dictionary
+		elif not fallback_rules.is_empty():
+			raw_rules = fallback_rules
+	if not raw_rules.is_empty():
 		for k: String in DEFAULT_MP_RULES.keys():
-			if (raw_rules as Dictionary).has(k):
-				cfg.mp_rules[k] = (raw_rules as Dictionary)[k]
+			if raw_rules.has(k):
+				cfg.mp_rules[k] = raw_rules[k]
 	var claps := int(cfg.mp_rules.get("custom_laps", 0))
 	if claps >= 1:
 		cfg.laps = clampi(claps, 1, 50)
