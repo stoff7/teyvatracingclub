@@ -3201,7 +3201,7 @@ func _test_ai_rebalance_stage2() -> void:
 	gs.set("car_upgrades", {"speed": 3, "downforce": 0, "tire_wear": 0, "ers_capacity": 0})
 	var r0_bonus: Dictionary = sm.call("get_ai_season_upgrade_bonus", "red_boar", 0) as Dictionary
 	_assert(
-		float(r0_bonus.get("speed", 0.0)) >= 0.70,
+		float(r0_bonus.get("speed", 0.0)) >= 0.40 and float(r0_bonus.get("speed", 0.0)) <= 0.50,
 		"AI Rebalance: career Round 0 AI mirrors player upgrades on tutututu (bonus=%.2f)" % float(r0_bonus.get("speed", 0.0))
 	)
 

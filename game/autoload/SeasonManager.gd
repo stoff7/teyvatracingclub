@@ -527,12 +527,12 @@ func get_ai_season_upgrade_bonus(team_id: String, round_idx: int) -> Dictionary:
 	var prog := clampf(float(round_idx) / 8.0, 0.0, 1.0)
 	var h := float(abs(team_id.hash()) % 100) / 100.0
 	var team_var := (h - 0.5) * 0.24 * prog
-	var mirror_scale := 0.35 if GameState.difficulty == "rookie" else (0.90 if GameState.difficulty == "tutututu" else 0.70)
+	var mirror_scale := 0.25 if GameState.difficulty == "rookie" else (0.50 if GameState.difficulty == "tutututu" else 0.40)
 	var p_upg: Dictionary = GameState.car_upgrades if GameState.in_career_mode else {}
-	var p_spd_b := float(p_upg.get("speed", 0)) * 0.30 * mirror_scale
-	var p_df_b := float(p_upg.get("downforce", 0)) * 0.30 * mirror_scale
-	var p_ers_b := float(p_upg.get("ers_capacity", 0)) * 0.35 * mirror_scale
-	var p_tire_b := float(p_upg.get("tire_wear", 0)) * 0.35 * mirror_scale
+	var p_spd_b := float(clampi(int(p_upg.get("speed", 0)), 0, 5)) * 0.30 * mirror_scale
+	var p_df_b := float(clampi(int(p_upg.get("downforce", 0)), 0, 5)) * 0.30 * mirror_scale
+	var p_ers_b := float(clampi(int(p_upg.get("ers_capacity", 0)), 0, 5)) * 0.35 * mirror_scale
+	var p_tire_b := float(clampi(int(p_upg.get("tire_wear", 0)), 0, 5)) * 0.35 * mirror_scale
 	return {
 		"speed": minf(1.38, maxf(1.28 * prog, p_spd_b) + team_var),
 		"downforce": minf(1.38, maxf(1.28 * prog, p_df_b) + team_var * 0.8),
@@ -548,10 +548,10 @@ func get_upgraded_team_dict(team: Dictionary, round_idx: int, is_teammate: bool 
 	var stats: Dictionary = (out.get("stats", {}) as Dictionary).duplicate()
 	if is_teammate:
 		var upg: Dictionary = GameState.car_upgrades
-		stats["speed"] = minf(11.5, float(stats.get("speed", 7)) + float(upg.get("speed", 0)) * 0.30)
-		stats["downforce"] = minf(11.5, float(stats.get("downforce", 7)) + float(upg.get("downforce", 0)) * 0.30)
-		stats["ers"] = minf(11.5, float(stats.get("ers", 7)) + float(upg.get("ers_capacity", 0)) * 0.35)
-		stats["tire_care"] = minf(11.5, float(stats.get("tire_care", 7)) + float(upg.get("tire_wear", 0)) * 0.35)
+		stats["speed"] = minf(11.5, float(stats.get("speed", 7)) + float(clampi(int(upg.get("speed", 0)), 0, 5)) * 0.30)
+		stats["downforce"] = minf(11.5, float(stats.get("downforce", 7)) + float(clampi(int(upg.get("downforce", 0)), 0, 5)) * 0.30)
+		stats["ers"] = minf(11.5, float(stats.get("ers", 7)) + float(clampi(int(upg.get("ers_capacity", 0)), 0, 5)) * 0.35)
+		stats["tire_care"] = minf(11.5, float(stats.get("tire_care", 7)) + float(clampi(int(upg.get("tire_wear", 0)), 0, 5)) * 0.35)
 	else:
 		var tid := str(out.get("id", ""))
 		var bonus := get_ai_season_upgrade_bonus(tid, round_idx)
