@@ -42,6 +42,7 @@ func _run_all() -> void:
 	_test_v122_visual_polish()
 	_test_v123_water_ai_drivatar()
 	_test_forward_plus_graphics_upgrade()
+	_test_stage2_visual_upgrade()
 	_test_scenes_load()
 
 	if _failures > 0:
@@ -1187,8 +1188,13 @@ func _test_phase_4d_visuals_and_hitboxes() -> void:
 	root.add_child(tb)
 	tb.build_from_track_id("mondstadt")
 	var road_mi := tb.get_node_or_null("GeneratedTrack/RoadMesh") as MeshInstance3D
-	var road_mat := road_mi.material_override as StandardMaterial3D if road_mi != null else null
-	_assert(road_mat != null and road_mat.albedo_texture != null, "TrackBuilder RoadMesh has procedural PBR albedo_texture")
+	var has_road_albedo := false
+	if road_mi != null:
+		if road_mi.material_override is StandardMaterial3D:
+			has_road_albedo = (road_mi.material_override as StandardMaterial3D).albedo_texture != null
+		elif road_mi.material_override is ShaderMaterial:
+			has_road_albedo = (road_mi.material_override as ShaderMaterial).get_shader_parameter("albedo_tex") != null
+	_assert(has_road_albedo, "TrackBuilder RoadMesh has procedural PBR albedo_texture")
 	var crowd := tb.get_node_or_null("GeneratedTrack/BiomeScenery/MainGrandstand/SpectatorCrowd")
 	var has_cw := tb.get_node_or_null("GeneratedTrack/CustomWorld") != null
 	_assert(crowd is MultiMeshInstance3D or has_cw, "MainGrandstand contains SpectatorCrowd or CustomWorld grandstands")
@@ -2725,8 +2731,7 @@ func _test_v122_visual_polish() -> void:
 	var tb_dry := TrackBuilder.new()
 	root.add_child(tb_dry)
 	tb_dry.build_from_track_id("sumeru_desert")
-	var road_mi := tb_dry.get_node_or_null("GeneratedTrack/RoadMesh") as MeshInstance3D
-	var road_mat := road_mi.material_override as StandardMaterial3D if road_mi != null else null
+	var road_mat := tb_dry.get("_road_mat") as StandardMaterial3D
 	var dry_col := road_mat.albedo_color if road_mat != null else Color.BLACK
 	var dry_rgh := road_mat.roughness if road_mat != null else -1.0
 	tb_dry.set_wetness_visual(0.0)
@@ -3012,11 +3017,11 @@ func _test_forward_plus_graphics_upgrade() -> void:
 	var gnd_mi := tb.get_node_or_null("GeneratedTrack/Ground/GroundMesh") as MeshInstance3D
 	var grid_mmi := tb.get_node_or_null("GeneratedTrack/StartGridMarkings") as MultiMeshInstance3D
 	var probe := tb.get_node_or_null("GeneratedTrack/StartGantry/StartStraightReflectionProbe") as ReflectionProbe
-	var road_mat := road_mi.material_override as StandardMaterial3D if road_mi != null else null
+	var road_mat := tb.get("_road_mat") as StandardMaterial3D
 	_assert(
 		road_mat != null
 		and road_mat.texture_filter == BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-		and road_mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		and road_mi != null and road_mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		and curb_mi != null and curb_mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		and gnd_mi != null and gnd_mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
 		"Forward+: RoadMesh uses anisotropic filtering and flat track meshes disable cast_shadow"
@@ -3059,6 +3064,106 @@ func _test_forward_plus_graphics_upgrade() -> void:
 	_assert(car_clearcoat_ok, "Forward+: F1CarVisual livery material enables clearcoat")
 	root.remove_child(vis)
 	vis.free()
+
+	gfx.call("from_dict", prev_state)
+	gfx.call("apply_all", false)
+
+
+func _test_stage2_visual_upgrade() -> void:
+	# 1. road_surface.gdshader loads cleanly
+	_assert(
+		ResourceLoader.exists("res://assets/shaders/road_surface.gdshader")
+		and (load("res://assets/shaders/road_surface.gdshader") is Shader),
+		"Stage2: road_surface.gdshader exists and loads as Shader"
+	)
+
+	# 2. GraphicsSettings keys for Stage 2
+	var gfx: Node = root.get_node_or_null("GraphicsSettings")
+	_assert(gfx != null, "Stage2: GraphicsSettings autoload present")
+	if gfx == null:
+		return
+	var prev_state: Dictionary = gfx.call("to_dict") as Dictionary
+	var low_cfg: Dictionary = gfx.call("get_preset_config", "low")
+	var med_cfg: Dictionary = gfx.call("get_preset_config", "medium")
+	var high_cfg: Dictionary = gfx.call("get_preset_config", "high")
+	_assert(
+		(not bool(low_cfg.get("road_shader", true)))
+		and is_zero_approx(float(low_cfg.get("camera_juice_scale", 1.0)))
+		and int(low_cfg.get("skidmark_max_segments", -1)) == 0
+		and bool(med_cfg.get("road_shader", false))
+		and bool(high_cfg.get("road_shader", false))
+		and int(high_cfg.get("skidmark_max_segments", 0)) >= 320,
+		"Stage2: GraphicsSettings presets expose road_shader, camera_juice_scale, skidmark_max_segments"
+	)
+
+	# 3. Road shader active on medium/high, StandardMaterial3D fallback on low, wetness uniform synced
+	var tb := TrackBuilder.new()
+	root.add_child(tb)
+	tb.build_from_track_id("mondstadt")
+	var road_mi := tb.get_node_or_null("GeneratedTrack/RoadMesh") as MeshInstance3D
+	tb.apply_graphics_settings(low_cfg)
+	var low_is_std := road_mi != null and road_mi.material_override is StandardMaterial3D
+	tb.apply_graphics_settings(high_cfg)
+	var high_is_sh := road_mi != null and road_mi.material_override is ShaderMaterial
+	var wc := WeatherController.new()
+	root.add_child(wc)
+	wc.track_wetness = 0.65
+	wc.apply_road_wetness(tb)
+	var wet_param := -1.0
+	if high_is_sh:
+		wet_param = float((road_mi.material_override as ShaderMaterial).get_shader_parameter("wetness"))
+	_assert(
+		low_is_std and high_is_sh and absf(wet_param - 0.65) < 0.01,
+		"Stage2: RoadMesh uses ShaderMaterial on high, falls back on low, syncs wetness (%.2f)" % wet_param
+	)
+	root.remove_child(wc)
+	wc.free()
+	root.remove_child(tb)
+	tb.free()
+
+	# 4. SkidmarkRibbon ring-buffer limit & low-preset disable
+	var skid := SkidmarkRibbon.new()
+	root.add_child(skid)
+	skid.configure(12)
+	for k: int in range(20):
+		var xf := Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -float(k) * 1.2))
+		skid.update_from_car(xf, 140.0, 8.5, 0.0, true, "asphalt", 0.0)
+	var capped_ok := skid.get_visible_segment_count() == 12
+	skid.configure(0)
+	var disabled_ok := skid.get_visible_segment_count() == 0
+	root.remove_child(skid)
+	skid.free()
+	_assert(capped_ok and disabled_ok, "Stage2: SkidmarkRibbon caps ring buffer at max_segments and hides at 0")
+
+	# 5. F1CarVisual rain-light HDR blink
+	var vis := F1CarVisual.new()
+	root.add_child(vis)
+	vis.set_rain_light_active(true)
+	var bl_mat := vis.get("_brake_light_mat") as StandardMaterial3D
+	var rain_peak := bl_mat.emission_energy_multiplier if bl_mat != null else 0.0
+	vis.set_rain_light_active(false)
+	var idle_e := bl_mat.emission_energy_multiplier if bl_mat != null else 0.0
+	root.remove_child(vis)
+	vis.free()
+	_assert(
+		rain_peak > 1.35 and idle_e < 1.0,
+		"Stage2: F1CarVisual rain-light peaks above HDR threshold (%.2f) and restores idle (%.2f)" % [rain_peak, idle_e]
+	)
+
+	# 6. TeamSelect showroom CoolRimLight & clearcoated ShowroomFloor
+	var ts_packed := load("res://scenes/menu/TeamSelect.tscn") as PackedScene
+	if ts_packed != null:
+		var ts_inst := ts_packed.instantiate()
+		root.add_child(ts_inst)
+		var cool_rim := ts_inst.find_child("CoolRimLight", true, false) as DirectionalLight3D
+		var sr_floor := ts_inst.find_child("ShowroomFloor", true, false) as MeshInstance3D
+		var sr_floor_mat := sr_floor.material_override as StandardMaterial3D if sr_floor != null else null
+		_assert(
+			cool_rim != null and sr_floor_mat != null and sr_floor_mat.clearcoat_enabled,
+			"Stage2: TeamSelect showroom has CoolRimLight and clearcoated ShowroomFloor"
+		)
+		root.remove_child(ts_inst)
+		ts_inst.free()
 
 	gfx.call("from_dict", prev_state)
 	gfx.call("apply_all", false)

@@ -27,6 +27,11 @@ var _ai_speed_profile: PackedFloat32Array = PackedFloat32Array()
 var _generated_root: Node3D
 var _road_mat: StandardMaterial3D
 var _pit_lane_mat: StandardMaterial3D
+var _road_mesh_inst: MeshInstance3D
+var _pit_mesh_inst: MeshInstance3D
+var _road_shader_mat: ShaderMaterial
+var _pit_shader_mat: ShaderMaterial
+var _current_wetness: float = 0.0
 var _base_asphalt_color: Color = Color(0.15, 0.16, 0.19)
 var _dry_road_color: Color = Color(0.15, 0.16, 0.19)
 var _dry_pit_color: Color = Color(0.13, 0.14, 0.17)
@@ -118,6 +123,12 @@ func apply_graphics_settings(cfg: Dictionary) -> void:
 	var use_hdri := bool(cfg.get("use_hdri_sky", true))
 	var volumetric_floodlights := bool(cfg.get("volumetric_floodlights", landmark_detail != "essential"))
 	var reflection_probes := bool(cfg.get("reflection_probes", false))
+	var use_road_shader := bool(cfg.get("road_shader", true))
+	if _road_mesh_inst != null and is_instance_valid(_road_mesh_inst):
+		_road_mesh_inst.material_override = _road_shader_mat if (use_road_shader and _road_shader_mat != null) else _road_mat
+	if _pit_mesh_inst != null and is_instance_valid(_pit_mesh_inst):
+		_pit_mesh_inst.material_override = _pit_shader_mat if (use_road_shader and _pit_shader_mat != null) else _pit_lane_mat
+	set_wetness_visual(_current_wetness)
 	_apply_graphics_recursive(_generated_root, foliage_density, crowd_density, clouds_mode, aurora_enabled, landmark_detail, landmark_cull_dist, landmark_shadows, use_hdri, volumetric_floodlights, reflection_probes)
 
 
@@ -557,6 +568,11 @@ func _spawn_landmark(
 
 func _clear_generated() -> void:
 	_animated_nodes.clear()
+	_road_mesh_inst = null
+	_pit_mesh_inst = null
+	_road_shader_mat = null
+	_pit_shader_mat = null
+	_current_wetness = 0.0
 	if _generated_root != null and is_instance_valid(_generated_root):
 		_generated_root.queue_free()
 	var old := get_node_or_null("GeneratedTrack")
@@ -933,6 +949,30 @@ func _build_road_curbs_and_barriers() -> void:
 	if asphalt_pbr.has("roughness"):
 		_pit_lane_mat.roughness_texture = asphalt_pbr["roughness"] as Texture2D
 		_pit_lane_mat.roughness = 1.0
+	_road_mesh_inst = _generated_root.get_node_or_null("RoadMesh") as MeshInstance3D
+	_pit_mesh_inst = _generated_root.get_node_or_null("PitLaneRoadMesh") as MeshInstance3D
+	var sky_tint := Color.from_string(str(track_config.get("sky_horizon", "#BAE6FD")), Color(0.65, 0.78, 0.92))
+	var rgh_tex: Texture2D = asphalt_pbr["roughness"] if asphalt_pbr.has("roughness") else null
+	_road_shader_mat = TrackMaterialLibrary.create_road_shader_material(
+		road_col,
+		_dry_road_roughness,
+		asphalt_alb,
+		asphalt_nrm,
+		_road_mat.normal_scale,
+		rgh_tex,
+		sky_tint,
+		false
+	)
+	_pit_shader_mat = TrackMaterialLibrary.create_road_shader_material(
+		pit_col,
+		_dry_pit_roughness,
+		asphalt_alb,
+		asphalt_nrm,
+		_pit_lane_mat.normal_scale,
+		rgh_tex,
+		sky_tint,
+		true
+	)
 
 	var runoff_inst := MeshInstance3D.new()
 	runoff_inst.name = "RunoffMesh"
@@ -2517,6 +2557,7 @@ func set_start_lights(lit_count: int, all_green: bool = false) -> void:
 
 func set_wetness_visual(wetness: float) -> void:
 	var w := clampf(wetness, 0.0, 1.0)
+	_current_wetness = w
 	if _road_mat != null:
 		_road_mat.albedo_color = _dry_road_color.lerp(_dry_road_color.darkened(0.58), w * 0.80)
 		_road_mat.roughness = lerpf(_dry_road_roughness, 0.16, w)
@@ -2531,6 +2572,10 @@ func set_wetness_visual(wetness: float) -> void:
 		_pit_lane_mat.clearcoat = w * 0.85
 		_pit_lane_mat.clearcoat_roughness = lerpf(0.35, 0.08, w)
 		_pit_lane_mat.metallic_specular = lerpf(0.50, 0.68, w)
+	if _road_shader_mat != null:
+		_road_shader_mat.set_shader_parameter("wetness", w)
+	if _pit_shader_mat != null:
+		_pit_shader_mat.set_shader_parameter("wetness", w)
 
 
 func _build_ai_speed_profile() -> void:

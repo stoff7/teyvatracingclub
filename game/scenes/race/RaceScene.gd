@@ -8,8 +8,24 @@ var _car: F1CarController
 var _weather: WeatherController
 var _sun: DirectionalLight3D
 var _base_sun_energy: float = 1.35
+const CAM_FOV_MIN: float = 64.0
+const CAM_FOV_MAX: float = 90.0
+const CAM_FOV_SPEED_BONUS_MAX: float = 4.5
+const CAM_FOV_BOOST_BONUS_MAX: float = 2.5
+const CAM_FOV_SMOOTH_RATE: float = 6.5
+const CAM_SHAKE_CURB_AMP: float = 0.032
+const CAM_SHAKE_BRAKE_AMP: float = 0.018
+const CAM_SHAKE_IMPACT_AMP: float = 0.14
+const CAM_SHAKE_DECAY_RATE: float = 3.2
+
 var _base_fog_density: float = 0.0
 var _cached_preset_cfg: Dictionary = {}
+var _skidmarks: SkidmarkRibbon = null
+var _cam_juice_fov: float = 68.0
+var _cam_juice_fov_init: bool = false
+var _cam_shake_time: float = 0.0
+var _cam_impact_trauma: float = 0.0
+var _last_rain_light_on: bool = false
 var _env: Environment
 var _rain_particles: CPUParticles3D
 var _biome_particles: CPUParticles3D
@@ -313,9 +329,14 @@ func _apply_graphics_settings() -> void:
 		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	if _weather != null:
 		_weather.apply_environment_wetness(_env, preset_cfg, _base_fog_density)
+		if _track != null:
+			_weather.apply_road_wetness(_track)
 	_apply_track_color_grade(preset_cfg)
 	if _car != null:
 		_car.apply_graphics_settings(preset_cfg)
+		_enhance_car_particles(preset_cfg)
+	if _skidmarks != null:
+		_skidmarks.configure(int(preset_cfg.get("skidmark_max_segments", 180)))
 	var show_contact := bool(preset_cfg.get("contact_shadows", true))
 	for ai: AIDriver in _ai_drivers:
 		if ai != null and ai.car_visual != null:
@@ -510,13 +531,18 @@ func _build_3d_world() -> void:
 	var drop_mesh := BoxMesh.new()
 	drop_mesh.size = Vector3(0.03, 0.55, 0.03)
 	var drop_mat := StandardMaterial3D.new()
-	drop_mat.albedo_color = Color(0.75, 0.88, 1.0, 0.65)
+	drop_mat.albedo_color = Color(0.80, 0.90, 1.0, 0.72)
 	drop_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	drop_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	drop_mesh.material = drop_mat
 	_rain_particles.mesh = drop_mesh
 	_rain_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rain_particles.position = Vector3(0, 10.0, -4.0)
 	_car.add_child(_rain_particles)
+
+	_skidmarks = SkidmarkRibbon.new()
+	_skidmarks.name = "SkidmarkRibbon"
+	add_child(_skidmarks)
 
 	_setup_biome_particles(str(cfg_t.get("biome", _config.track_id)))
 
@@ -1551,10 +1577,25 @@ func _process(delta: float) -> void:
 	# Погода и визуальный дождь
 	_weather.update_weather(delta)
 	_car.track_wetness = _weather.track_wetness
-	_track.set_wetness_visual(_weather.track_wetness)
+	_weather.apply_road_wetness(_track)
 	if _cached_preset_cfg.is_empty():
 		_cached_preset_cfg = GraphicsSettings.get_preset_config()
 	_weather.apply_environment_wetness(_env, _cached_preset_cfg, _base_fog_density)
+	var wet_light := _weather.is_raining or _weather.track_wetness > 0.15
+	if wet_light != _last_rain_light_on:
+		_last_rain_light_on = wet_light
+		_sync_all_rain_lights(wet_light)
+	if _skidmarks != null and _car != null and not _car.in_pit_stop and not _race_finished:
+		_skidmarks.update_from_car(
+			_car.global_transform,
+			_car.speed_kmh,
+			_car.track_lat_vel,
+			_car.brake_val,
+			_car.assist_abs,
+			_car.current_surface,
+			_weather.track_wetness
+		)
+	_update_camera_juice(delta)
 	if _sun != null:
 		_sun.light_energy = lerpf(_base_sun_energy, _base_sun_energy * 0.52, _weather.track_wetness)
 	AudioManager.update_loop_sfx("rain", "res://assets/audio/sfx/rain_loop.wav", _weather.track_wetness * 0.65)
@@ -2225,8 +2266,9 @@ func _on_rain_state_changed(is_raining: bool) -> void:
 		NetworkManager.send_race_event("weather_change", {"is_raining": is_raining})
 
 
-func _on_car_impact(node_id: String, state: String, _speed_mps: float) -> void:
+func _on_car_impact(node_id: String, state: String, speed_mps: float) -> void:
 	_had_crash = true
+	_cam_impact_trauma = clampf(_cam_impact_trauma + clampf(speed_mps / 36.0, 0.25, 0.95), 0.0, 1.0)
 	var part_ru := DamageSystem.get_node_label_ru(node_id)
 	var eng := str(_team.get("engineer", "Инженер")).to_upper()
 	if state == "critical":
@@ -2235,6 +2277,101 @@ func _on_car_impact(node_id: String, state: String, _speed_mps: float) -> void:
 	elif state == "warning":
 		AudioManager.play_sfx("res://assets/audio/sfx/damage_alarm.wav", -5.0)
 		_show_radio("ИНЖЕНЕР %s" % eng, "Урон узла: %s (жёлтый статус)." % part_ru, 3.6, "dmg_warning_%s" % node_id, "engineer", "dmg_warning")
+
+
+func _enhance_car_particles(preset_cfg: Dictionary) -> void:
+	if _car == null:
+		return
+	var mode := str(preset_cfg.get("racing_particles", "full"))
+	if mode == "off":
+		return
+	var is_full := (mode == "full")
+	var spark := _car.get_node_or_null("SparkParticles") as CPUParticles3D
+	if spark != null and spark.mesh is BoxMesh:
+		var s_mat := (spark.mesh as BoxMesh).material as StandardMaterial3D
+		if s_mat != null:
+			s_mat.albedo_color = Color(1.0, 0.88, 0.45)
+			s_mat.emission_enabled = true
+			s_mat.emission = Color(1.0, 0.65, 0.18)
+			s_mat.emission_energy_multiplier = 3.2 if is_full else 2.4
+		spark.scale_amount_min = 0.9
+		spark.scale_amount_max = 1.35
+	var spray := _car.get_node_or_null("RainSprayParticles") as CPUParticles3D
+	if spray != null and spray.mesh is QuadMesh:
+		var w_mat := (spray.mesh as QuadMesh).material as StandardMaterial3D
+		if w_mat != null:
+			w_mat.albedo_color = Color(0.86, 0.92, 0.98, 0.44 if is_full else 0.38)
+		spray.scale_amount_max = 1.15 if is_full else 0.95
+	var smoke := _car.get_node_or_null("TireSmokeParticles") as CPUParticles3D
+	if smoke != null and smoke.mesh is QuadMesh:
+		var k_mat := (smoke.mesh as QuadMesh).material as StandardMaterial3D
+		if k_mat != null:
+			k_mat.albedo_color = Color(0.90, 0.91, 0.94, 0.38 if is_full else 0.32)
+
+
+func _sync_all_rain_lights(active: bool) -> void:
+	if _car != null and _car.car_visual != null:
+		_car.car_visual.set_rain_light_active(active)
+	for bot: AIDriver in _ai_drivers:
+		if bot != null and bot.car_visual != null:
+			bot.car_visual.set_rain_light_active(active)
+	for p_var: Variant in _remote_players.values():
+		var rp := p_var as RemoteCarProxy
+		if rp != null and rp.car_visual != null:
+			rp.car_visual.set_rain_light_active(active)
+
+
+func _update_camera_juice(delta: float) -> void:
+	if _car == null or _car.camera == null:
+		return
+	var cam := _car.camera
+	var juice_scale := clampf(float(_cached_preset_cfg.get("camera_juice_scale", 1.0)), 0.0, 1.0)
+	if juice_scale <= 0.001 or _in_start_cutscene or _car.looking_back or _car.in_pit_stop or _race_finished:
+		cam.h_offset = 0.0
+		cam.v_offset = 0.0
+		_cam_impact_trauma = maxf(0.0, _cam_impact_trauma - delta * CAM_SHAKE_DECAY_RATE)
+		return
+
+	# Плавный динамический FOV (с жёстким ограничением, чтобы не укачивало)
+	var spd_norm := clampf(_car.speed_kmh / 330.0, 0.0, 1.0)
+	var boost_bonus := 0.0
+	if _car.drs_active:
+		boost_bonus += CAM_FOV_BOOST_BONUS_MAX * 0.45
+	if _car.ers_active:
+		boost_bonus += CAM_FOV_BOOST_BONUS_MAX * 0.55
+	var desired_fov := clampf(
+		cam.fov + (spd_norm * CAM_FOV_SPEED_BONUS_MAX + boost_bonus) * 0.18 * juice_scale,
+		CAM_FOV_MIN,
+		CAM_FOV_MAX
+	)
+	if not _cam_juice_fov_init:
+		_cam_juice_fov = cam.fov
+		_cam_juice_fov_init = true
+	var fov_k := 1.0 - exp(-CAM_FOV_SMOOTH_RATE * delta)
+	_cam_juice_fov = lerpf(_cam_juice_fov, desired_fov, fov_k)
+	cam.fov = clampf(_cam_juice_fov, CAM_FOV_MIN, CAM_FOV_MAX)
+
+	# Аккуратная микротряска (затухающий шум) на поребриках, торможении и ударах
+	_cam_shake_time += delta
+	_cam_impact_trauma = maxf(0.0, _cam_impact_trauma - delta * CAM_SHAKE_DECAY_RATE)
+	var curb_amp := 0.0
+	if (_car.current_surface == "curb" or _car.current_surface == "gravel") and _car.speed_kmh > 30.0:
+		curb_amp = CAM_SHAKE_CURB_AMP * clampf(_car.speed_kmh / 180.0, 0.25, 1.0)
+		if _car.current_surface == "gravel":
+			curb_amp *= 1.45
+	var brake_amp := 0.0
+	if _car.brake_val > 0.65 and _car.speed_kmh > 90.0:
+		brake_amp = CAM_SHAKE_BRAKE_AMP * ((_car.brake_val - 0.65) / 0.35)
+	var impact_amp := _cam_impact_trauma * _cam_impact_trauma * CAM_SHAKE_IMPACT_AMP
+	var total_amp := (curb_amp + brake_amp + impact_amp) * juice_scale
+	if total_amp > 0.0005:
+		var nx := sin(_cam_shake_time * 43.0) * 0.6 + sin(_cam_shake_time * 79.0 + 1.3) * 0.4
+		var ny := cos(_cam_shake_time * 37.0 + 0.7) * 0.6 + sin(_cam_shake_time * 67.0 + 2.1) * 0.4
+		cam.h_offset = nx * total_amp
+		cam.v_offset = ny * total_amp * 0.78
+	else:
+		cam.h_offset = lerpf(cam.h_offset, 0.0, minf(1.0, delta * 18.0))
+		cam.v_offset = lerpf(cam.v_offset, 0.0, minf(1.0, delta * 18.0))
 
 
 func _check_overtake_whoosh() -> void:
@@ -2295,6 +2432,7 @@ func _check_bot_contact_with_player(player_state: Dictionary) -> void:
 func _on_ai_contact(ai_driver: Node, speed_mps: float) -> void:
 	if speed_mps < 11.0 or not (ai_driver is AIDriver):
 		return
+	_cam_impact_trauma = clampf(_cam_impact_trauma + clampf(speed_mps / 36.0, 0.20, 0.85), 0.0, 1.0)
 	var now_ms := Time.get_ticks_msec()
 	if (now_ms - _last_ai_contact_ms) < 2200:
 		return
@@ -2351,6 +2489,7 @@ func _on_ai_contact(ai_driver: Node, speed_mps: float) -> void:
 
 
 func _on_camera_changed(mode_name: String) -> void:
+	_cam_juice_fov_init = false
 	var ru_name := mode_name
 	match mode_name.to_lower():
 		"chase":

@@ -14,6 +14,7 @@ var track_wetness: float = 0.0
 var is_raining: bool = false
 var forecast_rain_pct: int = 5
 var last_warning_voice_id: String = ""
+var wetness_visual_scale: float = 1.0
 
 var _warned_upcoming: bool = false
 var _warned_fake_done: bool = false
@@ -102,3 +103,9 @@ func apply_environment_wetness(env: Environment, preset_cfg: Dictionary, base_fo
 		env.ssr_depth_tolerance = 0.25
 	if base_fog_density >= 0.0:
 		env.fog_density = lerpf(base_fog_density, base_fog_density * 1.85 + 0.00035, w)
+
+
+func apply_road_wetness(track: TrackBuilder) -> void:
+	if track == null:
+		return
+	track.set_wetness_visual(clampf(track_wetness * wetness_visual_scale, 0.0, 1.0))

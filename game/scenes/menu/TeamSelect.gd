@@ -570,6 +570,11 @@ func _build_3d_showroom(stage_wrap: Control) -> void:
 	_showroom_env.glow_intensity = 0.42
 	_showroom_env.glow_hdr_threshold = 1.25
 	_showroom_env.ssao_enabled = bool(sr_cfg.get("ssao", false))
+	_showroom_env.ssr_enabled = bool(sr_cfg.get("ssr", false))
+	_showroom_env.ssr_max_steps = 40
+	_showroom_env.ssr_fade_in = 0.12
+	_showroom_env.ssr_fade_out = 1.8
+	_showroom_env.ssr_depth_tolerance = 0.25
 	_showroom_env.fog_enabled = true
 	_showroom_env.fog_light_color = Color(0.05, 0.08, 0.14)
 	_showroom_env.fog_density = 0.025
@@ -583,7 +588,7 @@ func _build_3d_showroom(stage_wrap: Control) -> void:
 	sr_probe.position = Vector3(0.0, 3.0, 0.0)
 	sr_probe.enable_shadows = false
 	sr_probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
-	sr_probe.intensity = 0.90
+	sr_probe.intensity = 1.05
 	_showroom_vp.add_child(sr_probe)
 
 	# Студийный 3-точечный свет + верхний софтбокс
@@ -594,10 +599,20 @@ func _build_3d_showroom(stage_wrap: Control) -> void:
 	_showroom_vp.add_child(_showroom_key_light)
 
 	var rim_light := DirectionalLight3D.new()
-	rim_light.rotation_degrees = Vector3(-16.0, -148.0, 0.0)
-	rim_light.light_color = TRCTheme.GOLD_BRIGHT
-	rim_light.light_energy = 1.35
+	rim_light.name = "WarmRimLight"
+	rim_light.rotation_degrees = Vector3(-14.0, -142.0, 0.0)
+	rim_light.light_color = Color(1.0, 0.88, 0.66)
+	rim_light.light_energy = 1.55
+	rim_light.shadow_enabled = false
 	_showroom_vp.add_child(rim_light)
+
+	var cool_rim_light := DirectionalLight3D.new()
+	cool_rim_light.name = "CoolRimLight"
+	cool_rim_light.rotation_degrees = Vector3(-12.0, 138.0, 0.0)
+	cool_rim_light.light_color = Color(0.68, 0.86, 1.0)
+	cool_rim_light.light_energy = 1.35
+	cool_rim_light.shadow_enabled = false
+	_showroom_vp.add_child(cool_rim_light)
 
 	_spot_light = SpotLight3D.new()
 	_spot_light.position = Vector3(0.0, 5.8, 0.2)
@@ -625,9 +640,13 @@ func _build_3d_showroom(stage_wrap: Control) -> void:
 	floor_mi.mesh = floor_mesh
 	floor_mi.position = Vector3(0.0, -0.10, 0.0)
 	var floor_mat := StandardMaterial3D.new()
-	floor_mat.albedo_color = Color(0.032, 0.042, 0.068)
-	floor_mat.metallic = 0.45
-	floor_mat.roughness = 0.18
+	floor_mat.albedo_color = Color(0.028, 0.038, 0.062)
+	floor_mat.metallic = 0.58
+	floor_mat.roughness = 0.11
+	floor_mat.metallic_specular = 0.75
+	floor_mat.clearcoat_enabled = true
+	floor_mat.clearcoat = 0.92
+	floor_mat.clearcoat_roughness = 0.06
 	floor_mi.material_override = floor_mat
 	floor_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_showroom_vp.add_child(floor_mi)
@@ -651,7 +670,10 @@ func _build_3d_showroom(stage_wrap: Control) -> void:
 	var base_mat := StandardMaterial3D.new()
 	base_mat.albedo_color = Color(0.05, 0.07, 0.11)
 	base_mat.metallic = 0.80
-	base_mat.roughness = 0.16
+	base_mat.roughness = 0.12
+	base_mat.clearcoat_enabled = true
+	base_mat.clearcoat = 0.85
+	base_mat.clearcoat_roughness = 0.08
 	var podium := MeshInstance3D.new()
 	podium.mesh = disc_mesh
 	podium.material_override = base_mat

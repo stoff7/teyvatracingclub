@@ -709,3 +709,47 @@ static func get_catch_fence_material() -> StandardMaterial3D:
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_cache[key] = mat
 	return mat
+
+
+static func create_road_shader_material(
+	base_color: Color,
+	dry_roughness: float,
+	albedo_tex: Texture2D,
+	normal_tex: Texture2D,
+	normal_strength: float,
+	roughness_tex: Texture2D,
+	sky_tint: Color,
+	is_pit: bool = false
+) -> ShaderMaterial:
+	var sh_path := "res://assets/shaders/road_surface.gdshader"
+	if not ResourceLoader.exists(sh_path):
+		return null
+	var sh := load(sh_path) as Shader
+	if sh == null:
+		return null
+
+	var sm := ShaderMaterial.new()
+	sm.shader = sh
+	sm.set_shader_parameter("albedo_color", base_color)
+	sm.set_shader_parameter("dry_roughness", clampf(dry_roughness, 0.1, 1.0))
+	sm.set_shader_parameter("normal_strength", normal_strength)
+	sm.set_shader_parameter("wetness", 0.0)
+	sm.set_shader_parameter("wet_sky_tint", sky_tint)
+	sm.set_shader_parameter("rubber_line_strength", 0.10 if is_pit else 0.24)
+	sm.set_shader_parameter("dust_edge_strength", 0.08 if is_pit else 0.14)
+	if albedo_tex != null:
+		sm.set_shader_parameter("albedo_tex", albedo_tex)
+		sm.set_shader_parameter("has_albedo_tex", true)
+	else:
+		sm.set_shader_parameter("has_albedo_tex", false)
+	if normal_tex != null:
+		sm.set_shader_parameter("normal_tex", normal_tex)
+		sm.set_shader_parameter("has_normal_tex", true)
+	else:
+		sm.set_shader_parameter("has_normal_tex", false)
+	if roughness_tex != null:
+		sm.set_shader_parameter("roughness_tex", roughness_tex)
+		sm.set_shader_parameter("has_roughness_tex", true)
+	else:
+		sm.set_shader_parameter("has_roughness_tex", false)
+	return sm

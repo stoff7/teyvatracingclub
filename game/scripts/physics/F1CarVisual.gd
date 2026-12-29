@@ -22,7 +22,15 @@ var _primary_mat: StandardMaterial3D
 var _secondary_mat: StandardMaterial3D
 var _accent_mat: StandardMaterial3D
 var _tire_ring_mat: StandardMaterial3D
+const RAIN_LIGHT_BLINK_HZ: float = 4.0
+const RAIN_LIGHT_PEAK_ENERGY: float = 4.2
+const BRAKE_LIGHT_ENERGY: float = 3.6
+const IDLE_LIGHT_ENERGY: float = 0.45
+
 var _compound: String = "medium"
+var _rain_light_active: bool = false
+var _rain_light_phase: float = 0.0
+var _last_braking: bool = false
 
 var _glb_primary_mats: Array[StandardMaterial3D] = []
 var _glb_secondary_mats: Array[StandardMaterial3D] = []
@@ -35,6 +43,35 @@ var _contact_shadow: MeshInstance3D = null
 
 func _ready() -> void:
 	_build_visual()
+
+
+func _process(delta: float) -> void:
+	if not _rain_light_active or _brake_light_mat == null:
+		return
+	_rain_light_phase = wrapf(_rain_light_phase + delta, 0.0, 100.0)
+	_apply_rear_light_energy()
+
+
+func set_rain_light_active(active: bool) -> void:
+	if _rain_light_active == active:
+		return
+	_rain_light_active = active
+	if not active:
+		_rain_light_phase = 0.0
+	_apply_rear_light_energy()
+
+
+func _apply_rear_light_energy() -> void:
+	if _brake_light_mat == null:
+		return
+	_brake_light_mat.emission_enabled = true
+	_brake_light_mat.emission = Color(1.0, 0.06, 0.05)
+	if _rain_light_active:
+		var on_cycle := fposmod(_rain_light_phase * RAIN_LIGHT_BLINK_HZ, 1.0) < 0.55
+		var rain_e := RAIN_LIGHT_PEAK_ENERGY if on_cycle else 0.25
+		_brake_light_mat.emission_energy_multiplier = maxf(BRAKE_LIGHT_ENERGY if _last_braking else 0.0, rain_e)
+	else:
+		_brake_light_mat.emission_energy_multiplier = BRAKE_LIGHT_ENERGY if _last_braking else IDLE_LIGHT_ENERGY
 
 
 func _build_visual() -> void:
@@ -685,5 +722,5 @@ func update_visuals(delta: float, forward_speed: float, steer_input: float, brak
 		var target_pitch := -0.45 if drs_open else 0.0
 		_drs_flap.rotation.x = lerpf(_drs_flap.rotation.x, target_pitch, clampf(delta * 16.0, 0.0, 1.0))
 
-	if _brake_light_mat != null:
-		_brake_light_mat.emission_energy_multiplier = 3.4 if braking else 0.45
+	_last_braking = braking
+	_apply_rear_light_energy()
