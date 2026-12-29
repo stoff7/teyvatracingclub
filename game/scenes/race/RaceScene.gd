@@ -1898,6 +1898,12 @@ func _update_lap_tracking() -> void:
 					_weather.on_lap_changed(_mp_max_leader_lap)
 			if _player_lap == 2:
 				_show_radio("ПИТ-УОЛЛ", "DRS активирован! Используй [E] в зелёных зонах в пределах 1.5с за соперником.", 4.0, "drs_enabled")
+			elif (
+				_is_two_compound_rule_active()
+				and (_player_lap == _config.laps - 1 or (_config.laps == 3 and _player_lap == _config.laps))
+				and TireSystem.is_two_compound_rule_violated(_car.tire_system.compounds_used, true, _config.laps)
+			):
+				_show_radio("ИНЖЕНЕР %s" % str(_team.get("engineer", "Команды")).to_upper(), "Напоминание: правило 2 типов шин! Заезжай в боксы [P] и поставь другой комплект, иначе +30с!", 5.0, "two_compound_warn")
 
 	_player_total_progress = (prog - 1.0) if _player_lap == 0 else (float(_player_lap - 1) + prog)
 	_prev_progress = prog
@@ -2434,10 +2440,22 @@ func _on_replay_for_chocolate() -> void:
 	SceneRouter.reload_current_race()
 
 
+func _is_two_compound_rule_active() -> bool:
+	if _config == null or _config.session_type != "race" or _config.laps < 3:
+		return false
+	if _is_mp:
+		return bool(_config.mp_rules.get("mandatory_two_compounds", true))
+	return true
+
+
 func _finish_race() -> void:
 	if _race_finished:
 		return
 	_race_finished = true
+	if _is_two_compound_rule_active() and TireSystem.is_two_compound_rule_violated(_car.tire_system.compounds_used, true, _config.laps):
+		_player_penalties_sec += 30
+		AudioManager.play_sfx("res://assets/audio/sfx/penalty_gavel.wav", -2.0)
+		_show_radio("СТЮАРД НЁВИЛЛЕТ", "Штраф +30с: нарушено правило 2 разных типов шин!", 5.0, "steward_two_compound_penalty", "steward")
 	_player_finish_time = _total_race_time + float(_player_penalties_sec)
 	_mp_paused = false
 	_pause_overlay.visible = false

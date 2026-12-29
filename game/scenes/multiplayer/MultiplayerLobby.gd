@@ -34,6 +34,7 @@ var _bot_count_spin: SpinBox
 var _bot_auto_btn: Button
 var _grid_total_lbl: Label
 var _drs_rule_check: CheckButton
+var _two_compounds_check: CheckButton
 var _wear_buttons: Dictionary = {}
 var _ers_buttons: Dictionary = {}
 var _player_count_badge: Label
@@ -783,6 +784,12 @@ func _build_in_room_panel(parent: Control) -> void:
 	_drs_rule_check.toggled.connect(func(on: bool) -> void: _on_host_rule_changed({"drs_enabled": on}))
 	r_box.add_child(_drs_rule_check)
 
+	_two_compounds_check = CheckButton.new()
+	_two_compounds_check.text = "Правило 2 типов шин (+30с)"
+	_two_compounds_check.add_theme_font_size_override("font_size", 14)
+	_two_compounds_check.toggled.connect(func(on: bool) -> void: _on_host_rule_changed({"mandatory_two_compounds": on}))
+	r_box.add_child(_two_compounds_check)
+
 	var wear_hdr := Label.new()
 	wear_hdr.text = "Износ шин"
 	wear_hdr.add_theme_font_size_override("font_size", 13)
@@ -1122,6 +1129,9 @@ func _refresh_lobby_view() -> void:
 	if _drs_rule_check != null:
 		_drs_rule_check.button_pressed = bool(rules.get("drs_enabled", true))
 		_drs_rule_check.disabled = not NetworkManager.is_host
+	if _two_compounds_check != null:
+		_two_compounds_check.button_pressed = bool(rules.get("mandatory_two_compounds", true))
+		_two_compounds_check.disabled = not NetworkManager.is_host
 	_syncing_ui = false
 	if _bot_auto_btn != null:
 		_bot_auto_btn.disabled = not NetworkManager.is_host

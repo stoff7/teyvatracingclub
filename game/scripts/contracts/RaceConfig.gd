@@ -44,6 +44,7 @@ var mp_rules: Dictionary = {
 	"bots_enabled": true,
 	"custom_laps": 0,
 	"bot_count": -1,
+	"mandatory_two_compounds": true,
 }
 
 

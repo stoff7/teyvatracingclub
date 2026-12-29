@@ -2929,3 +2929,11 @@ func _test_v123_water_ai_drivatar() -> void:
 		"roster": roster_3bots,
 	}, 1)
 	_assert(custom_lap_cfg.laps == 25, "v131: custom_laps=25 overrides cfg.laps cleanly (got %d)" % custom_lap_cfg.laps)
+	_assert(
+		TireSystem.is_two_compound_rule_violated(["medium"], true, 5)
+		and not TireSystem.is_two_compound_rule_violated(["medium", "hard"], true, 5)
+		and not TireSystem.is_two_compound_rule_violated(["medium", "inter"], true, 5)
+		and not TireSystem.is_two_compound_rule_violated(["medium"], false, 5)
+		and not TireSystem.is_two_compound_rule_violated(["medium"], true, 2),
+		"v131: mandatory 2-compound tire rule enforces dry compounds, waives wet/disabled/<3 laps"
+	)

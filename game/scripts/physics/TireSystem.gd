@@ -67,6 +67,21 @@ func change_compound(new_compound: String) -> void:
 	compound_changed.emit(compound)
 
 
+static func is_two_compound_rule_violated(used: Array, rule_enabled: bool, total_laps: int) -> bool:
+	if not rule_enabled or total_laps < 3:
+		return false
+	for c_v: Variant in used:
+		var cs := str(c_v)
+		if cs == "inter" or cs == "wet":
+			return false
+	var unique_dry: Dictionary = {}
+	for c_v: Variant in used:
+		var cs := str(c_v)
+		if cs != "":
+			unique_dry[cs] = true
+	return unique_dry.size() < 2
+
+
 func update_wear(delta: float, speed_mps: float, steer_abs: float, braking: bool, track_wetness: float, tire_care_stat: float = 7.0) -> void:
 	if speed_mps < 4.0:
 		return
