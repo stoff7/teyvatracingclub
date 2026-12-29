@@ -2912,3 +2912,20 @@ func _test_v123_water_ai_drivatar() -> void:
 		and is_equal_approx(float(parsed_cfg.mp_rules.get("tire_wear_mult", 1.0)), 2.0),
 		"v131: build_race_config_from_start_payload extracts mp_rules from weather_plan"
 	)
+	var all_t: Array = gs.get_parent().get_node_or_null("/root/GameState").call("get_all_teams") if gs != null else []
+	var two_humans := [
+		{"peer_id": 1, "name": "Host", "team_id": "barbatos_williams", "compound": "soft"},
+		{"peer_id": 2, "name": "Guest", "team_id": "liyue_jade", "compound": "medium"},
+	]
+	var roster_3bots: Array = nm_script.call("build_multiplayer_roster", two_humans, all_t, true, 3)
+	var roster_cap10: Array = nm_script.call("build_multiplayer_roster", two_humans, all_t, true, 20)
+	_assert(
+		roster_3bots.size() == 5 and roster_cap10.size() == 10,
+		"v131: custom bot_count=3 gives 5 cars, bot_count=20 caps at 10"
+	)
+	var custom_lap_cfg: RaceConfig = nm_script.call("build_race_config_from_start_payload", {
+		"settings": {"track_id": "mondstadt", "laps": 5, "weather_mode": "dry", "difficulty": "racer"},
+		"weather_plan": {"mode": "dry", "mp_rules": {"custom_laps": 25}},
+		"roster": roster_3bots,
+	}, 1)
+	_assert(custom_lap_cfg.laps == 25, "v131: custom_laps=25 overrides cfg.laps cleanly (got %d)" % custom_lap_cfg.laps)

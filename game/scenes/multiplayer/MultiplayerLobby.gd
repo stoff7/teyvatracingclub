@@ -29,7 +29,10 @@ var _weather_buttons: Dictionary = {}
 var _diff_buttons: Dictionary = {}
 var _collisions_check: CheckButton
 var _invincible_check: CheckButton
-var _bots_check: CheckButton
+var _laps_spin: SpinBox
+var _bot_count_spin: SpinBox
+var _bot_auto_btn: Button
+var _grid_total_lbl: Label
 var _drs_rule_check: CheckButton
 var _wear_buttons: Dictionary = {}
 var _ers_buttons: Dictionary = {}
@@ -647,11 +650,30 @@ func _build_in_room_panel(parent: Control) -> void:
 	for l_cnt: int in [3, 5, 10, 12]:
 		var lbtn := Button.new()
 		lbtn.text = "%d" % l_cnt
-		lbtn.custom_minimum_size = Vector2(56, 32)
+		lbtn.custom_minimum_size = Vector2(46, 32)
 		lbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbtn.pressed.connect(func() -> void: _on_host_setting_changed({"laps": l_cnt}))
+		lbtn.pressed.connect(func() -> void:
+			_on_host_setting_changed({"laps": l_cnt})
+			_on_host_rule_changed({"custom_laps": l_cnt})
+		)
 		laps_row.add_child(lbtn)
 		_lap_buttons[l_cnt] = lbtn
+	_laps_spin = SpinBox.new()
+	_laps_spin.min_value = 1
+	_laps_spin.max_value = 50
+	_laps_spin.step = 1
+	_laps_spin.value = 5
+	_laps_spin.suffix = " кр."
+	_laps_spin.custom_minimum_size = Vector2(94, 32)
+	_laps_spin.value_changed.connect(func(v: float) -> void:
+		if _syncing_ui or not NetworkManager.is_host:
+			return
+		var iv := clampi(int(round(v)), 1, 50)
+		_on_host_rule_changed({"custom_laps": iv})
+		if iv >= 3 and iv <= 12:
+			_on_host_setting_changed({"laps": iv})
+	)
+	laps_row.add_child(_laps_spin)
 
 	var w_hdr := Label.new()
 	w_hdr.text = "Погода"
@@ -712,11 +734,48 @@ func _build_in_room_panel(parent: Control) -> void:
 	_invincible_check.toggled.connect(func(on: bool) -> void: _on_host_rule_changed({"invincible_car": on}))
 	r_box.add_child(_invincible_check)
 
-	_bots_check = CheckButton.new()
-	_bots_check.text = "ИИ-боты до 10 машин"
-	_bots_check.add_theme_font_size_override("font_size", 14)
-	_bots_check.toggled.connect(func(on: bool) -> void: _on_host_rule_changed({"bots_enabled": on}))
-	r_box.add_child(_bots_check)
+	var bc_hdr := Label.new()
+	bc_hdr.text = "Количество ИИ-ботов (решётка до 10)"
+	bc_hdr.add_theme_font_size_override("font_size", 13)
+	bc_hdr.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
+	r_box.add_child(bc_hdr)
+
+	var bc_row := HBoxContainer.new()
+	bc_row.add_theme_constant_override("separation", 6)
+	r_box.add_child(bc_row)
+	_bot_count_spin = SpinBox.new()
+	_bot_count_spin.min_value = 0
+	_bot_count_spin.max_value = 9
+	_bot_count_spin.step = 1
+	_bot_count_spin.value = 9
+	_bot_count_spin.custom_minimum_size = Vector2(88, 32)
+	_bot_count_spin.value_changed.connect(func(v: float) -> void:
+		if _syncing_ui or not NetworkManager.is_host:
+			return
+		var iv := clampi(int(round(v)), 0, 9)
+		_on_host_rule_changed({"bot_count": iv, "bots_enabled": iv > 0})
+	)
+	bc_row.add_child(_bot_count_spin)
+
+	var bc_zero := Button.new()
+	bc_zero.text = "0"
+	bc_zero.custom_minimum_size = Vector2(44, 32)
+	bc_zero.pressed.connect(func() -> void: _on_host_rule_changed({"bot_count": 0, "bots_enabled": false}))
+	bc_row.add_child(bc_zero)
+
+	_bot_auto_btn = Button.new()
+	_bot_auto_btn.text = "Авто (до 10)"
+	_bot_auto_btn.custom_minimum_size = Vector2(96, 32)
+	_bot_auto_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bot_auto_btn.pressed.connect(func() -> void: _on_host_rule_changed({"bot_count": -1, "bots_enabled": true}))
+	bc_row.add_child(_bot_auto_btn)
+
+	_grid_total_lbl = Label.new()
+	_grid_total_lbl.text = "10 / 10"
+	_grid_total_lbl.add_theme_font_size_override("font_size", 13)
+	_grid_total_lbl.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(_grid_total_lbl, TRCTheme.font_mono_bold())
+	bc_row.add_child(_grid_total_lbl)
 
 	_drs_rule_check = CheckButton.new()
 	_drs_rule_check.text = "DRS разрешён"
@@ -1023,35 +1082,52 @@ func _refresh_lobby_view() -> void:
 			break
 	_syncing_ui = false
 
+	var rules := NetworkManager.mp_rules
+	var eff_laps := int(rules.get("custom_laps", 0))
+	if eff_laps < 1:
+		eff_laps = cur_laps
 	_track_opt.disabled = not NetworkManager.is_host
 	for l_cnt: int in _lap_buttons.keys():
 		var lb := _lap_buttons[l_cnt] as Button
 		lb.disabled = not NetworkManager.is_host
-		TRCTheme.style_button(lb, ("primary" if (l_cnt == cur_laps) else "secondary"), 14)
+		TRCTheme.style_button(lb, ("primary" if (l_cnt == eff_laps) else "secondary"), 13)
 	for wid: String in _weather_buttons.keys():
 		var wb := _weather_buttons[wid] as Button
 		wb.disabled = not NetworkManager.is_host
-		TRCTheme.style_button(wb, ("primary" if (wid == cur_weather) else "secondary"), 14)
+		TRCTheme.style_button(wb, ("primary" if (wid == cur_weather) else "secondary"), 13)
 	for did: String in _diff_buttons.keys():
 		var db := _diff_buttons[did] as Button
 		db.disabled = not NetworkManager.is_host
 		TRCTheme.style_button(db, ("primary" if (did == cur_diff) else "secondary"), 13)
 
-	var rules := NetworkManager.mp_rules
+	var max_bots := maxi(0, 10 - players_list.size())
+	var raw_bc := int(rules.get("bot_count", -1))
+	var eff_bots := max_bots if raw_bc < 0 else clampi(raw_bc, 0, max_bots)
+	if not bool(rules.get("bots_enabled", true)):
+		eff_bots = 0
 	_syncing_ui = true
+	if _laps_spin != null:
+		_laps_spin.value = eff_laps
+		_laps_spin.editable = NetworkManager.is_host
+	if _bot_count_spin != null:
+		_bot_count_spin.max_value = max_bots
+		_bot_count_spin.value = eff_bots
+		_bot_count_spin.editable = NetworkManager.is_host
 	if _collisions_check != null:
 		_collisions_check.button_pressed = bool(rules.get("collisions_enabled", true))
 		_collisions_check.disabled = not NetworkManager.is_host
 	if _invincible_check != null:
 		_invincible_check.button_pressed = bool(rules.get("invincible_car", false))
 		_invincible_check.disabled = not NetworkManager.is_host
-	if _bots_check != null:
-		_bots_check.button_pressed = bool(rules.get("bots_enabled", true))
-		_bots_check.disabled = not NetworkManager.is_host
 	if _drs_rule_check != null:
 		_drs_rule_check.button_pressed = bool(rules.get("drs_enabled", true))
 		_drs_rule_check.disabled = not NetworkManager.is_host
 	_syncing_ui = false
+	if _bot_auto_btn != null:
+		_bot_auto_btn.disabled = not NetworkManager.is_host
+		TRCTheme.style_button(_bot_auto_btn, ("primary" if (raw_bc < 0 and bool(rules.get("bots_enabled", true))) else "secondary"), 12)
+	if _grid_total_lbl != null:
+		_grid_total_lbl.text = "%d / 10" % (players_list.size() + eff_bots)
 
 	var cur_wear := float(rules.get("tire_wear_mult", 1.0))
 	for wv: float in _wear_buttons.keys():

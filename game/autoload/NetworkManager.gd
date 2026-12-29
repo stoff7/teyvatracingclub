@@ -27,6 +27,8 @@ const DEFAULT_MP_RULES: Dictionary = {
 	"drs_enabled": true,
 	"ers_mode": "normal",
 	"bots_enabled": true,
+	"custom_laps": 0,
+	"bot_count": -1,
 }
 
 var is_online: bool = false
@@ -287,9 +289,11 @@ func set_player_ready(ready: bool, team_id: String = "", compound: String = "", 
 func request_start_race() -> void:
 	if not is_host or room_code == "":
 		return
-	var include_bots := bool(mp_rules.get("bots_enabled", true))
-	var roster := build_multiplayer_roster(players_ordered, GameState.get_all_teams(), include_bots)
-	var laps := int(lobby_settings.get("laps", 5))
+	var bc := int(mp_rules.get("bot_count", -1))
+	var include_bots := bool(mp_rules.get("bots_enabled", true)) and (bc != 0)
+	var roster := build_multiplayer_roster(players_ordered, GameState.get_all_teams(), include_bots, bc)
+	var claps := int(mp_rules.get("custom_laps", 0))
+	var laps := clampi(claps, 1, 50) if claps >= 1 else int(lobby_settings.get("laps", 5))
 	var wmode := str(lobby_settings.get("weather_mode", "dry"))
 	var weather_plan := build_weather_plan_for_mode(wmode, laps)
 	weather_plan["mp_rules"] = mp_rules.duplicate(true)
@@ -448,6 +452,8 @@ func update_mp_rules(patch: Dictionary) -> void:
 		if patch.has(k):
 			mp_rules[k] = patch[k]
 	mp_rules["tire_wear_mult"] = clampf(float(mp_rules.get("tire_wear_mult", 1.0)), 0.0, 2.0)
+	mp_rules["custom_laps"] = clampi(int(mp_rules.get("custom_laps", 0)), 0, 50)
+	mp_rules["bot_count"] = clampi(int(mp_rules.get("bot_count", -1)), -1, 9)
 	var em := str(mp_rules.get("ers_mode", "normal"))
 	if em != "normal" and em != "infinite":
 		mp_rules["ers_mode"] = "normal"
@@ -467,6 +473,8 @@ func _apply_mp_rules_sync(payload: Dictionary) -> void:
 		if payload.has(k):
 			mp_rules[k] = payload[k]
 	mp_rules["tire_wear_mult"] = clampf(float(mp_rules.get("tire_wear_mult", 1.0)), 0.0, 2.0)
+	mp_rules["custom_laps"] = clampi(int(mp_rules.get("custom_laps", 0)), 0, 50)
+	mp_rules["bot_count"] = clampi(int(mp_rules.get("bot_count", -1)), -1, 9)
 	mp_rules_changed.emit()
 	lobby_updated.emit()
 
@@ -805,7 +813,7 @@ static func _make_code(name_str: String) -> String:
 	return clean
 
 
-static func build_multiplayer_roster(players_list: Array, all_teams: Array, include_bots: bool = true) -> Array[Dictionary]:
+static func build_multiplayer_roster(players_list: Array, all_teams: Array, include_bots: bool = true, max_bots: int = -1) -> Array[Dictionary]:
 	var roster: Array[Dictionary] = []
 	var used_team_counts: Dictionary = {}
 	var slot_idx := 0
@@ -834,8 +842,9 @@ static func build_multiplayer_roster(players_list: Array, all_teams: Array, incl
 		slot_idx += 1
 
 	# Подбираем команды для оставшихся ботов (сначала свободные конюшни по силе, затем вторые болиды)
-	if not include_bots:
+	if not include_bots or max_bots == 0:
 		return roster
+	var target_total := 10 if max_bots < 0 else mini(10, roster.size() + max_bots)
 	var sorted_teams: Array[Dictionary] = []
 	for t_var: Variant in all_teams:
 		if t_var is Dictionary:
@@ -852,10 +861,10 @@ static func build_multiplayer_roster(players_list: Array, all_teams: Array, incl
 	var bot_counter := 0
 	var pass_limit := 2
 	for pass_idx: int in range(pass_limit):
-		if roster.size() >= 10 or sorted_teams.is_empty():
+		if roster.size() >= target_total or sorted_teams.is_empty():
 			break
 		for td: Dictionary in sorted_teams:
-			if roster.size() >= 10:
+			if roster.size() >= target_total:
 				break
 			var tid := str(td.get("id", ""))
 			var cnt := int(used_team_counts.get(tid, 0))
@@ -878,7 +887,7 @@ static func build_multiplayer_roster(players_list: Array, all_teams: Array, incl
 			})
 
 	# Фоллбэк на случай нехватки команд
-	while roster.size() < 10 and not sorted_teams.is_empty():
+	while roster.size() < target_total and not sorted_teams.is_empty():
 		var td := sorted_teams[bot_counter % sorted_teams.size()]
 		var tid := str(td.get("id", "barbatos_williams"))
 		bot_counter += 1
@@ -968,4 +977,7 @@ static func build_race_config_from_start_payload(payload: Dictionary, local_peer
 		for k: String in DEFAULT_MP_RULES.keys():
 			if (raw_rules as Dictionary).has(k):
 				cfg.mp_rules[k] = (raw_rules as Dictionary)[k]
+	var claps := int(cfg.mp_rules.get("custom_laps", 0))
+	if claps >= 1:
+		cfg.laps = clampi(claps, 1, 50)
 	return cfg

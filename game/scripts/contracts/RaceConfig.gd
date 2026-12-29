@@ -42,6 +42,8 @@ var mp_rules: Dictionary = {
 	"drs_enabled": true,
 	"ers_mode": "normal",
 	"bots_enabled": true,
+	"custom_laps": 0,
+	"bot_count": -1,
 }
 
 
