@@ -7,6 +7,8 @@ var _debt_label: Label
 func _ready() -> void:
 	_build_ui()
 	AudioManager.play_music("res://assets/audio/music/menu_theme.ogg")
+	if SceneRouter.menu_nav != null:
+		SceneRouter.menu_nav.focus_default_deferred(self)
 
 
 func _build_ui() -> void:

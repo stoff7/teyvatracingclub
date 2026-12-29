@@ -20,6 +20,25 @@ func _ready() -> void:
 	_cards = GameState.get_tutorials()
 	_build_ui()
 	_refresh()
+	if SceneRouter.menu_nav != null:
+		SceneRouter.menu_nav.register_scope(self, _next_btn)
+
+
+func _exit_tree() -> void:
+	if SceneRouter.menu_nav != null:
+		SceneRouter.menu_nav.unregister_scope(self)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		_on_close()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("menu_tab_prev"):
+		_on_prev()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("menu_tab_next"):
+		_on_next()
+		get_viewport().set_input_as_handled()
 
 
 func _build_ui() -> void:

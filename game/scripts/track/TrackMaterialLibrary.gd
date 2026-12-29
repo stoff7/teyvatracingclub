@@ -352,6 +352,7 @@ static func get_bark_material(tint: Color) -> StandardMaterial3D:
 	mat.normal_texture = _make_normal_tex(h_img, 2.8)
 	mat.normal_scale = 0.9
 	mat.roughness = 0.90
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_cache[key] = mat
 	return mat
 
@@ -465,6 +466,7 @@ static func get_building_wall_material(base_color: Color, lit_windows: bool = fa
 		mat.emission_energy_multiplier = 1.15
 	mat.uv1_triplanar = true
 	mat.uv1_scale = Vector3(0.22, 0.22, 0.22)
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_cache[key] = mat
 	return mat
 
@@ -496,6 +498,7 @@ static func get_roof_material(base_color: Color) -> StandardMaterial3D:
 	mat.roughness = 0.62
 	mat.uv1_triplanar = true
 	mat.uv1_scale = Vector3(0.35, 0.35, 0.35)
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_cache[key] = mat
 	return mat
 
@@ -538,6 +541,7 @@ static func get_water_material(biome: String) -> StandardMaterial3D:
 	mat.normal_texture = _make_normal_tex(n_wave, 2.4)
 	mat.normal_scale = 0.45
 	mat.uv1_scale = Vector3(24.0, 24.0, 1.0)
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_cache[key] = mat
 	return mat
 
@@ -622,6 +626,7 @@ static func get_billboard_material(primary: Color, secondary: Color) -> Standard
 	mat.emission_enabled = true
 	mat.emission = primary.lerp(secondary, 0.5)
 	mat.emission_energy_multiplier = 0.25
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_cache[key] = mat
 	return mat
 
@@ -701,5 +706,50 @@ static func get_catch_fence_material() -> StandardMaterial3D:
 	mat.metallic = 0.35
 	mat.roughness = 0.62
 	mat.uv1_scale = Vector3(7.0, 2.5, 1.0)
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_cache[key] = mat
 	return mat
+
+
+static func create_road_shader_material(
+	base_color: Color,
+	dry_roughness: float,
+	albedo_tex: Texture2D,
+	normal_tex: Texture2D,
+	normal_strength: float,
+	roughness_tex: Texture2D,
+	sky_tint: Color,
+	is_pit: bool = false
+) -> ShaderMaterial:
+	var sh_path := "res://assets/shaders/road_surface.gdshader"
+	if not ResourceLoader.exists(sh_path):
+		return null
+	var sh := load(sh_path) as Shader
+	if sh == null:
+		return null
+
+	var sm := ShaderMaterial.new()
+	sm.shader = sh
+	sm.set_shader_parameter("albedo_color", base_color)
+	sm.set_shader_parameter("dry_roughness", clampf(dry_roughness, 0.1, 1.0))
+	sm.set_shader_parameter("normal_strength", normal_strength)
+	sm.set_shader_parameter("wetness", 0.0)
+	sm.set_shader_parameter("wet_sky_tint", sky_tint)
+	sm.set_shader_parameter("rubber_line_strength", 0.10 if is_pit else 0.24)
+	sm.set_shader_parameter("dust_edge_strength", 0.08 if is_pit else 0.14)
+	if albedo_tex != null:
+		sm.set_shader_parameter("albedo_tex", albedo_tex)
+		sm.set_shader_parameter("has_albedo_tex", true)
+	else:
+		sm.set_shader_parameter("has_albedo_tex", false)
+	if normal_tex != null:
+		sm.set_shader_parameter("normal_tex", normal_tex)
+		sm.set_shader_parameter("has_normal_tex", true)
+	else:
+		sm.set_shader_parameter("has_normal_tex", false)
+	if roughness_tex != null:
+		sm.set_shader_parameter("roughness_tex", roughness_tex)
+		sm.set_shader_parameter("has_roughness_tex", true)
+	else:
+		sm.set_shader_parameter("has_roughness_tex", false)
+	return sm

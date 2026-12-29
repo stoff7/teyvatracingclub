@@ -14,6 +14,7 @@ var track_wetness: float = 0.0
 var is_raining: bool = false
 var forecast_rain_pct: int = 5
 var last_warning_voice_id: String = ""
+var wetness_visual_scale: float = 1.0
 
 var _warned_upcoming: bool = false
 var _warned_fake_done: bool = false
@@ -84,3 +85,27 @@ func update_weather(delta: float) -> void:
 		track_wetness = move_toward(track_wetness, 1.0, delta * 0.045)
 	else:
 		track_wetness = move_toward(track_wetness, 0.0, delta * 0.028)
+
+
+func apply_environment_wetness(env: Environment, preset_cfg: Dictionary, base_fog_density: float = -1.0) -> void:
+	if env == null:
+		return
+	var w := clampf(track_wetness, 0.0, 1.0)
+	var ssr_allowed := bool(preset_cfg.get("ssr", false))
+	var ssr_always := bool(preset_cfg.get("ssr_always_on", false))
+	var want_ssr := ssr_allowed and (ssr_always or w > 0.08)
+	env.ssr_enabled = want_ssr
+	if want_ssr:
+		var base_steps := int(preset_cfg.get("ssr_max_steps", 32))
+		env.ssr_max_steps = clampi(base_steps, 16, 64)
+		env.ssr_fade_in = lerpf(0.18, 0.10, w)
+		env.ssr_fade_out = lerpf(2.2, 1.6, w)
+		env.ssr_depth_tolerance = 0.25
+	if base_fog_density >= 0.0:
+		env.fog_density = lerpf(base_fog_density, base_fog_density * 1.85 + 0.00035, w)
+
+
+func apply_road_wetness(track: TrackBuilder) -> void:
+	if track == null:
+		return
+	track.set_wetness_visual(clampf(track_wetness * wetness_visual_scale, 0.0, 1.0))

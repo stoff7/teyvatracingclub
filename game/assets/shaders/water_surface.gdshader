@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_back, specular_schlick_ggx;
 
-uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 deep_color : source_color = vec3(0.03, 0.16, 0.30);
 uniform vec3 shallow_color : source_color = vec3(0.07, 0.36, 0.50);
 uniform vec3 sky_horizon_color : source_color = vec3(0.72, 0.86, 0.96);

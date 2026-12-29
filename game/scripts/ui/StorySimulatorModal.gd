@@ -17,6 +17,19 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
+	if SceneRouter.menu_nav != null:
+		SceneRouter.menu_nav.register_scope(self)
+
+
+func _exit_tree() -> void:
+	if SceneRouter.menu_nav != null:
+		SceneRouter.menu_nav.unregister_scope(self)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		_on_close()
+		get_viewport().set_input_as_handled()
 
 
 func _build_ui() -> void:

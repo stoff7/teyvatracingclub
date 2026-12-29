@@ -46,6 +46,29 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
+	if SceneRouter.menu_nav != null:
+		SceneRouter.menu_nav.register_scope(self)
+
+
+func _exit_tree() -> void:
+	if SceneRouter.menu_nav != null:
+		SceneRouter.menu_nav.unregister_scope(self)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		_on_close()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("menu_tab_prev") or event.is_action_pressed("menu_tab_next"):
+		var order: Array[String] = ["graphics", "audio", "controls", "assists"]
+		var cur_idx := maxi(0, order.find(_active_tab))
+		var step := -1 if event.is_action_pressed("menu_tab_prev") else 1
+		var next_id: String = order[wrapi(cur_idx + step, 0, order.size())]
+		_switch_tab(next_id)
+		var next_btn := _tab_buttons.get(next_id, null) as Button
+		if next_btn != null:
+			next_btn.grab_focus()
+		get_viewport().set_input_as_handled()
 
 
 func _build_ui() -> void:
@@ -402,7 +425,7 @@ func _build_controls_tab(parent: Control) -> VBoxContainer:
 		kr.add_child(d_lbl)
 
 	var pad_lbl := Label.new()
-	pad_lbl.text = "Геймпад: RT/LT — газ и тормоз • Левый стик — руль • RB — ERS • Y — DRS • LB — пит-стоп • B — камера • R3 — взгляд назад • Start — пауза."
+	pad_lbl.text = "Геймпад (гонка): RT/LT — газ и тормоз • Левый стик — руль • RB — ERS • Y — DRS • LB — пит-стоп • B — камера • R3 — взгляд назад • Start — пауза.\nГеймпад (меню): D-Pad / левый стик — выбор • A — подтвердить • B — назад • LB / RB — вкладки и команды • Правый стик — вращение в шоуруме."
 	pad_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pad_lbl.add_theme_font_size_override("font_size", 13)
 	pad_lbl.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
@@ -600,13 +623,15 @@ func _refresh_preset_ui() -> void:
 	if _preset_desc_lbl != null:
 		var cfg := GraphicsSettings.get_preset_config(GraphicsSettings.preset)
 		var rs_pct := int(round(float(cfg.get("render_scale", 1.0)) * 100.0))
-		var aa := "FXAA"
+		var aa := "выкл"
 		if bool(cfg.get("use_taa", false)):
 			aa = "MSAA 4x + TAA"
 		elif int(cfg.get("msaa_3d", 0)) == Viewport.MSAA_2X:
 			aa = "MSAA 2x"
 		elif int(cfg.get("msaa_3d", 0)) == Viewport.MSAA_4X:
 			aa = "MSAA 4x"
+		elif int(cfg.get("screen_space_aa", 0)) == Viewport.SCREEN_SPACE_AA_FXAA:
+			aa = "FXAA"
 		var sh_txt := "выкл"
 		if bool(cfg.get("shadows_enabled", true)):
 			sh_txt = "%d / %dм" % [int(cfg.get("shadow_size", 2048)), int(cfg.get("shadow_distance", 300.0))]

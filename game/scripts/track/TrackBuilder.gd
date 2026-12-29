@@ -27,6 +27,11 @@ var _ai_speed_profile: PackedFloat32Array = PackedFloat32Array()
 var _generated_root: Node3D
 var _road_mat: StandardMaterial3D
 var _pit_lane_mat: StandardMaterial3D
+var _road_mesh_inst: MeshInstance3D
+var _pit_mesh_inst: MeshInstance3D
+var _road_shader_mat: ShaderMaterial
+var _pit_shader_mat: ShaderMaterial
+var _current_wetness: float = 0.0
 var _base_asphalt_color: Color = Color(0.15, 0.16, 0.19)
 var _dry_road_color: Color = Color(0.15, 0.16, 0.19)
 var _dry_pit_color: Color = Color(0.13, 0.14, 0.17)
@@ -117,7 +122,14 @@ func apply_graphics_settings(cfg: Dictionary) -> void:
 	_animated_landmarks_enabled = bool(cfg.get("animated_landmarks", true))
 	var use_hdri := bool(cfg.get("use_hdri_sky", true))
 	var volumetric_floodlights := bool(cfg.get("volumetric_floodlights", landmark_detail != "essential"))
-	_apply_graphics_recursive(_generated_root, foliage_density, crowd_density, clouds_mode, aurora_enabled, landmark_detail, landmark_cull_dist, landmark_shadows, use_hdri, volumetric_floodlights)
+	var reflection_probes := bool(cfg.get("reflection_probes", false))
+	var use_road_shader := bool(cfg.get("road_shader", true))
+	if _road_mesh_inst != null and is_instance_valid(_road_mesh_inst):
+		_road_mesh_inst.material_override = _road_shader_mat if (use_road_shader and _road_shader_mat != null) else _road_mat
+	if _pit_mesh_inst != null and is_instance_valid(_pit_mesh_inst):
+		_pit_mesh_inst.material_override = _pit_shader_mat if (use_road_shader and _pit_shader_mat != null) else _pit_lane_mat
+	set_wetness_visual(_current_wetness)
+	_apply_graphics_recursive(_generated_root, foliage_density, crowd_density, clouds_mode, aurora_enabled, landmark_detail, landmark_cull_dist, landmark_shadows, use_hdri, volumetric_floodlights, reflection_probes)
 
 
 func _load_world_layer(tid: String, layer_name: String) -> PackedScene:
@@ -401,8 +413,12 @@ func _apply_graphics_recursive(
 	landmark_cull_dist: float = 1250.0,
 	landmark_shadows: bool = true,
 	use_hdri: bool = true,
-	volumetric_floodlights: bool = true
+	volumetric_floodlights: bool = true,
+	reflection_probes: bool = true
 ) -> void:
+	if node is ReflectionProbe:
+		(node as ReflectionProbe).visible = reflection_probes
+		return
 	if node is Node3D and node.has_meta("world_layer"):
 		_apply_world_layer_lod(node as Node3D, landmark_detail, landmark_shadows)
 		for smi: Node in node.find_children("*", "MeshInstance3D", true, false):
@@ -479,7 +495,7 @@ func _apply_graphics_recursive(
 		if node is Node3D:
 			(node as Node3D).visible = aurora_enabled
 	for child: Node in node.get_children():
-		_apply_graphics_recursive(child, foliage_density, crowd_density, clouds_mode, aurora_enabled, landmark_detail, landmark_cull_dist, landmark_shadows, use_hdri, volumetric_floodlights)
+		_apply_graphics_recursive(child, foliage_density, crowd_density, clouds_mode, aurora_enabled, landmark_detail, landmark_cull_dist, landmark_shadows, use_hdri, volumetric_floodlights, reflection_probes)
 
 
 func _apply_landmark_mesh_lod(node: Node, cull_end: float, allow_shadow: bool) -> void:
@@ -552,6 +568,11 @@ func _spawn_landmark(
 
 func _clear_generated() -> void:
 	_animated_nodes.clear()
+	_road_mesh_inst = null
+	_pit_mesh_inst = null
+	_road_shader_mat = null
+	_pit_shader_mat = null
+	_current_wetness = 0.0
 	if _generated_root != null and is_instance_valid(_generated_root):
 		_generated_root.queue_free()
 	var old := get_node_or_null("GeneratedTrack")
@@ -636,6 +657,7 @@ func _build_ground() -> void:
 	var gnd_col := Color.from_string(str(track_config.get("ground_color", "#3F6212")), Color(0.25, 0.38, 0.07))
 	var gnd_rough := float(track_config.get("ground_roughness", 0.95))
 	mesh_inst.material_override = TrackMaterialLibrary.get_ground_material(biome, gnd_col, gnd_rough)
+	mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ground_body.add_child(mesh_inst)
 	_generated_root.add_child(ground_body)
 
@@ -913,32 +935,57 @@ func _build_road_curbs_and_barriers() -> void:
 	_dry_pit_color = pit_col
 	_dry_road_roughness = 1.0 if asphalt_pbr.has("roughness") else 0.85
 	_dry_pit_roughness = 1.0 if asphalt_pbr.has("roughness") else 0.82
-	_road_mat = _finalize_mesh(st_road, "RoadMesh", road_col, 0.85, asphalt_alb)
+	_road_mat = _finalize_mesh(st_road, "RoadMesh", road_col, 0.85, asphalt_alb, false)
 	_road_mat.normal_enabled = true
 	_road_mat.normal_texture = asphalt_nrm
 	_road_mat.normal_scale = 0.55 if asphalt_pbr.has("normal") else 0.32
 	if asphalt_pbr.has("roughness"):
 		_road_mat.roughness_texture = asphalt_pbr["roughness"] as Texture2D
 		_road_mat.roughness = 1.0
-	_pit_lane_mat = _finalize_mesh(st_pit_road, "PitLaneRoadMesh", pit_col, 0.82, asphalt_alb)
+	_pit_lane_mat = _finalize_mesh(st_pit_road, "PitLaneRoadMesh", pit_col, 0.82, asphalt_alb, false)
 	_pit_lane_mat.normal_enabled = true
 	_pit_lane_mat.normal_texture = asphalt_nrm
 	_pit_lane_mat.normal_scale = 0.50 if asphalt_pbr.has("normal") else 0.30
 	if asphalt_pbr.has("roughness"):
 		_pit_lane_mat.roughness_texture = asphalt_pbr["roughness"] as Texture2D
 		_pit_lane_mat.roughness = 1.0
+	_road_mesh_inst = _generated_root.get_node_or_null("RoadMesh") as MeshInstance3D
+	_pit_mesh_inst = _generated_root.get_node_or_null("PitLaneRoadMesh") as MeshInstance3D
+	var sky_tint := Color.from_string(str(track_config.get("sky_horizon", "#BAE6FD")), Color(0.65, 0.78, 0.92))
+	var rgh_tex: Texture2D = asphalt_pbr["roughness"] if asphalt_pbr.has("roughness") else null
+	_road_shader_mat = TrackMaterialLibrary.create_road_shader_material(
+		road_col,
+		_dry_road_roughness,
+		asphalt_alb,
+		asphalt_nrm,
+		_road_mat.normal_scale,
+		rgh_tex,
+		sky_tint,
+		false
+	)
+	_pit_shader_mat = TrackMaterialLibrary.create_road_shader_material(
+		pit_col,
+		_dry_pit_roughness,
+		asphalt_alb,
+		asphalt_nrm,
+		_pit_lane_mat.normal_scale,
+		rgh_tex,
+		sky_tint,
+		true
+	)
 
 	var runoff_inst := MeshInstance3D.new()
 	runoff_inst.name = "RunoffMesh"
 	runoff_inst.mesh = st_runoff.commit()
 	runoff_inst.material_override = TrackMaterialLibrary.get_runoff_material(biome)
+	runoff_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_generated_root.add_child(runoff_inst)
 
-	_finalize_mesh(st_lines, "TrackLinesMesh", Color(0.94, 0.96, 0.98), 0.55)
-	_finalize_mesh(st_pit_divider, "PitDividerMesh", Color(0.95, 0.85, 0.35), 0.55)
-	_finalize_mesh(st_curb_a, "CurbPrimaryMesh", accent_col, 0.7)
-	_finalize_mesh(st_curb_b, "CurbSecondaryMesh", Color.from_string(str(track_config.get("curb_secondary", "#F8FAFC")), Color.WHITE), 0.7)
-	var drs_mat := _finalize_mesh(st_drs, "DRSLinesMesh", Color("#22C55E"), 0.42)
+	_finalize_mesh(st_lines, "TrackLinesMesh", Color(0.94, 0.96, 0.98), 0.55, null, false)
+	_finalize_mesh(st_pit_divider, "PitDividerMesh", Color(0.95, 0.85, 0.35), 0.55, null, false)
+	_finalize_mesh(st_curb_a, "CurbPrimaryMesh", accent_col, 0.7, null, false)
+	_finalize_mesh(st_curb_b, "CurbSecondaryMesh", Color.from_string(str(track_config.get("curb_secondary", "#F8FAFC")), Color.WHITE), 0.7, null, false)
+	var drs_mat := _finalize_mesh(st_drs, "DRSLinesMesh", Color("#22C55E"), 0.42, null, false)
 	var drs_tod := str(track_config.get("time_of_day", "day"))
 	drs_mat.emission_enabled = true
 	drs_mat.emission = Color("#22C55E")
@@ -950,7 +997,7 @@ func _build_road_curbs_and_barriers() -> void:
 	barrier_inst.material_override = TrackMaterialLibrary.get_barrier_material(wall_col, accent_col)
 	_generated_root.add_child(barrier_inst)
 
-	var fence_mat := _finalize_mesh(st_fence, "CatchFenceMesh", Color(0.12, 0.14, 0.18, 0.28), 0.5)
+	var fence_mat := _finalize_mesh(st_fence, "CatchFenceMesh", Color(0.12, 0.14, 0.18, 0.28), 0.5, null, false)
 	fence_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 	if not fence_posts.is_empty():
@@ -966,6 +1013,7 @@ func _build_road_curbs_and_barriers() -> void:
 		p_mmi.name = "FencePostsMultiMesh"
 		p_mmi.multimesh = pm
 		p_mmi.material_override = _make_mat(Color(0.45, 0.50, 0.58), 0.45)
+		p_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_generated_root.add_child(p_mmi)
 
 	_build_sponsor_arches()
@@ -1057,18 +1105,19 @@ func _add_quad_uv(
 		st.add_vertex(p3)
 
 
-func _finalize_mesh(st: SurfaceTool, node_name: String, color: Color, roughness: float, albedo_tex: Texture2D = null) -> StandardMaterial3D:
+func _finalize_mesh(st: SurfaceTool, node_name: String, color: Color, roughness: float, albedo_tex: Texture2D = null, cast_shadow_enabled: bool = true) -> StandardMaterial3D:
 	var mesh := st.commit()
 	var inst := MeshInstance3D.new()
 	inst.name = node_name
 	inst.mesh = mesh
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow_enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.roughness = roughness
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	if albedo_tex != null:
 		mat.albedo_texture = albedo_tex
-		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	inst.material_override = mat
 	_generated_root.add_child(inst)
 	return mat
@@ -1264,8 +1313,8 @@ func _build_pit_garages() -> void:
 
 		# 1-й этаж: каркас, въезд в бокс и внутреннее освещение LED
 		_add_box_part(garage, Vector3(6.4, 4.4, 16.0), Vector3(27.2, 2.2, 0.0), wall_mat)
-		_add_box_part(garage, Vector3(0.45, 3.3, 11.2), Vector3(23.95, 1.65, 0.0), dark_mat)
-		_add_box_part(garage, Vector3(0.15, 0.18, 10.6), Vector3(23.82, 3.22, 0.0), bay_led_mat)
+		_add_box_part(garage, Vector3(0.45, 3.3, 11.2), Vector3(23.95, 1.65, 0.0), dark_mat, false)
+		_add_box_part(garage, Vector3(0.15, 0.18, 10.6), Vector3(23.82, 3.22, 0.0), bay_led_mat, false)
 
 		# 2-й этаж: VIP-ложа с панорамным остеклением и ограждением крыши
 		var vip_deck := _add_box_ret(garage, "VIPDeck", Vector3(6.0, 3.1, 15.8), Vector3(27.4, 5.95, 0.0), wall_mat)
@@ -1275,7 +1324,7 @@ func _build_pit_garages() -> void:
 
 		# Козырёк в ливрее и табличка команды Label3D
 		_add_box_part(garage, Vector3(2.4, 0.55, 16.2), Vector3(23.1, 4.25, 0.0), prim_mat)
-		_add_box_part(garage, Vector3(0.32, 0.45, 16.2), Vector3(21.9, 4.25, 0.0), sec_mat)
+		_add_box_part(garage, Vector3(0.32, 0.45, 16.2), Vector3(21.9, 4.25, 0.0), sec_mat, false)
 		var g_lbl := Label3D.new()
 		g_lbl.text = t_name.to_upper()
 		g_lbl.font_size = 42
@@ -1288,31 +1337,31 @@ func _build_pit_garages() -> void:
 		# Стойки запасных шин (Soft/Med/Hard) и 3 механика у бокса
 		var rack_mats: Array[Material] = [rack_soft_mat, rack_med_mat, rack_hard_mat]
 		for rk: int in range(3):
-			_add_cyl_part(garage, 0.32, 0.32, 1.1, Vector3(23.2, 0.55, -4.4 + float(rk) * 0.78), rack_mats[rk], 12)
+			_add_cyl_part(garage, 0.32, 0.32, 1.1, Vector3(23.2, 0.55, -4.4 + float(rk) * 0.78), rack_mats[rk], 12, false)
 		for mk: int in range(3):
 			var mz := -2.8 + float(mk) * 2.8
-			_add_cyl_part(garage, 0.18, 0.22, 1.25, Vector3(22.6, 0.65, mz), prim_mat, 8)
-			_add_sphere_part(garage, 0.19, Vector3(22.6, 1.48, mz), sec_mat)
+			_add_cyl_part(garage, 0.18, 0.22, 1.25, Vector3(22.6, 0.65, mz), prim_mat, 8, false)
+			_add_sphere_part(garage, 0.19, Vector3(22.6, 1.48, mz), sec_mat, false)
 
 		# Капитанский мостик (Pit Wall Desk) с экранами телеметрии и навесом на x = 9.6
 		var desk := _add_box_ret(garage, "PitWallDesk", Vector3(0.95, 1.45, 5.2), Vector3(9.6, 1.65, 0.0), wall_mat)
 		desk.get_child_count()
 		for scr: int in range(3):
-			_add_box_part(garage, Vector3(0.12, 0.48, 0.95), Vector3(10.08, 2.0, -1.4 + float(scr) * 1.4), screen_mat)
+			_add_box_part(garage, Vector3(0.12, 0.48, 0.95), Vector3(10.08, 2.0, -1.4 + float(scr) * 1.4), screen_mat, false)
 		_add_box_part(garage, Vector3(1.55, 0.16, 5.5), Vector3(9.6, 3.25, 0.0), prim_mat)
 		for pz: float in [-2.4, 2.4]:
-			_add_cyl_part(garage, 0.06, 0.07, 1.15, Vector3(9.6, 2.7, pz), dark_mat, 6)
+			_add_cyl_part(garage, 0.06, 0.07, 1.15, Vector3(9.6, 2.7, pz), dark_mat, 6, false)
 
 		# Поворотная штанга пит-стопа (Pit Boom) над рабочей зоной бокса
 		var boom_len := maxf(2.0, 23.8 - PIT_BOX_X)
 		var boom_cx := PIT_BOX_X + boom_len * 0.5
-		_add_box_part(garage, Vector3(boom_len, 0.14, 0.22), Vector3(boom_cx, 3.45, -1.6), prim_mat)
-		_add_box_part(garage, Vector3(boom_len, 0.08, 0.12), Vector3(boom_cx, 3.36, -1.6), bay_led_mat)
-		_add_cyl_part(garage, 0.05, 0.05, 1.15, Vector3(PIT_BOX_X, 2.88, -1.6), dark_mat, 6)
+		_add_box_part(garage, Vector3(boom_len, 0.14, 0.22), Vector3(boom_cx, 3.45, -1.6), prim_mat, false)
+		_add_box_part(garage, Vector3(boom_len, 0.08, 0.12), Vector3(boom_cx, 3.36, -1.6), bay_led_mat, false)
+		_add_cyl_part(garage, 0.05, 0.05, 1.15, Vector3(PIT_BOX_X, 2.88, -1.6), dark_mat, 6, false)
 
 		# Светофор выезда из бокса (gantry light)
-		_add_box_part(garage, Vector3(0.24, 0.65, 0.24), Vector3(PIT_BOX_X + 2.2, 3.05, 2.8), dark_mat)
-		_add_sphere_part(garage, 0.10, Vector3(PIT_BOX_X + 2.05, 3.16, 2.8), bay_led_mat)
+		_add_box_part(garage, Vector3(0.24, 0.65, 0.24), Vector3(PIT_BOX_X + 2.2, 3.05, 2.8), dark_mat, false)
+		_add_sphere_part(garage, 0.10, Vector3(PIT_BOX_X + 2.05, 3.16, 2.8), bay_led_mat, false)
 
 		# Разметка пит-бокса в рабочей полосе пит-лейна (PIT_BOX_X)
 		var pad := MeshInstance3D.new()
@@ -1323,6 +1372,7 @@ func _build_pit_garages() -> void:
 		var pad_mat := StandardMaterial3D.new()
 		pad_mat.albedo_color = Color(c_prim.r, c_prim.g, c_prim.b, 0.9)
 		pad.material_override = pad_mat
+		pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		garage.add_child(pad)
 
 		# Яркий маяк над боксом игрока (включается при нажатии P)
@@ -1334,6 +1384,7 @@ func _build_pit_garages() -> void:
 		beacon.mesh = beacon_m
 		beacon.position = Vector3(PIT_BOX_X, 3.2, 0.0)
 		beacon.visible = false
+		beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var b_mat := StandardMaterial3D.new()
 		b_mat.albedo_color = Color("#22C55E")
 		b_mat.emission_enabled = true
@@ -1400,20 +1451,49 @@ func _build_start_gantry() -> void:
 	var line_mat := StandardMaterial3D.new()
 	line_mat.albedo_color = Color.WHITE
 	line_mat.albedo_texture = _get_checker_texture()
-	line_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	line_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	line_inst.material_override = line_mat
+	line_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gantry.add_child(line_inst)
 
-	# 10 нарисованных белых стартовых карманов на асфальте
+	# 10 нарисованных белых стартовых карманов на асфальте (MultiMesh вместо 30 отдельных нод)
 	var grid_line_mat := _make_mat(Color(0.95, 0.96, 0.98), 0.5)
+	var grid_mm := MultiMesh.new()
+	grid_mm.transform_format = MultiMesh.TRANSFORM_3D
+	var unit_box := BoxMesh.new()
+	unit_box.size = Vector3.ONE
+	grid_mm.mesh = unit_box
+	grid_mm.instance_count = 30
+	var g_idx := 0
 	for slot: int in range(10):
 		var sxf := get_start_transform(slot)
-		var gbox := Node3D.new()
-		gbox.transform = Transform3D(sxf.basis, Vector3(sxf.origin.x, 0.032, sxf.origin.z))
-		_add_box_part(gbox, Vector3(2.2, 0.015, 0.16), Vector3(0.0, 0.0, -2.3), grid_line_mat)
-		_add_box_part(gbox, Vector3(0.16, 0.015, 2.2), Vector3(-1.05, 0.0, -1.2), grid_line_mat)
-		_add_box_part(gbox, Vector3(0.16, 0.015, 2.2), Vector3(1.05, 0.0, -1.2), grid_line_mat)
-		_generated_root.add_child(gbox)
+		var base_origin := Vector3(sxf.origin.x, 0.032, sxf.origin.z)
+		var base_xf := Transform3D(sxf.basis, base_origin)
+		grid_mm.set_instance_transform(g_idx, base_xf * Transform3D(Basis.from_scale(Vector3(2.2, 0.015, 0.16)), Vector3(0.0, 0.0, -2.3)))
+		g_idx += 1
+		grid_mm.set_instance_transform(g_idx, base_xf * Transform3D(Basis.from_scale(Vector3(0.16, 0.015, 2.2)), Vector3(-1.05, 0.0, -1.2)))
+		g_idx += 1
+		grid_mm.set_instance_transform(g_idx, base_xf * Transform3D(Basis.from_scale(Vector3(0.16, 0.015, 2.2)), Vector3(1.05, 0.0, -1.2)))
+		g_idx += 1
+	var grid_mmi := MultiMeshInstance3D.new()
+	grid_mmi.name = "StartGridMarkings"
+	grid_mmi.multimesh = grid_mm
+	grid_mmi.material_override = grid_line_mat
+	grid_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_generated_root.add_child(grid_mmi)
+
+	# ReflectionProbe стартовой прямой (статичный IBL-бокс для болидов и мокрого асфальта)
+	var start_probe := ReflectionProbe.new()
+	start_probe.name = "StartStraightReflectionProbe"
+	start_probe.update_mode = ReflectionProbe.UPDATE_ONCE
+	start_probe.size = Vector3(130.0, 42.0, 240.0)
+	start_probe.position = Vector3(6.0, 14.0, 0.0)
+	start_probe.blend_distance = 24.0
+	start_probe.max_distance = 600.0
+	start_probe.intensity = 0.85
+	start_probe.enable_shadows = false
+	start_probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+	gantry.add_child(start_probe)
 
 	# Опоры и перекладина стартовой арки с фермами и вывеской (Blender f1_start_gantry.glb + fallback)
 	var accent_col := Color.from_string(str(track_config.get("curb_primary", "#DC2626")), Color.RED)
@@ -1478,6 +1558,7 @@ func _build_start_gantry() -> void:
 			l_inst.mesh = l_mesh
 			l_inst.position = Vector3(lx, 7.25 + dy, 0.88)
 			l_inst.material_override = light_mat
+			l_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			gantry.add_child(l_inst)
 		_start_light_mats.append(light_mat)
 	set_start_lights(0, true)
@@ -1529,13 +1610,14 @@ func _make_mat(color: Color, roughness: float = 0.85, emission_energy: float = 0
 	return mat
 
 
-func _add_box_part(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> void:
+func _add_box_part(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, cast_shadow_enabled: bool = true) -> void:
 	var inst := MeshInstance3D.new()
 	var m := BoxMesh.new()
 	m.size = size
 	inst.mesh = m
 	inst.position = pos
 	inst.material_override = mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow_enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(inst)
 
 
@@ -1551,7 +1633,7 @@ func _add_box_ret(parent: Node3D, node_name: String, size: Vector3, pos: Vector3
 	return inst
 
 
-func _add_cyl_part(parent: Node3D, top_r: float, bot_r: float, h: float, pos: Vector3, mat: Material, segs: int = 8) -> void:
+func _add_cyl_part(parent: Node3D, top_r: float, bot_r: float, h: float, pos: Vector3, mat: Material, segs: int = 8, cast_shadow_enabled: bool = true) -> void:
 	var inst := MeshInstance3D.new()
 	var m := CylinderMesh.new()
 	m.top_radius = top_r
@@ -1561,10 +1643,11 @@ func _add_cyl_part(parent: Node3D, top_r: float, bot_r: float, h: float, pos: Ve
 	inst.mesh = m
 	inst.position = pos
 	inst.material_override = mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow_enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(inst)
 
 
-func _add_sphere_part(parent: Node3D, radius: float, pos: Vector3, mat: Material) -> void:
+func _add_sphere_part(parent: Node3D, radius: float, pos: Vector3, mat: Material, cast_shadow_enabled: bool = true) -> void:
 	var inst := MeshInstance3D.new()
 	var m := SphereMesh.new()
 	m.radius = radius
@@ -1574,6 +1657,7 @@ func _add_sphere_part(parent: Node3D, radius: float, pos: Vector3, mat: Material
 	inst.mesh = m
 	inst.position = pos
 	inst.material_override = mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow_enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(inst)
 
 
@@ -1641,6 +1725,7 @@ func _build_scenery_props() -> void:
 	crowd_mat.vertex_color_use_as_albedo = true
 	crowd_mat.roughness = 0.75
 	crowd_mmi.material_override = crowd_mat
+	crowd_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	stand.add_child(crowd_mmi)
 
 	var biome := str(track_config.get("biome", track_id))
@@ -2403,6 +2488,26 @@ func is_on_pit_lane(world_pos: Vector3) -> bool:
 	return get_lateral_offset_at(world_pos) > 9.2
 
 
+func is_in_pit_corridor(world_pos: Vector3) -> bool:
+	if is_on_pit_lane(world_pos):
+		return true
+	var t := get_progress_at(world_pos)
+	if not _in_wrapped_range(t, 0.905, 0.110):
+		return false
+	return get_lateral_offset_at(world_pos) > get_half_road_width() + 0.5
+
+
+func get_pit_reset_transform(progress_t: float) -> Transform3D:
+	var t := fposmod(progress_t, 1.0)
+	var xf := get_transform_at_progress(t)
+	var pit_x := PIT_FAST_LANE_X
+	if not _in_wrapped_range(t, 0.936, 0.084):
+		pit_x = (_pit_inner_x(t, _track_width * 0.5) + _pit_outer_x(t)) * 0.5
+	xf.origin += xf.basis.x * pit_x
+	xf.origin.y = 0.25
+	return xf
+
+
 func is_in_team_pit_box(world_pos: Vector3, team_id: String) -> bool:
 	if not is_on_pit_lane(world_pos):
 		return false
@@ -2472,12 +2577,25 @@ func set_start_lights(lit_count: int, all_green: bool = false) -> void:
 
 func set_wetness_visual(wetness: float) -> void:
 	var w := clampf(wetness, 0.0, 1.0)
+	_current_wetness = w
 	if _road_mat != null:
 		_road_mat.albedo_color = _dry_road_color.lerp(_dry_road_color.darkened(0.58), w * 0.80)
-		_road_mat.roughness = lerpf(_dry_road_roughness, 0.24, w)
+		_road_mat.roughness = lerpf(_dry_road_roughness, 0.16, w)
+		_road_mat.clearcoat_enabled = (w > 0.05)
+		_road_mat.clearcoat = w * 0.85
+		_road_mat.clearcoat_roughness = lerpf(0.35, 0.08, w)
+		_road_mat.metallic_specular = lerpf(0.50, 0.68, w)
 	if _pit_lane_mat != null:
 		_pit_lane_mat.albedo_color = _dry_pit_color.lerp(_dry_pit_color.darkened(0.58), w * 0.80)
-		_pit_lane_mat.roughness = lerpf(_dry_pit_roughness, 0.24, w)
+		_pit_lane_mat.roughness = lerpf(_dry_pit_roughness, 0.16, w)
+		_pit_lane_mat.clearcoat_enabled = (w > 0.05)
+		_pit_lane_mat.clearcoat = w * 0.85
+		_pit_lane_mat.clearcoat_roughness = lerpf(0.35, 0.08, w)
+		_pit_lane_mat.metallic_specular = lerpf(0.50, 0.68, w)
+	if _road_shader_mat != null:
+		_road_shader_mat.set_shader_parameter("wetness", w)
+	if _pit_shader_mat != null:
+		_pit_shader_mat.set_shader_parameter("wetness", w)
 
 
 func _build_ai_speed_profile() -> void:
@@ -2491,10 +2609,10 @@ func _build_ai_speed_profile() -> void:
 		var f1 := -get_transform_at_progress(t_next).basis.z
 		var dtheta := acos(clampf(f0.dot(f1), -1.0, 1.0))
 		var kappa := dtheta / (2.0 * ds)
-		var v_corner := 115.0 if kappa < 0.0018 else clampf(sqrt(46.0 / kappa), 32.0, 115.0)
+		var v_corner := 118.0 if kappa < 0.0018 else clampf(sqrt(76.0 / kappa), 36.0, 118.0)
 		_ai_speed_profile[i] = v_corner
 	# 2 круговых обратных прохода торможения (Backward Pass)
-	const A_BRAKE := 54.0
+	const A_BRAKE := 74.0
 	for _pass: int in range(2):
 		for k: int in range(N):
 			var i := (N - 1) - k

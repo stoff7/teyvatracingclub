@@ -19,6 +19,13 @@ const PRESETS: Dictionary = {
 		"shadow_distance": 150.0,
 		"ssao": false,
 		"ssil": false,
+		"ssr": false,
+		"ssr_always_on": false,
+		"ssr_max_steps": 0,
+		"reflection_probes": false,
+		"road_shader": false,
+		"camera_juice_scale": 0.0,
+		"skidmark_max_segments": 0,
 		"glow": false,
 		"foliage_density": 0.30,
 		"crowd_density": 0.30,
@@ -45,9 +52,16 @@ const PRESETS: Dictionary = {
 		"use_taa": false,
 		"shadows_enabled": true,
 		"shadow_size": 2048,
-		"shadow_distance": 300.0,
+		"shadow_distance": 220.0,
 		"ssao": false,
 		"ssil": false,
+		"ssr": false,
+		"ssr_always_on": false,
+		"ssr_max_steps": 0,
+		"reflection_probes": false,
+		"road_shader": true,
+		"camera_juice_scale": 0.75,
+		"skidmark_max_segments": 180,
 		"glow": true,
 		"foliage_density": 0.60,
 		"crowd_density": 0.60,
@@ -74,9 +88,16 @@ const PRESETS: Dictionary = {
 		"use_taa": false,
 		"shadows_enabled": true,
 		"shadow_size": 4096,
-		"shadow_distance": 500.0,
+		"shadow_distance": 300.0,
 		"ssao": true,
 		"ssil": true,
+		"ssr": true,
+		"ssr_always_on": false,
+		"ssr_max_steps": 32,
+		"reflection_probes": true,
+		"road_shader": true,
+		"camera_juice_scale": 1.0,
+		"skidmark_max_segments": 320,
 		"glow": true,
 		"foliage_density": 1.0,
 		"crowd_density": 1.0,
@@ -103,9 +124,16 @@ const PRESETS: Dictionary = {
 		"use_taa": false,
 		"shadows_enabled": true,
 		"shadow_size": 4096,
-		"shadow_distance": 600.0,
+		"shadow_distance": 380.0,
 		"ssao": true,
 		"ssil": true,
+		"ssr": true,
+		"ssr_always_on": true,
+		"ssr_max_steps": 48,
+		"reflection_probes": true,
+		"road_shader": true,
+		"camera_juice_scale": 1.0,
+		"skidmark_max_segments": 480,
 		"glow": true,
 		"foliage_density": 1.0,
 		"crowd_density": 1.0,
@@ -283,10 +311,33 @@ func apply_to_scene(env: Environment, sun: DirectionalLight3D, track: TrackBuild
 	if env != null:
 		env.glow_enabled = bool(cfg.get("glow", true))
 		env.ssao_enabled = bool(cfg.get("ssao", false))
+		env.ssao_radius = 1.1
+		env.ssao_intensity = 1.55 if preset == "ultra" else 1.30
+		env.ssao_power = 1.5
+		env.ssao_detail = 0.45
+		env.ssao_horizon = 0.08
+		env.ssao_light_affect = 0.25
 		env.ssil_enabled = bool(cfg.get("ssil", false))
+		env.ssil_radius = 4.5
+		env.ssil_intensity = 0.85 if preset == "ultra" else 0.70
+		env.ssil_sharpness = 0.92
+		env.ssil_normal_rejection = 1.0
+		env.ssr_max_steps = maxi(1, int(cfg.get("ssr_max_steps", 32)))
+		env.ssr_fade_in = 0.15
+		env.ssr_fade_out = 2.0
+		env.ssr_depth_tolerance = 0.25
+		env.ssr_enabled = bool(cfg.get("ssr", false)) and bool(cfg.get("ssr_always_on", false))
 	if sun != null:
 		sun.shadow_enabled = bool(cfg.get("shadows_enabled", true))
-		sun.directional_shadow_max_distance = float(cfg.get("shadow_distance", 300.0))
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		sun.directional_shadow_fade_start = 0.8
+		sun.directional_shadow_blend_splits = true
+		sun.directional_shadow_split_1 = 0.08
+		sun.directional_shadow_split_2 = 0.22
+		sun.directional_shadow_split_3 = 0.52
+		sun.shadow_bias = 0.03
+		sun.shadow_normal_bias = 1.4
+		sun.directional_shadow_max_distance = float(cfg.get("shadow_distance", 220.0))
 	if camera != null:
 		camera.near = 0.25
 		camera.far = float(cfg.get("camera_far", 1400.0))

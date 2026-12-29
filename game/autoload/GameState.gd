@@ -113,6 +113,27 @@ func _register_input_actions() -> void:
 			if not InputMap.action_has_event(act_name, bev):
 				InputMap.action_add_event(act_name, bev)
 
+	# Геймпад-навигация в меню (без привязки LB/RB к ui_focus_next/prev)
+	var menu_joy_buttons: Dictionary = {
+		"ui_accept": [JOY_BUTTON_A],
+		"ui_cancel": [JOY_BUTTON_B],
+		"ui_up": [JOY_BUTTON_DPAD_UP],
+		"ui_down": [JOY_BUTTON_DPAD_DOWN],
+		"ui_left": [JOY_BUTTON_DPAD_LEFT],
+		"ui_right": [JOY_BUTTON_DPAD_RIGHT],
+		"menu_tab_prev": [JOY_BUTTON_LEFT_SHOULDER],
+		"menu_tab_next": [JOY_BUTTON_RIGHT_SHOULDER],
+	}
+	for m_act: String in menu_joy_buttons.keys():
+		if not InputMap.has_action(m_act):
+			InputMap.add_action(m_act)
+		var m_btns: Array = menu_joy_buttons[m_act]
+		for m_btn: JoyButton in m_btns:
+			var m_ev := InputEventJoypadButton.new()
+			m_ev.button_index = m_btn
+			if not InputMap.action_has_event(m_act, m_ev):
+				InputMap.action_add_event(m_act, m_ev)
+
 
 func _load_static_data() -> void:
 	var teams_data: Variant = _read_json("res://data/teams.json")

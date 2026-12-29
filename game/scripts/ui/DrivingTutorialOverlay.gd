@@ -440,3 +440,17 @@ func _input(event: InputEvent) -> void:
 		if accept_keys.has(kc):
 			_close_active_step()
 			return
+	if event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed:
+		if (
+			event.is_action_pressed("ui_accept")
+			or event.is_action_pressed("accelerate")
+			or event.is_action_pressed("brake")
+			or event.is_action_pressed("ers_boost")
+			or event.is_action_pressed("drs_toggle")
+			or event.is_action_pressed("pit_request")
+			or event.is_action_pressed("camera_switch")
+			or event.is_action_pressed("reset_car")
+		):
+			_close_active_step()
+			get_viewport().set_input_as_handled()
+			return

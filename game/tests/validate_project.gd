@@ -41,6 +41,11 @@ func _run_all() -> void:
 	_test_v121_bugfixes()
 	_test_v122_visual_polish()
 	_test_v123_water_ai_drivatar()
+	_test_forward_plus_graphics_upgrade()
+	_test_stage2_visual_upgrade()
+	_test_ai_rebalance_stage2()
+	_test_mp_collisions_and_pit_reset()
+	_test_gamepad_menu_navigation()
 	_test_scenes_load()
 
 	if _failures > 0:
@@ -1186,8 +1191,13 @@ func _test_phase_4d_visuals_and_hitboxes() -> void:
 	root.add_child(tb)
 	tb.build_from_track_id("mondstadt")
 	var road_mi := tb.get_node_or_null("GeneratedTrack/RoadMesh") as MeshInstance3D
-	var road_mat := road_mi.material_override as StandardMaterial3D if road_mi != null else null
-	_assert(road_mat != null and road_mat.albedo_texture != null, "TrackBuilder RoadMesh has procedural PBR albedo_texture")
+	var has_road_albedo := false
+	if road_mi != null:
+		if road_mi.material_override is StandardMaterial3D:
+			has_road_albedo = (road_mi.material_override as StandardMaterial3D).albedo_texture != null
+		elif road_mi.material_override is ShaderMaterial:
+			has_road_albedo = (road_mi.material_override as ShaderMaterial).get_shader_parameter("albedo_tex") != null
+	_assert(has_road_albedo, "TrackBuilder RoadMesh has procedural PBR albedo_texture")
 	var crowd := tb.get_node_or_null("GeneratedTrack/BiomeScenery/MainGrandstand/SpectatorCrowd")
 	var has_cw := tb.get_node_or_null("GeneratedTrack/CustomWorld") != null
 	_assert(crowd is MultiMeshInstance3D or has_cw, "MainGrandstand contains SpectatorCrowd or CustomWorld grandstands")
@@ -2118,8 +2128,10 @@ func _test_windows_compat_quali_soft_and_ai_balance() -> void:
 	)
 	var proj_src := FileAccess.get_file_as_string("res://project.godot")
 	_assert(
-		proj_src.contains('renderer/rendering_method="gl_compatibility"') and proj_src.contains("GL Compatibility"),
-		"project.godot uses GL Compatibility renderer for Windows stability"
+		proj_src.contains('renderer/rendering_method="forward_plus"')
+		and proj_src.contains("Forward Plus")
+		and proj_src.contains('renderer/rendering_method.mobile="gl_compatibility"'),
+		"project.godot uses Forward Plus on desktop and preserves gl_compatibility fallback"
 	)
 
 	# 2. Qualifying Q1/Q2 automatically fit Soft tires
@@ -2722,8 +2734,7 @@ func _test_v122_visual_polish() -> void:
 	var tb_dry := TrackBuilder.new()
 	root.add_child(tb_dry)
 	tb_dry.build_from_track_id("sumeru_desert")
-	var road_mi := tb_dry.get_node_or_null("GeneratedTrack/RoadMesh") as MeshInstance3D
-	var road_mat := road_mi.material_override as StandardMaterial3D if road_mi != null else null
+	var road_mat := tb_dry.get("_road_mat") as StandardMaterial3D
 	var dry_col := road_mat.albedo_color if road_mat != null else Color.BLACK
 	var dry_rgh := road_mat.roughness if road_mat != null else -1.0
 	tb_dry.set_wetness_visual(0.0)
@@ -2937,3 +2948,415 @@ func _test_v123_water_ai_drivatar() -> void:
 		and not TireSystem.is_two_compound_rule_violated(["medium"], true, 2),
 		"v131: mandatory 2-compound tire rule enforces dry compounds, waives wet/disabled/<3 laps"
 	)
+
+
+func _test_forward_plus_graphics_upgrade() -> void:
+	var gfx: Node = root.get_node_or_null("GraphicsSettings")
+	_assert(gfx != null, "Forward+: GraphicsSettings autoload exists")
+	if gfx == null:
+		return
+
+	var prev_state: Dictionary = gfx.call("to_dict") as Dictionary
+	var low_cfg: Dictionary = gfx.call("get_preset_config", "low")
+	var med_cfg: Dictionary = gfx.call("get_preset_config", "medium")
+	var high_cfg: Dictionary = gfx.call("get_preset_config", "high")
+	var ultra_cfg: Dictionary = gfx.call("get_preset_config", "ultra")
+
+	var med_dist := float(med_cfg.get("shadow_distance", 0.0))
+	var high_dist := float(high_cfg.get("shadow_distance", 0.0))
+	var ultra_dist := float(ultra_cfg.get("shadow_distance", 0.0))
+	_assert(
+		med_dist >= 200.0 and med_dist <= 250.0
+		and is_equal_approx(high_dist, 300.0)
+		and ultra_dist >= 350.0 and ultra_dist <= 400.0,
+		"Forward+: balanced shadow distances (med=%.0f, high=%.0f, ultra=%.0f)" % [med_dist, high_dist, ultra_dist]
+	)
+	_assert(
+		(not bool(low_cfg.get("ssao", true))) and (not bool(low_cfg.get("ssil", true)))
+		and (not bool(med_cfg.get("ssao", true))) and (not bool(med_cfg.get("ssil", true)))
+		and bool(high_cfg.get("ssao", false)) and bool(high_cfg.get("ssil", false))
+		and bool(ultra_cfg.get("ssao", false)) and bool(ultra_cfg.get("ssil", false)),
+		"Forward+: SSAO/SSIL disabled on low/medium and enabled on high/ultra"
+	)
+
+	var env := Environment.new()
+	var sun := DirectionalLight3D.new()
+	root.add_child(sun)
+	gfx.call("set_preset", "high", false)
+	gfx.call("apply_to_scene", env, sun, null, null)
+	_assert(
+		sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		and is_equal_approx(sun.directional_shadow_fade_start, 0.8),
+		"Forward+: DirectionalLight3D uses PSSM 4 splits with fade_start=0.8"
+	)
+
+	var wc := WeatherController.new()
+	root.add_child(wc)
+	wc.track_wetness = 0.0
+	wc.apply_environment_wetness(env, low_cfg)
+	var ssr_low := env.ssr_enabled
+	wc.apply_environment_wetness(env, med_cfg)
+	var ssr_med := env.ssr_enabled
+	wc.apply_environment_wetness(env, high_cfg)
+	var ssr_high_dry := env.ssr_enabled
+	wc.track_wetness = 0.5
+	wc.apply_environment_wetness(env, high_cfg)
+	var ssr_high_wet := env.ssr_enabled
+	wc.track_wetness = 0.0
+	wc.apply_environment_wetness(env, ultra_cfg)
+	var ssr_ultra_dry := env.ssr_enabled
+	_assert(
+		(not ssr_low) and (not ssr_med) and (not ssr_high_dry) and ssr_high_wet and ssr_ultra_dry,
+		"Forward+: WeatherController enables SSR cleanly on wet high & ultra only"
+	)
+	root.remove_child(wc)
+	wc.free()
+
+	var tb := TrackBuilder.new()
+	root.add_child(tb)
+	tb.build_from_track_id("mondstadt")
+	var road_mi := tb.get_node_or_null("GeneratedTrack/RoadMesh") as MeshInstance3D
+	var curb_mi := tb.get_node_or_null("GeneratedTrack/CurbPrimaryMesh") as MeshInstance3D
+	var gnd_mi := tb.get_node_or_null("GeneratedTrack/Ground/GroundMesh") as MeshInstance3D
+	var grid_mmi := tb.get_node_or_null("GeneratedTrack/StartGridMarkings") as MultiMeshInstance3D
+	var probe := tb.get_node_or_null("GeneratedTrack/StartGantry/StartStraightReflectionProbe") as ReflectionProbe
+	var road_mat := tb.get("_road_mat") as StandardMaterial3D
+	_assert(
+		road_mat != null
+		and road_mat.texture_filter == BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		and road_mi != null and road_mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		and curb_mi != null and curb_mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		and gnd_mi != null and gnd_mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		"Forward+: RoadMesh uses anisotropic filtering and flat track meshes disable cast_shadow"
+	)
+	_assert(
+		grid_mmi != null and grid_mmi.multimesh != null and grid_mmi.multimesh.instance_count == 30,
+		"Forward+: StartGridMarkings batched into MultiMeshInstance3D (30 instances)"
+	)
+	tb.apply_graphics_settings(low_cfg)
+	var probe_low_vis := probe != null and probe.visible
+	tb.apply_graphics_settings(high_cfg)
+	var probe_high_vis := probe != null and probe.visible
+	_assert(
+		probe != null and (not probe_low_vis) and probe_high_vis,
+		"Forward+: StartStraightReflectionProbe hidden on low, visible on high"
+	)
+	tb.set_wetness_visual(1.0)
+	var wet_coat := road_mat != null and road_mat.clearcoat_enabled
+	tb.set_wetness_visual(0.0)
+	var dry_coat := road_mat != null and road_mat.clearcoat_enabled
+	_assert(
+		wet_coat and (not dry_coat),
+		"Forward+: wet asphalt enables clearcoat at wetness=1.0 and disables at wetness=0.0"
+	)
+	root.remove_child(tb)
+	tb.free()
+	root.remove_child(sun)
+	sun.free()
+
+	var vis := F1CarVisual.new()
+	root.add_child(vis)
+	var car_clearcoat_ok := false
+	var prim_mats: Array = vis.get("_glb_primary_mats") as Array
+	if not prim_mats.is_empty():
+		var m0 := prim_mats[0] as StandardMaterial3D
+		car_clearcoat_ok = m0 != null and m0.clearcoat_enabled
+	else:
+		var pm := vis.get("_primary_mat") as StandardMaterial3D
+		car_clearcoat_ok = pm != null and pm.clearcoat_enabled
+	_assert(car_clearcoat_ok, "Forward+: F1CarVisual livery material enables clearcoat")
+	root.remove_child(vis)
+	vis.free()
+
+	gfx.call("from_dict", prev_state)
+	gfx.call("apply_all", false)
+
+
+func _test_stage2_visual_upgrade() -> void:
+	# 1. road_surface.gdshader loads cleanly
+	_assert(
+		ResourceLoader.exists("res://assets/shaders/road_surface.gdshader")
+		and (load("res://assets/shaders/road_surface.gdshader") is Shader),
+		"Stage2: road_surface.gdshader exists and loads as Shader"
+	)
+
+	# 2. GraphicsSettings keys for Stage 2
+	var gfx: Node = root.get_node_or_null("GraphicsSettings")
+	_assert(gfx != null, "Stage2: GraphicsSettings autoload present")
+	if gfx == null:
+		return
+	var prev_state: Dictionary = gfx.call("to_dict") as Dictionary
+	var low_cfg: Dictionary = gfx.call("get_preset_config", "low")
+	var med_cfg: Dictionary = gfx.call("get_preset_config", "medium")
+	var high_cfg: Dictionary = gfx.call("get_preset_config", "high")
+	_assert(
+		(not bool(low_cfg.get("road_shader", true)))
+		and is_zero_approx(float(low_cfg.get("camera_juice_scale", 1.0)))
+		and int(low_cfg.get("skidmark_max_segments", -1)) == 0
+		and bool(med_cfg.get("road_shader", false))
+		and bool(high_cfg.get("road_shader", false))
+		and int(high_cfg.get("skidmark_max_segments", 0)) >= 320,
+		"Stage2: GraphicsSettings presets expose road_shader, camera_juice_scale, skidmark_max_segments"
+	)
+
+	# 3. Road shader active on medium/high, StandardMaterial3D fallback on low, wetness uniform synced
+	var tb := TrackBuilder.new()
+	root.add_child(tb)
+	tb.build_from_track_id("mondstadt")
+	var road_mi := tb.get_node_or_null("GeneratedTrack/RoadMesh") as MeshInstance3D
+	tb.apply_graphics_settings(low_cfg)
+	var low_is_std := road_mi != null and road_mi.material_override is StandardMaterial3D
+	tb.apply_graphics_settings(high_cfg)
+	var high_is_sh := road_mi != null and road_mi.material_override is ShaderMaterial
+	var wc := WeatherController.new()
+	root.add_child(wc)
+	wc.track_wetness = 0.65
+	wc.apply_road_wetness(tb)
+	var wet_param := -1.0
+	if high_is_sh:
+		wet_param = float((road_mi.material_override as ShaderMaterial).get_shader_parameter("wetness"))
+	_assert(
+		low_is_std and high_is_sh and absf(wet_param - 0.65) < 0.01,
+		"Stage2: RoadMesh uses ShaderMaterial on high, falls back on low, syncs wetness (%.2f)" % wet_param
+	)
+	root.remove_child(wc)
+	wc.free()
+	root.remove_child(tb)
+	tb.free()
+
+	# 4. SkidmarkRibbon ring-buffer limit & low-preset disable
+	var skid := SkidmarkRibbon.new()
+	root.add_child(skid)
+	skid.configure(12)
+	for k: int in range(20):
+		var xf := Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -float(k) * 1.2))
+		skid.update_from_car(xf, 140.0, 8.5, 0.0, true, "asphalt", 0.0)
+	var capped_ok := skid.get_visible_segment_count() == 12
+	skid.configure(0)
+	var disabled_ok := skid.get_visible_segment_count() == 0
+	root.remove_child(skid)
+	skid.free()
+	_assert(capped_ok and disabled_ok, "Stage2: SkidmarkRibbon caps ring buffer at max_segments and hides at 0")
+
+	# 5. F1CarVisual rain-light HDR blink
+	var vis := F1CarVisual.new()
+	root.add_child(vis)
+	vis.set_rain_light_active(true)
+	var bl_mat := vis.get("_brake_light_mat") as StandardMaterial3D
+	var rain_peak := bl_mat.emission_energy_multiplier if bl_mat != null else 0.0
+	vis.set_rain_light_active(false)
+	var idle_e := bl_mat.emission_energy_multiplier if bl_mat != null else 0.0
+	root.remove_child(vis)
+	vis.free()
+	_assert(
+		rain_peak > 1.35 and idle_e < 1.0,
+		"Stage2: F1CarVisual rain-light peaks above HDR threshold (%.2f) and restores idle (%.2f)" % [rain_peak, idle_e]
+	)
+
+	# 6. TeamSelect showroom CoolRimLight & clearcoated ShowroomFloor
+	var ts_packed := load("res://scenes/menu/TeamSelect.tscn") as PackedScene
+	if ts_packed != null:
+		var ts_inst := ts_packed.instantiate()
+		root.add_child(ts_inst)
+		var cool_rim := ts_inst.find_child("CoolRimLight", true, false) as DirectionalLight3D
+		var sr_floor := ts_inst.find_child("ShowroomFloor", true, false) as MeshInstance3D
+		var sr_floor_mat := sr_floor.material_override as StandardMaterial3D if sr_floor != null else null
+		_assert(
+			cool_rim != null and sr_floor_mat != null and sr_floor_mat.clearcoat_enabled,
+			"Stage2: TeamSelect showroom has CoolRimLight and clearcoated ShowroomFloor"
+		)
+		root.remove_child(ts_inst)
+		ts_inst.free()
+
+	gfx.call("from_dict", prev_state)
+	gfx.call("apply_all", false)
+
+
+func _test_ai_rebalance_stage2() -> void:
+	var sm: Node = root.get_node_or_null("SeasonManager")
+	var gs: Node = root.get_node_or_null("GameState")
+	_assert(sm != null and gs != null, "AI Rebalance: SeasonManager and GameState present")
+	if sm == null or gs == null:
+		return
+
+	var prev_diff := str(gs.get("difficulty"))
+	var prev_career := bool(gs.get("in_career_mode"))
+	var prev_upg: Dictionary = (gs.get("car_upgrades") as Dictionary).duplicate(true)
+	var prev_round := int(sm.get("current_round"))
+
+	sm.set("current_round", 0)
+	gs.set("in_career_mode", false)
+	gs.set("difficulty", "rookie")
+	var rookie_gold := float((sm.call("get_practice_targets") as Dictionary)["gold"])
+	gs.set("difficulty", "racer")
+	var racer_gold := float((sm.call("get_practice_targets") as Dictionary)["gold"])
+	gs.set("difficulty", "tutututu")
+	var tutu_gold := float((sm.call("get_practice_targets") as Dictionary)["gold"])
+	_assert(
+		tutu_gold < racer_gold - 1.0 and racer_gold < rookie_gold - 1.0,
+		"AI Rebalance: practice gold scales with difficulty (tutu=%.1fs < racer=%.1fs < rookie=%.1fs)" % [tutu_gold, racer_gold, rookie_gold]
+	)
+
+	gs.set("in_career_mode", true)
+	gs.set("difficulty", "tutututu")
+	gs.set("car_upgrades", {"speed": 3, "downforce": 0, "tire_wear": 0, "ers_capacity": 0})
+	var r0_bonus: Dictionary = sm.call("get_ai_season_upgrade_bonus", "red_boar", 0) as Dictionary
+	_assert(
+		float(r0_bonus.get("speed", 0.0)) >= 0.40 and float(r0_bonus.get("speed", 0.0)) <= 0.50,
+		"AI Rebalance: career Round 0 AI mirrors player upgrades on tutututu (bonus=%.2f)" % float(r0_bonus.get("speed", 0.0))
+	)
+
+	gs.set("in_career_mode", false)
+	var empty_ids: Array[String] = []
+	var q_tutu: Array = sm.call("simulate_qualifying_field", "mondstadt", "tutututu", "q1", empty_ids)
+	q_tutu.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["lap_sec"]) < float(b["lap_sec"])
+	)
+	var pole_tutu := float((q_tutu[0] as Dictionary)["lap_sec"]) if not q_tutu.is_empty() else 99.0
+	var q2_tutu: Array = sm.call("simulate_qualifying_field", "mondstadt", "tutututu", "q2", empty_ids)
+	q2_tutu.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["lap_sec"]) < float(b["lap_sec"])
+	)
+	var pole_q2 := float((q2_tutu[0] as Dictionary)["lap_sec"]) if not q2_tutu.is_empty() else 99.0
+	_assert(
+		pole_tutu >= 21.9 and pole_tutu <= 23.0 and absf(pole_tutu - tutu_gold) <= 0.7 and pole_q2 >= 21.7 and pole_q2 <= 22.9,
+		"AI Rebalance: Mondstadt tutututu pole matches practice gold (gold=%.2fs, Q1=%.2fs, Q2=%.2fs)" % [tutu_gold, pole_tutu, pole_q2]
+	)
+
+	sm.set("current_round", prev_round)
+	gs.set("difficulty", prev_diff)
+	gs.set("in_career_mode", prev_career)
+	gs.set("car_upgrades", prev_upg)
+
+
+func _test_mp_collisions_and_pit_reset() -> void:
+	# 1. Pit-lane R reset exploit guard on mondstadt
+	var tb := TrackBuilder.new()
+	root.add_child(tb)
+	tb.build_from_track_id("mondstadt", true)
+	var race_script := load("res://scenes/race/RaceScene.gd") as GDScript
+
+	var pit_box_xf := tb.get_transform_at_progress(0.0)
+	var pit_box_pos := pit_box_xf.origin + pit_box_xf.basis.x * 18.5
+	var blocked_res: Dictionary = race_script.call("compute_reset_transform", tb, pit_box_pos, true, true)
+	_assert(bool(blocked_res.get("blocked", false)), "PitReset: blocked during active pit stop")
+
+	var pit_res: Dictionary = race_script.call("compute_reset_transform", tb, pit_box_pos, false, true)
+	var pit_lat := tb.get_lateral_offset_at((pit_res["xf"] as Transform3D).origin)
+	_assert(
+		(not bool(pit_res.get("blocked", true)))
+		and bool(pit_res.get("on_pit", false))
+		and pit_lat >= 11.0,
+		"PitReset: resetting on pit lane keeps car inside pit lane (lat=%.2f)" % pit_lat
+	)
+
+	var ramp_xf := tb.get_transform_at_progress(0.095)
+	var ramp_pos := ramp_xf.origin + ramp_xf.basis.x * 12.0
+	var ramp_res: Dictionary = race_script.call("compute_reset_transform", tb, ramp_pos, false, false)
+	var ramp_lat := tb.get_lateral_offset_at((ramp_res["xf"] as Transform3D).origin)
+	_assert(
+		(not bool(ramp_res.get("blocked", true)))
+		and bool(ramp_res.get("on_pit", false))
+		and ramp_lat >= 9.0,
+		"PitReset: resetting on pit exit ramp keeps car in pit corridor (lat=%.2f)" % ramp_lat
+	)
+
+	var main_xf := tb.get_transform_at_progress(0.30)
+	var main_pos := main_xf.origin + main_xf.basis.x * 2.0
+	var main_res: Dictionary = race_script.call("compute_reset_transform", tb, main_pos, false, false)
+	var main_lat := tb.get_lateral_offset_at((main_res["xf"] as Transform3D).origin)
+	_assert(
+		(not bool(main_res.get("blocked", true)))
+		and (not bool(main_res.get("on_pit", true)))
+		and absf(main_lat) < 0.5,
+		"PitReset: resetting on main track returns to track centerline (lat=%.2f)" % main_lat
+	)
+	root.remove_child(tb)
+	tb.free()
+
+	# 2. MP collisions_enabled=false propagation & fallback
+	var nm_script := load("res://autoload/NetworkManager.gd") as GDScript
+	var cfg_wp: RaceConfig = nm_script.call("build_race_config_from_start_payload", {
+		"settings": {"track_id": "mondstadt", "laps": 5, "weather_mode": "dry", "difficulty": "racer", "mp_rules": {}},
+		"weather_plan": {"mode": "dry", "mp_rules": {"collisions_enabled": false}},
+		"roster": [],
+	}, 1)
+	_assert(not bool(cfg_wp.mp_rules.get("collisions_enabled", true)), "MP Collisions: empty settings.mp_rules does not shadow weather_plan.mp_rules.collisions_enabled=false")
+
+	var cfg_fb: RaceConfig = nm_script.call("build_race_config_from_start_payload", {
+		"settings": {"track_id": "mondstadt", "laps": 5, "weather_mode": "dry", "difficulty": "racer"},
+		"weather_plan": {"mode": "dry"},
+		"roster": [],
+	}, 1, {"collisions_enabled": false})
+	_assert(not bool(cfg_fb.mp_rules.get("collisions_enabled", true)), "MP Collisions: fallback_rules preserves collisions_enabled=false when payload omits mp_rules")
+
+	var rs_src := FileAccess.get_file_as_string("res://scenes/race/RaceScene.gd")
+	_assert(
+		rs_src.contains("if cols_on:\n\t\t\tvar bot_incidents := AIDriver.resolve_bot_overlaps")
+		and rs_src.contains("func _on_ai_contact(ai_driver: Node, speed_mps: float) -> void:\n\tif not _are_car_collisions_enabled():")
+		and rs_src.contains("bot.ghost_mode = not _are_car_collisions_enabled()"),
+		"MP Collisions: bot overlaps, steward penalties, and promoted bots respect collisions_enabled"
+	)
+
+
+func _test_gamepad_menu_navigation() -> void:
+	# 1. InputMap gamepad menu bindings
+	var expected_joy: Dictionary = {
+		"ui_accept": JOY_BUTTON_A,
+		"ui_cancel": JOY_BUTTON_B,
+		"ui_up": JOY_BUTTON_DPAD_UP,
+		"ui_down": JOY_BUTTON_DPAD_DOWN,
+		"ui_left": JOY_BUTTON_DPAD_LEFT,
+		"ui_right": JOY_BUTTON_DPAD_RIGHT,
+		"menu_tab_prev": JOY_BUTTON_LEFT_SHOULDER,
+		"menu_tab_next": JOY_BUTTON_RIGHT_SHOULDER,
+	}
+	for act_name: String in expected_joy.keys():
+		var ev := InputEventJoypadButton.new()
+		ev.button_index = expected_joy[act_name]
+		_assert(
+			InputMap.has_action(act_name) and InputMap.action_has_event(act_name, ev),
+			"GamepadNav: InputMap '%s' has joypad button %d" % [act_name, int(expected_joy[act_name])]
+		)
+
+	# 2. SceneRouter.menu_nav exists and runs while paused
+	var sr := root.get_node_or_null("SceneRouter")
+	_assert(sr != null and sr.get("menu_nav") != null, "GamepadNav: SceneRouter.menu_nav initialized")
+	if sr == null or sr.get("menu_nav") == null:
+		return
+	var nav := sr.get("menu_nav") as Node
+	_assert(nav.process_mode == Node.PROCESS_MODE_ALWAYS, "GamepadNav: menu_nav uses PROCESS_MODE_ALWAYS")
+
+	# 3. Focusable discovery & scope stack push/pop on key screens/modals
+	var nav_script := load("res://scripts/ui/MenuControllerNav.gd") as GDScript
+	var mm_ps := load("res://scenes/menu/MainMenu.tscn") as PackedScene
+	if mm_ps != null:
+		var mm := mm_ps.instantiate()
+		root.add_child(mm)
+		var f_mm: Control = nav_script.call("find_first_focusable", mm, true)
+		_assert(f_mm != null, "GamepadNav: MainMenu exposes focusable control")
+		root.remove_child(mm)
+		mm.free()
+
+	var sm_script := load("res://scripts/ui/SettingsModal.gd") as GDScript
+	var sm_modal: Control = sm_script.new()
+	root.add_child(sm_modal)
+	var f_sm: Control = nav_script.call("find_first_focusable", sm_modal, true)
+	_assert(f_sm != null and int(nav.call("get_active_scope_count")) >= 1, "GamepadNav: SettingsModal registers scope & has focusable control")
+	root.remove_child(sm_modal)
+	sm_modal.free()
+	_assert(int(nav.call("get_active_scope_count")) == 0, "GamepadNav: SettingsModal unregisters scope on exit")
+
+	var sl_script := load("res://scripts/ui/SaveLoadModal.gd") as GDScript
+	var sl_modal: Control = sl_script.new("load")
+	root.add_child(sl_modal)
+	_assert(nav_script.call("find_first_focusable", sl_modal, true) != null, "GamepadNav: SaveLoadModal exposes focusable control")
+	root.remove_child(sl_modal)
+	sl_modal.free()
+
+	var tut_script := load("res://scripts/ui/TutorialModal.gd") as GDScript
+	var tut_modal: Control = tut_script.new()
+	root.add_child(tut_modal)
+	_assert(nav_script.call("find_first_focusable", tut_modal, true) != null, "GamepadNav: TutorialModal exposes focusable control")
+	root.remove_child(tut_modal)
+	tut_modal.free()

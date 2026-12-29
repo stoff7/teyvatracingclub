@@ -34,7 +34,7 @@
   python3 tools/assets/fetch_cc0_assets.py --size 1024 --skip-hdri
   ```
 
-## Сборка и публикация релиза Windows x64 (`v1.3.0`)
+## Сборка и публикация релиза Windows x64 (`v1.4.0`)
 Локальные шаблоны экспорта `4.8.stable` на macOS не установлены — `.exe` собирается в GitHub Actions (`build-windows.yml`), а NSIS-установщик пакуется локально:
 
 1. Запушить `main` (автоматически запускает `build-windows.yml`, ~1.5 мин) и дождаться завершения:
