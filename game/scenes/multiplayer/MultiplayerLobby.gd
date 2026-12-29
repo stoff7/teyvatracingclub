@@ -27,6 +27,13 @@ var _track_opt: OptionButton
 var _lap_buttons: Dictionary = {}
 var _weather_buttons: Dictionary = {}
 var _diff_buttons: Dictionary = {}
+var _collisions_check: CheckButton
+var _invincible_check: CheckButton
+var _bots_check: CheckButton
+var _drs_rule_check: CheckButton
+var _wear_buttons: Dictionary = {}
+var _ers_buttons: Dictionary = {}
+var _player_count_badge: Label
 
 var _ready_btn: Button
 var _start_btn: Button
@@ -161,7 +168,7 @@ func _build_ui() -> void:
 
 	# Левая колонка: Профиль, болид, шины, Казуал-режим, релей
 	var left_panel := PanelContainer.new()
-	left_panel.custom_minimum_size = Vector2(540, 0)
+	left_panel.custom_minimum_size = Vector2(430, 0)
 	left_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left_panel.add_theme_stylebox_override("panel", TRCTheme.make_paddock_panel(false, 6))
 	split.add_child(left_panel)
@@ -433,76 +440,100 @@ func _build_in_room_panel(parent: Control) -> void:
 	_in_room_panel.visible = false
 	parent.add_child(_in_room_panel)
 
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 11)
-	_in_room_panel.add_child(box)
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 12)
+	_in_room_panel.add_child(outer)
 
 	# Шапка комнаты
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 10)
-	box.add_child(hdr)
+	outer.add_child(hdr)
 
 	_room_code_lbl = Label.new()
 	_room_code_lbl.text = "КОД: ----"
 	_room_code_lbl.add_theme_font_size_override("font_size", 26)
 	_room_code_lbl.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
 	TRCTheme.apply_font(_room_code_lbl, TRCTheme.font_mono_bold())
-	_room_code_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_child(_room_code_lbl)
 
 	_copy_code_btn = Button.new()
 	_copy_code_btn.text = "Копировать код"
-	_copy_code_btn.custom_minimum_size = Vector2(168, 40)
-	TRCTheme.style_button(_copy_code_btn, "secondary", 14, "copy")
+	_copy_code_btn.custom_minimum_size = Vector2(162, 38)
+	TRCTheme.style_button(_copy_code_btn, "secondary", 13, "copy")
 	_copy_code_btn.pressed.connect(_on_copy_code)
 	hdr.add_child(_copy_code_btn)
 
+	_player_count_badge = Label.new()
+	_player_count_badge.text = "1 / 6 игроков"
+	_player_count_badge.add_theme_font_size_override("font_size", 14)
+	_player_count_badge.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
+	TRCTheme.apply_font(_player_count_badge, TRCTheme.font_ui_semibold())
+	_player_count_badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_player_count_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hdr.add_child(_player_count_badge)
+
 	var leave_btn := Button.new()
 	leave_btn.text = "Покинуть"
-	leave_btn.custom_minimum_size = Vector2(126, 40)
-	TRCTheme.style_button(leave_btn, "danger", 14, "log-out")
+	leave_btn.custom_minimum_size = Vector2(122, 38)
+	TRCTheme.style_button(leave_btn, "danger", 13, "log-out")
 	leave_btn.pressed.connect(func() -> void: NetworkManager.leave_room())
 	hdr.add_child(leave_btn)
 
+	outer.add_child(TRCTheme.make_divider())
+
+	# Основная 2-колоночная раскладка внутри комнаты
+	var room_split := HBoxContainer.new()
+	room_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	room_split.add_theme_constant_override("separation", 14)
+	outer.add_child(room_split)
+
+	# Левая подколонка: 6 слотов + чат
+	var left_col := VBoxContainer.new()
+	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_col.size_flags_stretch_ratio = 1.15
+	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_col.add_theme_constant_override("separation", 8)
+	room_split.add_child(left_col)
+
 	var slots_hdr := Label.new()
-	slots_hdr.text = "СЛОТЫ ИГРОКОВ (свободные из 10 мест заполнят ИИ-боты)"
+	slots_hdr.text = "ПИЛОТЫ В КОМНАТЕ"
 	slots_hdr.add_theme_font_size_override("font_size", 12)
 	slots_hdr.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
 	TRCTheme.apply_font(slots_hdr, TRCTheme.font_ui_bold())
-	box.add_child(slots_hdr)
+	left_col.add_child(slots_hdr)
 
 	var slots_box := VBoxContainer.new()
-	slots_box.add_theme_constant_override("separation", 6)
-	box.add_child(slots_box)
+	slots_box.add_theme_constant_override("separation", 5)
+	left_col.add_child(slots_box)
 
 	for i: int in range(6):
 		var row_p := PanelContainer.new()
 		var sb := TRCTheme.make_paddock_panel(false, 6)
-		sb.content_margin_left = 12
-		sb.content_margin_right = 12
-		sb.content_margin_top = 6
-		sb.content_margin_bottom = 6
+		sb.content_margin_left = 10
+		sb.content_margin_right = 10
+		sb.content_margin_top = 5
+		sb.content_margin_bottom = 5
 		row_p.add_theme_stylebox_override("panel", sb)
 		slots_box.add_child(row_p)
 
 		var hbox := HBoxContainer.new()
-		hbox.add_theme_constant_override("separation", 10)
+		hbox.add_theme_constant_override("separation", 8)
 		row_p.add_child(hbox)
 
 		var slot_lbl := Label.new()
 		slot_lbl.text = "P%d" % (i + 1)
-		slot_lbl.custom_minimum_size = Vector2(82, 0)
-		slot_lbl.add_theme_font_size_override("font_size", 14)
+		slot_lbl.custom_minimum_size = Vector2(68, 0)
+		slot_lbl.add_theme_font_size_override("font_size", 13)
 		TRCTheme.apply_font(slot_lbl, TRCTheme.font_mono_bold())
 		hbox.add_child(slot_lbl)
 
 		var bar := ColorRect.new()
-		bar.custom_minimum_size = Vector2(6, 20)
+		bar.custom_minimum_size = Vector2(5, 18)
 		bar.color = TRCTheme.INK_700
 		hbox.add_child(bar)
 
 		var slot_logo := TextureRect.new()
-		slot_logo.custom_minimum_size = Vector2(22, 22)
+		slot_logo.custom_minimum_size = Vector2(20, 20)
 		slot_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		slot_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		slot_logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -510,35 +541,35 @@ func _build_in_room_panel(parent: Control) -> void:
 		hbox.add_child(slot_logo)
 
 		var name_lbl := Label.new()
-		name_lbl.custom_minimum_size = Vector2(180, 0)
-		name_lbl.add_theme_font_size_override("font_size", 15)
+		name_lbl.custom_minimum_size = Vector2(130, 0)
+		name_lbl.add_theme_font_size_override("font_size", 14)
 		TRCTheme.apply_font(name_lbl, TRCTheme.font_ui_semibold())
 		hbox.add_child(name_lbl)
 
 		var team_lbl := Label.new()
 		team_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		team_lbl.add_theme_font_size_override("font_size", 14)
+		team_lbl.add_theme_font_size_override("font_size", 13)
 		hbox.add_child(team_lbl)
 
 		var comp_lbl := Label.new()
-		comp_lbl.custom_minimum_size = Vector2(34, 0)
+		comp_lbl.custom_minimum_size = Vector2(28, 0)
 		comp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		comp_lbl.add_theme_font_size_override("font_size", 14)
+		comp_lbl.add_theme_font_size_override("font_size", 13)
 		TRCTheme.apply_font(comp_lbl, TRCTheme.font_mono_bold())
 		hbox.add_child(comp_lbl)
 
 		var ping_lbl := Label.new()
-		ping_lbl.custom_minimum_size = Vector2(68, 0)
+		ping_lbl.custom_minimum_size = Vector2(56, 0)
 		ping_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		ping_lbl.add_theme_font_size_override("font_size", 13)
+		ping_lbl.add_theme_font_size_override("font_size", 12)
 		ping_lbl.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
 		TRCTheme.apply_font(ping_lbl, TRCTheme.font_mono())
 		hbox.add_child(ping_lbl)
 
 		var ready_lbl := Label.new()
-		ready_lbl.custom_minimum_size = Vector2(86, 0)
+		ready_lbl.custom_minimum_size = Vector2(68, 0)
 		ready_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		ready_lbl.add_theme_font_size_override("font_size", 13)
+		ready_lbl.add_theme_font_size_override("font_size", 12)
 		TRCTheme.apply_font(ready_lbl, TRCTheme.font_ui_bold())
 		hbox.add_child(ready_lbl)
 
@@ -553,121 +584,204 @@ func _build_in_room_panel(parent: Control) -> void:
 			"ready": ready_lbl,
 		})
 
-	box.add_child(TRCTheme.make_divider())
+	var chat_script: GDScript = load("res://scripts/ui/MultiplayerChatWidget.gd")
+	if chat_script != null:
+		_chat_widget = chat_script.new()
+		_chat_widget.set("mode", "lobby")
+		_chat_widget.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_chat_widget.custom_minimum_size = Vector2(0, 140)
+		left_col.add_child(_chat_widget)
 
-	# Настройки заезда (активны у хоста)
-	var track_row := HBoxContainer.new()
-	track_row.add_theme_constant_override("separation", 10)
-	box.add_child(track_row)
+	# Правая подколонка: Настройки заезда и гибкие правила (скролл)
+	var right_card := PanelContainer.new()
+	right_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_card.size_flags_stretch_ratio = 0.95
+	right_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_card.add_theme_stylebox_override("panel", TRCTheme.make_paddock_panel(false, 6))
+	room_split.add_child(right_card)
+
+	var r_scroll := ScrollContainer.new()
+	r_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	r_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_card.add_child(r_scroll)
+
+	var r_box := VBoxContainer.new()
+	r_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_box.add_theme_constant_override("separation", 9)
+	r_scroll.add_child(r_box)
+
+	var sec_base := Label.new()
+	sec_base.text = "ОСНОВНЫЕ НАСТРОЙКИ"
+	sec_base.add_theme_font_size_override("font_size", 12)
+	sec_base.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(sec_base, TRCTheme.font_ui_bold())
+	r_box.add_child(sec_base)
 
 	var trk_lbl := Label.new()
 	trk_lbl.text = "Трасса"
-	trk_lbl.custom_minimum_size = Vector2(106, 0)
-	trk_lbl.add_theme_font_size_override("font_size", 15)
-	trk_lbl.add_theme_color_override("font_color", TRCTheme.TEXT)
-	track_row.add_child(trk_lbl)
+	trk_lbl.add_theme_font_size_override("font_size", 13)
+	trk_lbl.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
+	r_box.add_child(trk_lbl)
 
 	_track_opt = OptionButton.new()
 	_track_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_track_opt.custom_minimum_size = Vector2(0, 38)
-	_track_opt.add_theme_font_size_override("font_size", 15)
+	_track_opt.custom_minimum_size = Vector2(0, 36)
+	_track_opt.add_theme_font_size_override("font_size", 14)
 	for i: int in range(SeasonManager.calendar.size()):
 		var ce: Dictionary = SeasonManager.calendar[i]
 		var tid := str(ce.get("track_id", "mondstadt"))
 		_track_opt.add_item("%s (%s)" % [str(ce.get("title", tid)), str(ce.get("prototype", ""))], i)
 		_track_opt.set_item_metadata(i, tid)
 	_track_opt.item_selected.connect(_on_track_selected)
-	track_row.add_child(_track_opt)
+	r_box.add_child(_track_opt)
+
+	var laps_hdr := Label.new()
+	laps_hdr.text = "Круги"
+	laps_hdr.add_theme_font_size_override("font_size", 13)
+	laps_hdr.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
+	r_box.add_child(laps_hdr)
 
 	var laps_row := HBoxContainer.new()
-	laps_row.add_theme_constant_override("separation", 8)
-	box.add_child(laps_row)
-
-	var laps_lbl := Label.new()
-	laps_lbl.text = "Кругов"
-	laps_lbl.custom_minimum_size = Vector2(106, 0)
-	laps_lbl.add_theme_font_size_override("font_size", 15)
-	laps_lbl.add_theme_color_override("font_color", TRCTheme.TEXT)
-	laps_row.add_child(laps_lbl)
-
+	laps_row.add_theme_constant_override("separation", 6)
+	r_box.add_child(laps_row)
 	for l_cnt: int in [3, 5, 10, 12]:
 		var lbtn := Button.new()
 		lbtn.text = "%d" % l_cnt
-		lbtn.custom_minimum_size = Vector2(72, 36)
+		lbtn.custom_minimum_size = Vector2(56, 32)
 		lbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbtn.pressed.connect(func() -> void: _on_host_setting_changed({"laps": l_cnt}))
 		laps_row.add_child(lbtn)
 		_lap_buttons[l_cnt] = lbtn
 
+	var w_hdr := Label.new()
+	w_hdr.text = "Погода"
+	w_hdr.add_theme_font_size_override("font_size", 13)
+	w_hdr.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
+	r_box.add_child(w_hdr)
+
 	var w_row := HBoxContainer.new()
-	w_row.add_theme_constant_override("separation", 8)
-	box.add_child(w_row)
-
-	var w_lbl := Label.new()
-	w_lbl.text = "Погода"
-	w_lbl.custom_minimum_size = Vector2(106, 0)
-	w_lbl.add_theme_font_size_override("font_size", 15)
-	w_lbl.add_theme_color_override("font_color", TRCTheme.TEXT)
-	w_row.add_child(w_lbl)
-
+	w_row.add_theme_constant_override("separation", 6)
+	r_box.add_child(w_row)
 	for w_entry: Array in [["dry", "Сухо"], ["rain", "Дождь"], ["random", "Случайно"]]:
 		var wid: String = w_entry[0]
 		var wbtn := Button.new()
 		wbtn.text = w_entry[1]
-		wbtn.custom_minimum_size = Vector2(100, 36)
+		wbtn.custom_minimum_size = Vector2(76, 32)
 		wbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		wbtn.pressed.connect(func() -> void: _on_host_setting_changed({"weather_mode": wid}))
 		w_row.add_child(wbtn)
 		_weather_buttons[wid] = wbtn
 
+	var d_hdr := Label.new()
+	d_hdr.text = "Сложность ИИ-ботов"
+	d_hdr.add_theme_font_size_override("font_size", 13)
+	d_hdr.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
+	r_box.add_child(d_hdr)
+
 	var d_row := HBoxContainer.new()
-	d_row.add_theme_constant_override("separation", 8)
-	box.add_child(d_row)
-
-	var d_lbl := Label.new()
-	d_lbl.text = "ИИ-боты"
-	d_lbl.custom_minimum_size = Vector2(106, 0)
-	d_lbl.add_theme_font_size_override("font_size", 15)
-	d_lbl.add_theme_color_override("font_color", TRCTheme.TEXT)
-	d_row.add_child(d_lbl)
-
+	d_row.add_theme_constant_override("separation", 6)
+	r_box.add_child(d_row)
 	for d_entry: Array in [["rookie", "Новичок"], ["racer", "Гонщик"], ["tutututu", "ТУТУТУТУ"]]:
 		var did: String = d_entry[0]
 		var dbtn := Button.new()
 		dbtn.text = d_entry[1]
-		dbtn.custom_minimum_size = Vector2(100, 36)
+		dbtn.custom_minimum_size = Vector2(76, 32)
 		dbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		dbtn.pressed.connect(func() -> void: _on_host_setting_changed({"difficulty": did}))
 		d_row.add_child(dbtn)
 		_diff_buttons[did] = dbtn
 
+	r_box.add_child(TRCTheme.make_divider())
+
+	var sec_rules := Label.new()
+	sec_rules.text = "ПРАВИЛА ГОНКИ"
+	sec_rules.add_theme_font_size_override("font_size", 12)
+	sec_rules.add_theme_color_override("font_color", TRCTheme.GOLD_BRIGHT)
+	TRCTheme.apply_font(sec_rules, TRCTheme.font_ui_bold())
+	r_box.add_child(sec_rules)
+
+	_collisions_check = CheckButton.new()
+	_collisions_check.text = "Коллизии машин"
+	_collisions_check.add_theme_font_size_override("font_size", 14)
+	_collisions_check.toggled.connect(func(on: bool) -> void: _on_host_rule_changed({"collisions_enabled": on}))
+	r_box.add_child(_collisions_check)
+
+	_invincible_check = CheckButton.new()
+	_invincible_check.text = "Бесконечная прочность"
+	_invincible_check.add_theme_font_size_override("font_size", 14)
+	_invincible_check.toggled.connect(func(on: bool) -> void: _on_host_rule_changed({"invincible_car": on}))
+	r_box.add_child(_invincible_check)
+
+	_bots_check = CheckButton.new()
+	_bots_check.text = "ИИ-боты до 10 машин"
+	_bots_check.add_theme_font_size_override("font_size", 14)
+	_bots_check.toggled.connect(func(on: bool) -> void: _on_host_rule_changed({"bots_enabled": on}))
+	r_box.add_child(_bots_check)
+
+	_drs_rule_check = CheckButton.new()
+	_drs_rule_check.text = "DRS разрешён"
+	_drs_rule_check.add_theme_font_size_override("font_size", 14)
+	_drs_rule_check.toggled.connect(func(on: bool) -> void: _on_host_rule_changed({"drs_enabled": on}))
+	r_box.add_child(_drs_rule_check)
+
+	var wear_hdr := Label.new()
+	wear_hdr.text = "Износ шин"
+	wear_hdr.add_theme_font_size_override("font_size", 13)
+	wear_hdr.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
+	r_box.add_child(wear_hdr)
+
+	var wear_row := HBoxContainer.new()
+	wear_row.add_theme_constant_override("separation", 6)
+	r_box.add_child(wear_row)
+	for wm_entry: Array in [[0.0, "Нет"], [1.0, "×1"], [2.0, "×2"]]:
+		var wm_val: float = float(wm_entry[0])
+		var wm_btn := Button.new()
+		wm_btn.text = str(wm_entry[1])
+		wm_btn.custom_minimum_size = Vector2(64, 30)
+		wm_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		wm_btn.pressed.connect(func() -> void: _on_host_rule_changed({"tire_wear_mult": wm_val}))
+		wear_row.add_child(wm_btn)
+		_wear_buttons[wm_val] = wm_btn
+
+	var ers_hdr := Label.new()
+	ers_hdr.text = "Режим ERS"
+	ers_hdr.add_theme_font_size_override("font_size", 13)
+	ers_hdr.add_theme_color_override("font_color", TRCTheme.TEXT_MUTED)
+	r_box.add_child(ers_hdr)
+
+	var ers_row := HBoxContainer.new()
+	ers_row.add_theme_constant_override("separation", 6)
+	r_box.add_child(ers_row)
+	for er_entry: Array in [["normal", "Стандарт"], ["infinite", "Бесконечный"]]:
+		var er_id: String = str(er_entry[0])
+		var er_btn := Button.new()
+		er_btn.text = str(er_entry[1])
+		er_btn.custom_minimum_size = Vector2(80, 30)
+		er_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		er_btn.pressed.connect(func() -> void: _on_host_rule_changed({"ers_mode": er_id}))
+		ers_row.add_child(er_btn)
+		_ers_buttons[er_id] = er_btn
+
+	# Нижняя панель действий
 	var act_row := HBoxContainer.new()
 	act_row.add_theme_constant_override("separation", 12)
-	box.add_child(act_row)
+	outer.add_child(act_row)
 
 	_ready_btn = Button.new()
-	_ready_btn.text = "ГОТОВ К СТАРТУ"
-	_ready_btn.custom_minimum_size = Vector2(0, 52)
+	_ready_btn.text = "Готов к старту"
+	_ready_btn.custom_minimum_size = Vector2(0, 50)
 	_ready_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	TRCTheme.style_button(_ready_btn, "secondary", 18, "check")
+	TRCTheme.style_button(_ready_btn, "secondary", 17, "check")
 	_ready_btn.pressed.connect(_on_toggle_ready)
 	act_row.add_child(_ready_btn)
 
 	_start_btn = Button.new()
-	_start_btn.text = "СТАРТ ГРАН-ПРИ!"
-	_start_btn.custom_minimum_size = Vector2(0, 52)
+	_start_btn.text = "Старт Гран-при"
+	_start_btn.custom_minimum_size = Vector2(0, 50)
 	_start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	TRCTheme.style_button(_start_btn, "primary", 19, "play")
+	TRCTheme.style_button(_start_btn, "primary", 18, "play")
 	_start_btn.pressed.connect(_on_start_race_pressed)
 	act_row.add_child(_start_btn)
-
-	var chat_script: GDScript = load("res://scripts/ui/MultiplayerChatWidget.gd")
-	if chat_script != null:
-		_chat_widget = chat_script.new()
-		_chat_widget.set("mode", "lobby")
-		_chat_widget.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		_chat_widget.custom_minimum_size = Vector2(0, 128)
-		box.add_child(_chat_widget)
 
 
 func _on_open_settings() -> void:
@@ -791,6 +905,12 @@ func _on_host_setting_changed(patch: Dictionary) -> void:
 	NetworkManager.set_lobby_settings(tid, laps, wmode, diff)
 
 
+func _on_host_rule_changed(patch: Dictionary) -> void:
+	if _syncing_ui or not NetworkManager.is_host:
+		return
+	NetworkManager.update_mp_rules(patch)
+
+
 func _on_start_race_pressed() -> void:
 	if NetworkManager.is_host:
 		NetworkManager.request_start_race()
@@ -830,6 +950,8 @@ func _refresh_lobby_view() -> void:
 
 	_room_code_lbl.text = "КОД: %s" % NetworkManager.room_code
 	var players_list := NetworkManager.players_ordered
+	if _player_count_badge != null:
+		_player_count_badge.text = "%d / 6 игроков" % players_list.size()
 	if players_list.size() > _known_player_count and _known_player_count > 0:
 		AudioManager.play_sfx("res://assets/audio/sfx/lobby_join.wav", -3.0)
 	_known_player_count = players_list.size()
@@ -913,7 +1035,34 @@ func _refresh_lobby_view() -> void:
 	for did: String in _diff_buttons.keys():
 		var db := _diff_buttons[did] as Button
 		db.disabled = not NetworkManager.is_host
-		TRCTheme.style_button(db, ("primary" if (did == cur_diff) else "secondary"), 14)
+		TRCTheme.style_button(db, ("primary" if (did == cur_diff) else "secondary"), 13)
+
+	var rules := NetworkManager.mp_rules
+	_syncing_ui = true
+	if _collisions_check != null:
+		_collisions_check.button_pressed = bool(rules.get("collisions_enabled", true))
+		_collisions_check.disabled = not NetworkManager.is_host
+	if _invincible_check != null:
+		_invincible_check.button_pressed = bool(rules.get("invincible_car", false))
+		_invincible_check.disabled = not NetworkManager.is_host
+	if _bots_check != null:
+		_bots_check.button_pressed = bool(rules.get("bots_enabled", true))
+		_bots_check.disabled = not NetworkManager.is_host
+	if _drs_rule_check != null:
+		_drs_rule_check.button_pressed = bool(rules.get("drs_enabled", true))
+		_drs_rule_check.disabled = not NetworkManager.is_host
+	_syncing_ui = false
+
+	var cur_wear := float(rules.get("tire_wear_mult", 1.0))
+	for wv: float in _wear_buttons.keys():
+		var w_b := _wear_buttons[wv] as Button
+		w_b.disabled = not NetworkManager.is_host
+		TRCTheme.style_button(w_b, ("primary" if is_equal_approx(wv, cur_wear) else "secondary"), 13)
+	var cur_ers := str(rules.get("ers_mode", "normal"))
+	for eid: String in _ers_buttons.keys():
+		var e_b := _ers_buttons[eid] as Button
+		e_b.disabled = not NetworkManager.is_host
+		TRCTheme.style_button(e_b, ("primary" if (eid == cur_ers) else "secondary"), 13)
 
 	_ready_btn.visible = not NetworkManager.is_host
 	_ready_btn.text = "Отменить готовность" if NetworkManager.my_ready else "Готов к старту"

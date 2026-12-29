@@ -14,11 +14,20 @@ signal host_changed(new_host_id: int)
 signal connection_error(msg: String)
 signal chat_message_received(entry: Dictionary)
 signal bandasha_targets_changed()
+signal mp_rules_changed()
 
 const DEFAULT_SERVER_URL: String = "wss://teyvat-racing-club-relay.onrender.com"
 const LOCAL_SERVER_URL: String = "ws://127.0.0.1:8765"
 const PING_INTERVAL_SEC: float = 5.0
 const WAKE_TIMEOUT_SEC: float = 65.0
+const DEFAULT_MP_RULES: Dictionary = {
+	"collisions_enabled": true,
+	"invincible_car": false,
+	"tire_wear_mult": 1.0,
+	"drs_enabled": true,
+	"ers_mode": "normal",
+	"bots_enabled": true,
+}
 
 var is_online: bool = false
 var is_host: bool = false
@@ -43,6 +52,7 @@ var in_race: bool = false
 var chat_history: Array[Dictionary] = []
 var bandasha_extra_nicks: Array[String] = []
 var bandasha_target_peers: Dictionary = {} # int peer_id -> bool
+var mp_rules: Dictionary = DEFAULT_MP_RULES.duplicate()
 
 const MAX_CHAT_HISTORY: int = 80
 
@@ -277,10 +287,12 @@ func set_player_ready(ready: bool, team_id: String = "", compound: String = "", 
 func request_start_race() -> void:
 	if not is_host or room_code == "":
 		return
-	var roster := build_multiplayer_roster(players_ordered, GameState.get_all_teams())
+	var include_bots := bool(mp_rules.get("bots_enabled", true))
+	var roster := build_multiplayer_roster(players_ordered, GameState.get_all_teams(), include_bots)
 	var laps := int(lobby_settings.get("laps", 5))
 	var wmode := str(lobby_settings.get("weather_mode", "dry"))
 	var weather_plan := build_weather_plan_for_mode(wmode, laps)
+	weather_plan["mp_rules"] = mp_rules.duplicate(true)
 	_send_json({
 		"type": "start_race",
 		"roster": roster,
@@ -429,6 +441,36 @@ func _broadcast_bandasha_sync() -> void:
 	})
 
 
+func update_mp_rules(patch: Dictionary) -> void:
+	if not is_host:
+		return
+	for k: String in DEFAULT_MP_RULES.keys():
+		if patch.has(k):
+			mp_rules[k] = patch[k]
+	mp_rules["tire_wear_mult"] = clampf(float(mp_rules.get("tire_wear_mult", 1.0)), 0.0, 2.0)
+	var em := str(mp_rules.get("ers_mode", "normal"))
+	if em != "normal" and em != "infinite":
+		mp_rules["ers_mode"] = "normal"
+	_broadcast_mp_rules_sync()
+	mp_rules_changed.emit()
+	lobby_updated.emit()
+
+
+func _broadcast_mp_rules_sync() -> void:
+	if not is_online or room_code == "":
+		return
+	send_race_event("mp_rules_sync", mp_rules.duplicate(true))
+
+
+func _apply_mp_rules_sync(payload: Dictionary) -> void:
+	for k: String in DEFAULT_MP_RULES.keys():
+		if payload.has(k):
+			mp_rules[k] = payload[k]
+	mp_rules["tire_wear_mult"] = clampf(float(mp_rules.get("tire_wear_mult", 1.0)), 0.0, 2.0)
+	mp_rules_changed.emit()
+	lobby_updated.emit()
+
+
 func _apply_bandasha_sync(payload: Dictionary) -> void:
 	var new_nicks: Array[String] = []
 	var raw_nicks: Variant = payload.get("nicks", [])
@@ -509,6 +551,8 @@ func _handle_server_message(msg: Dictionary) -> void:
 					})
 			elif kind == "bandasha_sync":
 				_apply_bandasha_sync(payload)
+			elif kind == "mp_rules_sync":
+				_apply_mp_rules_sync(payload)
 			else:
 				race_event_received.emit(sender_id, kind, payload)
 		"player_left":
@@ -554,6 +598,8 @@ func _apply_lobby_state(msg: Dictionary) -> void:
 						my_compound = str(pd.get("compound", my_compound))
 	if is_host and players.size() > prev_count and (not bandasha_extra_nicks.is_empty() or not bandasha_target_peers.is_empty()):
 		_broadcast_bandasha_sync()
+	if is_host and players.size() > prev_count:
+		_broadcast_mp_rules_sync()
 	lobby_updated.emit()
 
 
@@ -581,6 +627,7 @@ func _reset_session_state(keep_connection: bool) -> void:
 	chat_history.clear()
 	bandasha_extra_nicks.clear()
 	bandasha_target_peers.clear()
+	mp_rules = DEFAULT_MP_RULES.duplicate()
 
 
 static func _clean_name(raw_name: String) -> String:
@@ -758,7 +805,7 @@ static func _make_code(name_str: String) -> String:
 	return clean
 
 
-static func build_multiplayer_roster(players_list: Array, all_teams: Array) -> Array[Dictionary]:
+static func build_multiplayer_roster(players_list: Array, all_teams: Array, include_bots: bool = true) -> Array[Dictionary]:
 	var roster: Array[Dictionary] = []
 	var used_team_counts: Dictionary = {}
 	var slot_idx := 0
@@ -787,6 +834,8 @@ static func build_multiplayer_roster(players_list: Array, all_teams: Array) -> A
 		slot_idx += 1
 
 	# Подбираем команды для оставшихся ботов (сначала свободные конюшни по силе, затем вторые болиды)
+	if not include_bots:
+		return roster
 	var sorted_teams: Array[Dictionary] = []
 	for t_var: Variant in all_teams:
 		if t_var is Dictionary:
@@ -914,4 +963,9 @@ static func build_race_config_from_start_payload(payload: Dictionary, local_peer
 		cfg.weather_plan = (raw_wp as Dictionary).duplicate(true)
 	else:
 		cfg.weather_plan = build_weather_plan_for_mode(str(settings.get("weather_mode", "dry")), cfg.laps)
+	var raw_rules: Variant = settings.get("mp_rules", cfg.weather_plan.get("mp_rules", {}))
+	if raw_rules is Dictionary and not (raw_rules as Dictionary).is_empty():
+		for k: String in DEFAULT_MP_RULES.keys():
+			if (raw_rules as Dictionary).has(k):
+				cfg.mp_rules[k] = (raw_rules as Dictionary)[k]
 	return cfg

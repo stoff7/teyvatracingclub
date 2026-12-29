@@ -2874,3 +2874,41 @@ func _test_v123_water_ai_drivatar() -> void:
 			and is_equal_approx(float(am.get("music_volume")), prev_music),
 			"v123: AudioManager.set_prank_max_volume preserves saved user volumes"
 		)
+
+	# 6. v1.3.1 MP flexible rules roundtrip, bots toggle & start payload extraction
+	var rc := RaceConfig.new()
+	rc.mp_rules = {
+		"collisions_enabled": false,
+		"invincible_car": true,
+		"tire_wear_mult": 0.0,
+		"drs_enabled": false,
+		"ers_mode": "infinite",
+		"bots_enabled": false,
+	}
+	var rc_back := RaceConfig.from_dict(rc.to_dict())
+	_assert(
+		not bool(rc_back.mp_rules.get("collisions_enabled", true))
+		and bool(rc_back.mp_rules.get("invincible_car", false))
+		and is_zero_approx(float(rc_back.mp_rules.get("tire_wear_mult", 1.0)))
+		and not bool(rc_back.mp_rules.get("drs_enabled", true))
+		and str(rc_back.mp_rules.get("ers_mode", "")) == "infinite"
+		and not bool(rc_back.mp_rules.get("bots_enabled", true)),
+		"v131: RaceConfig.mp_rules roundtrips cleanly"
+	)
+	var nm_script := load("res://autoload/NetworkManager.gd") as GDScript
+	var roster_nobots: Array = nm_script.call("build_multiplayer_roster", [
+		{"peer_id": 1, "name": "Host", "team_id": "barbatos_williams", "compound": "soft"},
+		{"peer_id": 2, "name": "Guest", "team_id": "liyue_jade", "compound": "medium"},
+	], gs.get_parent().get_node_or_null("/root/GameState").call("get_all_teams") if gs != null else [], false)
+	_assert(roster_nobots.size() == 2, "v131: build_multiplayer_roster(..., false) excludes AI bots (got %d)" % roster_nobots.size())
+	var parsed_cfg: RaceConfig = nm_script.call("build_race_config_from_start_payload", {
+		"settings": {"track_id": "mondstadt", "laps": 5, "weather_mode": "dry", "difficulty": "racer"},
+		"weather_plan": {"mode": "dry", "mp_rules": {"collisions_enabled": false, "ers_mode": "infinite", "tire_wear_mult": 2.0}},
+		"roster": roster_nobots,
+	}, 1)
+	_assert(
+		not bool(parsed_cfg.mp_rules.get("collisions_enabled", true))
+		and str(parsed_cfg.mp_rules.get("ers_mode", "")) == "infinite"
+		and is_equal_approx(float(parsed_cfg.mp_rules.get("tire_wear_mult", 1.0)), 2.0),
+		"v131: build_race_config_from_start_payload extracts mp_rules from weather_plan"
+	)

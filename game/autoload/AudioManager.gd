@@ -95,10 +95,10 @@ func _ensure_audio_buses() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_window_unfocused = true
 		apply_volumes()
-	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_window_unfocused = false
 		apply_volumes()
 

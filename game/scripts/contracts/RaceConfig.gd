@@ -35,6 +35,14 @@ var weather_plan: Dictionary = {
 var multiplayer_mode: bool = false
 var multiplayer_roster: Array = []
 var player_grid_slot: int = 0
+var mp_rules: Dictionary = {
+	"collisions_enabled": true,
+	"invincible_car": false,
+	"tire_wear_mult": 1.0,
+	"drs_enabled": true,
+	"ers_mode": "normal",
+	"bots_enabled": true,
+}
 
 
 func to_dict() -> Dictionary:
@@ -53,6 +61,7 @@ func to_dict() -> Dictionary:
 		"multiplayer_mode": multiplayer_mode,
 		"multiplayer_roster": multiplayer_roster.duplicate(true),
 		"player_grid_slot": player_grid_slot,
+		"mp_rules": mp_rules.duplicate(true),
 	}
 
 
@@ -84,4 +93,8 @@ static func from_dict(d: Dictionary) -> RaceConfig:
 	if raw_roster is Array:
 		cfg.multiplayer_roster = (raw_roster as Array).duplicate(true)
 	cfg.player_grid_slot = int(d.get("player_grid_slot", 0))
+	var raw_rules: Variant = d.get("mp_rules", {})
+	if raw_rules is Dictionary and not (raw_rules as Dictionary).is_empty():
+		for k: Variant in (raw_rules as Dictionary).keys():
+			cfg.mp_rules[k] = (raw_rules as Dictionary)[k]
 	return cfg

@@ -104,6 +104,9 @@ var _visual_tilt_basis: Basis = Basis.IDENTITY
 var _steer_smoothed: float = 0.0
 var _controls_locked: bool = false
 var input_blocked_by_ui: bool = false
+var invincible_car: bool = false
+var tire_wear_mult: float = 1.0
+var infinite_ers: bool = false
 var prank_visual_reversed: bool = false
 var prank_invert_controls: bool = false
 var _prank_visual_yaw: float = 0.0
@@ -462,7 +465,9 @@ func _physics_process(delta: float) -> void:
 		_auto_ers_latched = false
 		ers_active = (not input_blocked_by_ui) and Input.is_action_pressed("ers_boost") and ers_charge > 1.0 and throttle_val > 0.2
 
-	if ers_active:
+	if infinite_ers:
+		ers_charge = base_ers_capacity
+	elif ers_active:
 		ers_charge = maxf(0.0, ers_charge - 22.0 * delta)
 	elif brake_val > 0.1 and abs_speed > 8.0:
 		ers_charge = minf(base_ers_capacity, ers_charge + 28.0 * brake_val * delta)
@@ -602,7 +607,7 @@ func _physics_process(delta: float) -> void:
 		_gravel_rumble_cooldown = 0.09
 
 	# Обновление износа шин через TireSystem
-	tire_system.update_wear(delta, abs_speed, absf(_steer_smoothed), brake_val > 0.1 and fwd_speed > 2.0, track_wetness, tire_care_stat)
+	tire_system.update_wear(delta * maxf(0.0, tire_wear_mult), abs_speed, absf(_steer_smoothed), brake_val > 0.1 and fwd_speed > 2.0, track_wetness, tire_care_stat)
 	tire_wear = tire_system.wear.duplicate()
 	tire_compound = tire_system.compound
 
@@ -804,14 +809,15 @@ func _handle_collisions(pre_velocity: Vector3) -> void:
 			if collider != null and collider.has_meta("ai_driver"):
 				ai_contact.emit(collider.get_meta("ai_driver"), approach)
 			var local_norm := global_transform.basis.inverse() * norm
-			var hit_node := damage_system.apply_impact(local_norm, approach)
-			if hit_node != "":
-				impact_occurred.emit(hit_node, damage_system.get_state(hit_node), approach)
-				_trigger_rumble(clampf(approach / 55.0, 0.15, 0.7), clampf(approach / 40.0, 0.2, 1.0), 0.22)
-				var am := get_node_or_null("/root/AudioManager")
-				if am != null:
-					var crash_path := "res://assets/audio/sfx/crash_heavy.wav" if approach >= 22.0 else "res://assets/audio/sfx/crash_light.wav"
-					am.call("play_sfx", crash_path, 0.0, randf_range(0.94, 1.06))
+			if not invincible_car:
+				var hit_node := damage_system.apply_impact(local_norm, approach)
+				if hit_node != "":
+					impact_occurred.emit(hit_node, damage_system.get_state(hit_node), approach)
+					_trigger_rumble(clampf(approach / 55.0, 0.15, 0.7), clampf(approach / 40.0, 0.2, 1.0), 0.22)
+					var am := get_node_or_null("/root/AudioManager")
+					if am != null:
+						var crash_path := "res://assets/audio/sfx/crash_heavy.wav" if approach >= 22.0 else "res://assets/audio/sfx/crash_light.wav"
+						am.call("play_sfx", crash_path, 0.0, randf_range(0.94, 1.06))
 			# Упругий отскок от стены чтобы не прилипать
 			velocity = pre_velocity.slide(norm) * 0.78 + norm * 2.5
 			break

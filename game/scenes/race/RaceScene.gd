@@ -456,6 +456,9 @@ func _build_3d_world() -> void:
 	_car.global_transform = _track.get_start_transform(_player_grid_slot)
 	_car.reset_physics_interpolation()
 	_car.configure_from_team(_team, _config.upgrades, _config.assists)
+	_car.invincible_car = bool(_config.mp_rules.get("invincible_car", false))
+	_car.tire_wear_mult = float(_config.mp_rules.get("tire_wear_mult", 1.0))
+	_car.infinite_ers = (str(_config.mp_rules.get("ers_mode", "normal")) == "infinite")
 	var start_comp := str(_config.player_strategy.get("start_compound", "medium"))
 	if _config.session_type in ["q1", "q2"]:
 		start_comp = "soft"
@@ -1540,12 +1543,12 @@ func _process(delta: float) -> void:
 	if _is_mp:
 		_mp_state_send_timer -= delta
 		if _mp_state_send_timer <= 0.0:
-			_mp_state_send_timer = 0.05 # 20 Hz
+			_mp_state_send_timer = 0.033 # ~30 Hz
 			_send_local_mp_state()
 		if NetworkManager.is_host or not NetworkManager.is_online:
 			_mp_bots_send_timer -= delta
 			if _mp_bots_send_timer <= 0.0:
-				_mp_bots_send_timer = 0.066 # 15 Hz
+				_mp_bots_send_timer = 0.05 # 20 Hz
 				NetworkManager.send_bots_snapshot(_ai_drivers)
 
 	_tower_refresh_timer -= delta
@@ -1977,7 +1980,8 @@ func _update_slipstream_and_drs() -> void:
 			in_wake = true
 	_car.slipstream_active = (not player_in_pit) and (_car.speed_kmh >= 90.0) and in_wake
 	_slipstream_label.visible = _car.slipstream_active
-	_car.drs_allowed_by_race = (not player_in_pit) and (_player_lap >= 2) and (min_ahead_dist < 52.0)
+	var drs_rule_ok := bool(_config.mp_rules.get("drs_enabled", true))
+	_car.drs_allowed_by_race = drs_rule_ok and (not player_in_pit) and (_player_lap >= 2) and (min_ahead_dist < 52.0)
 
 
 func _on_ai_lap_completed(bot: AIDriver, lap_num: int, lap_t: float) -> void:
@@ -2224,6 +2228,8 @@ static func is_car_box_overlap(fwd_sep: float, lat_sep: float) -> bool:
 
 
 func _check_bot_contact_with_player(player_state: Dictionary) -> void:
+	if _is_mp and not bool(_config.mp_rules.get("collisions_enabled", true)):
+		return
 	if _total_race_time < 3.0 or _car == null or _track == null:
 		return
 	var now_ms := Time.get_ticks_msec()
@@ -2244,11 +2250,12 @@ func _check_bot_contact_with_player(player_state: Dictionary) -> void:
 		var bot_vel := (-bot.global_transform.basis.z) * bot.current_speed + bot.global_transform.basis.x * bot.lat_vel
 		var rel_spd := (p_vel - bot_vel).length()
 		if rel_spd >= 11.5:
-			var dir_from_bot := (_car.global_position - bot.global_position).normalized()
-			var p_local_norm := _car.global_transform.basis.inverse() * dir_from_bot
-			var hit_p := _car.damage_system.apply_impact(p_local_norm, rel_spd)
-			if hit_p != "":
-				_on_car_impact(hit_p, _car.damage_system.get_state(hit_p), rel_spd)
+			if not _car.invincible_car:
+				var dir_from_bot := (_car.global_position - bot.global_position).normalized()
+				var p_local_norm := _car.global_transform.basis.inverse() * dir_from_bot
+				var hit_p := _car.damage_system.apply_impact(p_local_norm, rel_spd)
+				if hit_p != "":
+					_on_car_impact(hit_p, _car.damage_system.get_state(hit_p), rel_spd)
 			bot.current_speed = minf(bot.current_speed, maxf(10.0, _car.track_fwd_speed * 0.85))
 			_on_ai_contact(bot, rel_spd)
 			break
@@ -3164,11 +3171,12 @@ func _spawn_multiplayer_grid() -> void:
 			bot.name = "MP_AI_%s_%d" % [str(ed.get("code", "BOT")), slot]
 			bot.track_builder = _track
 			add_child(bot)
+			var upgraded_mp_team: Dictionary = SeasonManager.get_upgraded_team_dict(team_d, 5, false)
 			bot.configure(
 				str(ed.get("driver_id", "mp_bot_%d" % slot)),
 				str(ed.get("name", "Бот %d" % (slot + 1))),
 				str(ed.get("code", "BOT")),
-				team_d,
+				upgraded_mp_team,
 				false,
 				_config.difficulty,
 				comp,
@@ -3176,6 +3184,7 @@ func _spawn_multiplayer_grid() -> void:
 			)
 			bot.place_on_grid(slot)
 			bot.set_controls_locked(true)
+			bot.call("_set_collider_enabled", false)
 			bot.lap_completed.connect(_on_ai_lap_completed)
 			_ai_drivers.append(bot)
 		else:
@@ -3285,10 +3294,12 @@ func _send_local_mp_state() -> void:
 
 
 func _check_remote_player_contacts() -> void:
+	if not bool(_config.mp_rules.get("collisions_enabled", true)):
+		return
 	if _total_race_time < 3.0 or _car == null:
 		return
 	var now_ms := Time.get_ticks_msec()
-	if (now_ms - _last_remote_contact_ms) < 250:
+	if (now_ms - _last_remote_contact_ms) < 150:
 		return
 	var p_on_pit := _track.is_on_pit_lane(_car.global_position)
 	var proxies: Array[RemoteCarProxy] = []
@@ -3312,11 +3323,13 @@ func _check_remote_player_contacts() -> void:
 		if is_car_box_overlap(fwd_sep, lat_sep):
 			_last_remote_contact_ms = now_ms
 			var push_dir := delta_w.normalized()
+			var pen := maxf(0.0, (1.85 - absf(lat_sep)) * 0.5)
+			_car.global_position += push_dir * clampf(pen, 0.12, 0.75)
 			var rel_spd := (_car.velocity - pr.estimated_velocity).length()
-			var push_mag := clampf(rel_spd * 0.28, 1.5, 6.0)
+			var push_mag := clampf(rel_spd * 0.42, 2.5, 8.5)
 			_car.velocity += push_dir * push_mag
 			_car.velocity.y = 0.0
-			if rel_spd >= 14.0:
+			if not _car.invincible_car and rel_spd >= 14.0:
 				var local_n := _car.global_transform.basis.inverse() * push_dir
 				var hit_n := _car.damage_system.apply_impact(local_n, rel_spd * 0.75)
 				if hit_n != "":

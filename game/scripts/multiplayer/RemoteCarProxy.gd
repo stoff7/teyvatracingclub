@@ -3,6 +3,8 @@ extends Node3D
 ## Удалённый болид (живой игрок или реплицируемый у гостя ИИ-бот) с буфером интерполяции и экстраполяции.
 
 const INTERP_DELAY_SEC: float = 0.14
+const LIVE_INTERP_DELAY_SEC: float = 0.055
+const LIVE_HUMAN_LEAD_SEC: float = 0.035
 const MAX_EXTRAP_SEC: float = 0.15
 const TELEPORT_SNAP_DIST: float = 35.0
 const MAX_BUFFER_LEN: int = 24
@@ -170,8 +172,9 @@ func step_proxy(delta: float, now_sec: float = -1.0) -> void:
 			car_visual.update_visuals(delta, 0.0, 0.0, false, false)
 		return
 
-	var t_now := now_sec if now_sec >= 0.0 else (float(Time.get_ticks_msec()) * 0.001)
-	var render_t := t_now - INTERP_DELAY_SEC
+	var is_live := now_sec < 0.0
+	var t_now := now_sec if not is_live else (float(Time.get_ticks_msec()) * 0.001)
+	var render_t := t_now - (LIVE_INTERP_DELAY_SEC if is_live else INTERP_DELAY_SEC)
 
 	var target_pos: Vector3 = global_position
 	var target_rot_y: float = rotation.y
@@ -232,7 +235,10 @@ func step_proxy(delta: float, now_sec: float = -1.0) -> void:
 		estimated_velocity = fwd * target_spd
 		target_pos = (last["pos"] as Vector3) + estimated_velocity * extrap_dt
 
-	var blend := (1.0 - exp(-14.0 * delta)) if now_sec < 0.0 else 1.0
+	if is_live and not is_bot and estimated_velocity.length_squared() > 4.0:
+		target_pos += (estimated_velocity * LIVE_HUMAN_LEAD_SEC).limit_length(3.0)
+
+	var blend := (1.0 - exp(-14.0 * delta)) if is_live else 1.0
 	global_position = global_position.lerp(target_pos, blend)
 	rotation.y = lerp_angle(rotation.y, target_rot_y, blend)
 	current_speed = lerpf(current_speed, target_spd, blend)
