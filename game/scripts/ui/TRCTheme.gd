@@ -299,9 +299,11 @@ static func make_button_style(variant: String = "secondary", state: String = "no
 					sb.border_color = GOLD_DEEP
 					sb.set_border_width_all(1)
 				"focus":
-					sb.bg_color = GOLD
-					sb.border_color = GOLD_BRIGHT
-					sb.set_border_width_all(2)
+					sb.bg_color = GOLD_BRIGHT
+					sb.border_color = Color("#FFF7DF")
+					sb.set_border_width_all(3)
+					sb.shadow_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.36)
+					sb.shadow_size = 12
 				"disabled":
 					sb.bg_color = INK_700
 					sb.border_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.15)
@@ -323,8 +325,8 @@ static func make_button_style(variant: String = "secondary", state: String = "no
 					sb.border_color = GOLD_DEEP
 					sb.set_border_width_all(1)
 				"focus":
-					sb.bg_color = Color.TRANSPARENT
-					sb.border_color = GOLD_HAIRLINE
+					sb.bg_color = Color(INK_700.r, INK_700.g, INK_700.b, 0.72)
+					sb.border_color = GOLD_BRIGHT
 					sb.set_border_width_all(2)
 				_:
 					sb.bg_color = Color.TRANSPARENT
@@ -337,7 +339,7 @@ static func make_button_style(variant: String = "secondary", state: String = "no
 					sb.border_color = F1_RED
 					sb.set_border_width_all(1)
 				"focus":
-					sb.bg_color = Color(F1_RED.r, F1_RED.g, F1_RED.b, 0.14)
+					sb.bg_color = Color(F1_RED.r, F1_RED.g, F1_RED.b, 0.24)
 					sb.border_color = GOLD_BRIGHT
 					sb.set_border_width_all(2)
 				"disabled":
@@ -359,9 +361,11 @@ static func make_button_style(variant: String = "secondary", state: String = "no
 					sb.border_color = GOLD_DEEP
 					sb.set_border_width_all(1)
 				"focus":
-					sb.bg_color = INK_800
+					sb.bg_color = INK_700
 					sb.border_color = GOLD_BRIGHT
 					sb.set_border_width_all(2)
+					sb.shadow_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.25)
+					sb.shadow_size = 10
 				"disabled":
 					sb.bg_color = Color(INK_800.r, INK_800.g, INK_800.b, 0.45)
 					sb.border_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.15)
@@ -489,6 +493,19 @@ static func wire_button_audio(btn: Button) -> void:
 			var am := btn.get_node_or_null("/root/AudioManager")
 			if am != null:
 				am.call("play_ui_hover")
+	)
+	btn.focus_entered.connect(func() -> void:
+		if DisplayServer.get_name() == "headless" or btn.disabled:
+			return
+		var now_ms := Time.get_ticks_msec()
+		var last_ms := int(btn.get_tree().root.get_meta("_trc_last_focus_sfx_ms", -1000)) if (btn.get_tree() != null and btn.get_tree().root != null) else -1000
+		if now_ms - last_ms < 100:
+			return
+		if btn.get_tree() != null and btn.get_tree().root != null:
+			btn.get_tree().root.set_meta("_trc_last_focus_sfx_ms", now_ms)
+		var am := btn.get_node_or_null("/root/AudioManager")
+		if am != null:
+			am.call("play_ui_hover")
 	)
 
 
@@ -727,10 +744,24 @@ static func build_theme() -> Theme:
 	th.set_color("font_hover_color", "OptionButton", GOLD_BRIGHT)
 
 	# CheckButton
+	var cb_focus := StyleBoxFlat.new()
+	cb_focus.bg_color = Color(INK_700.r, INK_700.g, INK_700.b, 0.55)
+	cb_focus.border_color = GOLD_BRIGHT
+	cb_focus.set_border_width_all(2)
+	cb_focus.set_corner_radius_all(6)
+	cb_focus.content_margin_left = 6
+	cb_focus.content_margin_right = 6
+	cb_focus.content_margin_top = 4
+	cb_focus.content_margin_bottom = 4
+	th.set_stylebox("focus", "CheckButton", cb_focus)
 	th.set_color("font_color", "CheckButton", TEXT)
 	th.set_color("font_hover_color", "CheckButton", GOLD_BRIGHT)
 	th.set_color("font_pressed_color", "CheckButton", GOLD)
 	th.set_color("font_focus_color", "CheckButton", GOLD_BRIGHT)
+
+	# HSlider
+	th.set_stylebox("grabber_area", "HSlider", make_progress_fill(GOLD, 2))
+	th.set_stylebox("grabber_area_highlight", "HSlider", make_progress_fill(GOLD_BRIGHT, 2))
 
 	# ProgressBar
 	th.set_stylebox("background", "ProgressBar", make_progress_bg(2))

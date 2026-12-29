@@ -704,6 +704,9 @@ func _show_choice(step: Dictionary) -> void:
 					GameState.story_flags[str(fk)] = (flags as Dictionary)[fk]
 			_waiting_choice = false
 			_choice_overlay.visible = false
+			if SceneRouter.menu_nav != null:
+				SceneRouter.menu_nav.unregister_scope(_choice_overlay)
+				SceneRouter.menu_nav.clear_focus()
 			var next_n := str(od.get("next_node", ""))
 			if next_n != "":
 				_enter_node(next_n, 0)
@@ -712,6 +715,8 @@ func _show_choice(step: Dictionary) -> void:
 				_run_until_wait()
 		)
 		_choice_box.add_child(btn)
+	if SceneRouter.menu_nav != null:
+		SceneRouter.menu_nav.register_scope(_choice_overlay)
 
 
 func _format_text(raw: String) -> String:
@@ -780,6 +785,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		return
 	if _waiting_choice or _history_overlay != null:
+		if _history_overlay != null and event.is_action_pressed("ui_cancel"):
+			if SceneRouter.menu_nav != null:
+				SceneRouter.menu_nav.unregister_scope(_history_overlay)
+				SceneRouter.menu_nav.clear_focus()
+			_history_overlay.queue_free()
+			_history_overlay = null
+			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		_advance_step()
@@ -788,6 +800,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		var kc := (event as InputEventKey).physical_keycode
 		if kc == KEY_LEFT or kc == KEY_BACKSPACE:
 			_step_back()
+			return
+	if event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed:
+		var jbtn := (event as InputEventJoypadButton).button_index
+		if jbtn == JOY_BUTTON_B or jbtn == JOY_BUTTON_DPAD_LEFT:
+			_step_back()
+			get_viewport().set_input_as_handled()
+			return
+		if jbtn == JOY_BUTTON_Y:
+			_auto_mode = not _auto_mode
+			_auto_timer = 0.0
+			get_viewport().set_input_as_handled()
+			return
+		if jbtn == JOY_BUTTON_X:
+			_open_history()
+			get_viewport().set_input_as_handled()
 			return
 	if event.is_action_pressed("ui_accept") or event.is_action_pressed("ers_boost"):
 		_advance_step()
@@ -953,8 +980,13 @@ func _open_history() -> void:
 	close_btn.custom_minimum_size = Vector2(0, 46)
 	TRCTheme.style_button(close_btn, "primary", 17, "x")
 	close_btn.pressed.connect(func() -> void:
+		if SceneRouter.menu_nav != null:
+			SceneRouter.menu_nav.unregister_scope(_history_overlay)
+			SceneRouter.menu_nav.clear_focus()
 		_history_overlay.queue_free()
 		_history_overlay = null
 	)
 	vbox.add_child(close_btn)
+	if SceneRouter.menu_nav != null:
+		SceneRouter.menu_nav.register_scope(_history_overlay)
 	TRCTheme.animate_panel_enter(panel)

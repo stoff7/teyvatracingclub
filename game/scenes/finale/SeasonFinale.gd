@@ -160,6 +160,8 @@ func _build_ui() -> void:
 		SceneRouter.go_to_main_menu()
 	)
 	btn_row.add_child(menu_btn)
+	if SceneRouter.menu_nav != null:
+		SceneRouter.menu_nav.focus_default_deferred(layer, new_btn)
 
 
 func _build_drivers_card() -> PanelContainer:

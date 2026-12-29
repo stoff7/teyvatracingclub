@@ -72,6 +72,8 @@ var _tutorial_overlay: DrivingTutorialOverlay = null
 var _pit_target_compound: String = "hard"
 var _pit_repair_all: bool = false
 var _pit_key5_was_down: bool = false
+var _pit_pad_up_was_down: bool = false
+var _pit_pad_down_was_down: bool = false
 var _pit_stop_timer: float = 0.0
 var _pit_stop_total: float = 2.8
 var _pit_stops_count: int = 0
@@ -1459,6 +1461,12 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 
+	if not _is_chat_typing() and _pause_overlay != null and _pause_overlay.visible and event.is_action_pressed("ui_cancel"):
+		if SceneRouter.menu_nav == null or SceneRouter.menu_nav.get_active_scope_count() <= 1:
+			_toggle_pause()
+			get_viewport().set_input_as_handled()
+			return
+
 	if not _spectating:
 		return
 	if _finish_overlay != null and _finish_overlay.visible:
@@ -1834,8 +1842,27 @@ func _handle_pit_input() -> void:
 			_pit_repair_all = not _pit_repair_all
 			_update_pit_panel_text()
 		_pit_key5_was_down = key5_down
+		var pad_up := false
+		var pad_down := false
+		for jid: int in Input.get_connected_joypads():
+			if Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_UP):
+				pad_up = true
+			if Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_DOWN):
+				pad_down = true
+		if pad_up and not _pit_pad_up_was_down:
+			var comps: Array[String] = ["soft", "medium", "hard", "inter"]
+			var c_idx := comps.find(_pit_target_compound)
+			_pit_target_compound = comps[wrapi(c_idx + 1, 0, comps.size())]
+			_update_pit_panel_text()
+		if pad_down and not _pit_pad_down_was_down:
+			_pit_repair_all = not _pit_repair_all
+			_update_pit_panel_text()
+		_pit_pad_up_was_down = pad_up
+		_pit_pad_down_was_down = pad_down
 	else:
 		_pit_key5_was_down = false
+		_pit_pad_up_was_down = false
+		_pit_pad_down_was_down = false
 
 
 func _update_pit_panel_text() -> void:
@@ -2573,12 +2600,24 @@ func _toggle_pause() -> void:
 	if _is_mp:
 		_mp_paused = not _mp_paused
 		_pause_overlay.visible = _mp_paused
+		if SceneRouter.menu_nav != null:
+			if _mp_paused:
+				SceneRouter.menu_nav.register_scope(_pause_overlay)
+			else:
+				SceneRouter.menu_nav.unregister_scope(_pause_overlay)
+				SceneRouter.menu_nav.clear_focus()
 		if _car != null:
 			_car.set_controls_locked(_mp_paused or not _race_started or _race_finished)
 		return
 	var next_paused := not get_tree().paused
 	get_tree().paused = next_paused
 	_pause_overlay.visible = next_paused
+	if SceneRouter.menu_nav != null:
+		if next_paused:
+			SceneRouter.menu_nav.register_scope(_pause_overlay)
+		else:
+			SceneRouter.menu_nav.unregister_scope(_pause_overlay)
+			SceneRouter.menu_nav.clear_focus()
 	if next_paused and _config.session_type == "practice" and _practice_finish_btn != null:
 		if _best_lap > 0.0:
 			_practice_finish_btn.text = "Завершить практику (лучший: %s)" % _format_time(_best_lap)
@@ -3083,6 +3122,8 @@ func _finish_solo_session(lap_sec: float) -> void:
 	var overlay := Control.new()
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(overlay)
+	if SceneRouter.menu_nav != null:
+		SceneRouter.menu_nav.register_scope(overlay)
 
 	TRCTheme.create_modal_backdrop(overlay, 0.64)
 
@@ -3257,6 +3298,9 @@ func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
 		watch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		watch_btn.pressed.connect(func() -> void:
 			if _finish_layer != null and is_instance_valid(_finish_layer):
+				if SceneRouter.menu_nav != null and _finish_overlay != null:
+					SceneRouter.menu_nav.unregister_scope(_finish_overlay)
+					SceneRouter.menu_nav.clear_focus()
 				_finish_layer.queue_free()
 				_finish_layer = null
 				_finish_overlay = null
@@ -3306,6 +3350,8 @@ func _show_finish_overlay(table: Array[Dictionary], player_pos: int) -> void:
 				SceneRouter.go_to_main_menu()
 		)
 		btn_row.add_child(menu_btn)
+	if SceneRouter.menu_nav != null and _finish_overlay != null:
+		SceneRouter.menu_nav.register_scope(_finish_overlay)
 
 
 static func _build_final_classification(live_table: Array[Dictionary], race_time: float, total_laps: int, ref_lap_sec: float) -> Array[Dictionary]:

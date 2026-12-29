@@ -65,6 +65,21 @@ func _ready() -> void:
 		_refresh_lobby_view()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if not event.is_action_pressed("ui_cancel"):
+		return
+	var owner := get_viewport().gui_get_focus_owner() if get_viewport() != null else null
+	if owner is LineEdit:
+		owner.release_focus()
+		if SceneRouter.menu_nav != null:
+			SceneRouter.menu_nav.focus_default_deferred(self)
+		get_viewport().set_input_as_handled()
+		return
+	if NetworkManager.room_code == "" and (SceneRouter.menu_nav == null or SceneRouter.menu_nav.get_active_scope_count() == 0):
+		SceneRouter.go_to_main_menu()
+		get_viewport().set_input_as_handled()
+
+
 func _exit_tree() -> void:
 	_disconnect_network_signals()
 
@@ -1157,3 +1172,9 @@ func _refresh_lobby_view() -> void:
 	_start_btn.visible = NetworkManager.is_host
 	_start_btn.disabled = not all_guests_ready
 	_start_btn.text = "Старт Гран-при" if all_guests_ready else "Ждём готовности игроков..."
+	if SceneRouter.menu_nav != null and get_viewport() != null:
+		var focus_owner := get_viewport().gui_get_focus_owner()
+		if focus_owner == null or not focus_owner.is_visible_in_tree():
+			var focus_root: Control = _in_room_panel if (_in_room_panel != null and _in_room_panel.visible) else _pre_room_panel
+			if focus_root != null:
+				SceneRouter.menu_nav.focus_default_deferred(focus_root)

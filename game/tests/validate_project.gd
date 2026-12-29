@@ -45,6 +45,7 @@ func _run_all() -> void:
 	_test_stage2_visual_upgrade()
 	_test_ai_rebalance_stage2()
 	_test_mp_collisions_and_pit_reset()
+	_test_gamepad_menu_navigation()
 	_test_scenes_load()
 
 	if _failures > 0:
@@ -3296,3 +3297,66 @@ func _test_mp_collisions_and_pit_reset() -> void:
 		and rs_src.contains("bot.ghost_mode = not _are_car_collisions_enabled()"),
 		"MP Collisions: bot overlaps, steward penalties, and promoted bots respect collisions_enabled"
 	)
+
+
+func _test_gamepad_menu_navigation() -> void:
+	# 1. InputMap gamepad menu bindings
+	var expected_joy: Dictionary = {
+		"ui_accept": JOY_BUTTON_A,
+		"ui_cancel": JOY_BUTTON_B,
+		"ui_up": JOY_BUTTON_DPAD_UP,
+		"ui_down": JOY_BUTTON_DPAD_DOWN,
+		"ui_left": JOY_BUTTON_DPAD_LEFT,
+		"ui_right": JOY_BUTTON_DPAD_RIGHT,
+		"menu_tab_prev": JOY_BUTTON_LEFT_SHOULDER,
+		"menu_tab_next": JOY_BUTTON_RIGHT_SHOULDER,
+	}
+	for act_name: String in expected_joy.keys():
+		var ev := InputEventJoypadButton.new()
+		ev.button_index = expected_joy[act_name]
+		_assert(
+			InputMap.has_action(act_name) and InputMap.action_has_event(act_name, ev),
+			"GamepadNav: InputMap '%s' has joypad button %d" % [act_name, int(expected_joy[act_name])]
+		)
+
+	# 2. SceneRouter.menu_nav exists and runs while paused
+	var sr := root.get_node_or_null("SceneRouter")
+	_assert(sr != null and sr.get("menu_nav") != null, "GamepadNav: SceneRouter.menu_nav initialized")
+	if sr == null or sr.get("menu_nav") == null:
+		return
+	var nav := sr.get("menu_nav") as Node
+	_assert(nav.process_mode == Node.PROCESS_MODE_ALWAYS, "GamepadNav: menu_nav uses PROCESS_MODE_ALWAYS")
+
+	# 3. Focusable discovery & scope stack push/pop on key screens/modals
+	var nav_script := load("res://scripts/ui/MenuControllerNav.gd") as GDScript
+	var mm_ps := load("res://scenes/menu/MainMenu.tscn") as PackedScene
+	if mm_ps != null:
+		var mm := mm_ps.instantiate()
+		root.add_child(mm)
+		var f_mm: Control = nav_script.call("find_first_focusable", mm, true)
+		_assert(f_mm != null, "GamepadNav: MainMenu exposes focusable control")
+		root.remove_child(mm)
+		mm.free()
+
+	var sm_script := load("res://scripts/ui/SettingsModal.gd") as GDScript
+	var sm_modal: Control = sm_script.new()
+	root.add_child(sm_modal)
+	var f_sm: Control = nav_script.call("find_first_focusable", sm_modal, true)
+	_assert(f_sm != null and int(nav.call("get_active_scope_count")) >= 1, "GamepadNav: SettingsModal registers scope & has focusable control")
+	root.remove_child(sm_modal)
+	sm_modal.free()
+	_assert(int(nav.call("get_active_scope_count")) == 0, "GamepadNav: SettingsModal unregisters scope on exit")
+
+	var sl_script := load("res://scripts/ui/SaveLoadModal.gd") as GDScript
+	var sl_modal: Control = sl_script.new("load")
+	root.add_child(sl_modal)
+	_assert(nav_script.call("find_first_focusable", sl_modal, true) != null, "GamepadNav: SaveLoadModal exposes focusable control")
+	root.remove_child(sl_modal)
+	sl_modal.free()
+
+	var tut_script := load("res://scripts/ui/TutorialModal.gd") as GDScript
+	var tut_modal: Control = tut_script.new()
+	root.add_child(tut_modal)
+	_assert(nav_script.call("find_first_focusable", tut_modal, true) != null, "GamepadNav: TutorialModal exposes focusable control")
+	root.remove_child(tut_modal)
+	tut_modal.free()

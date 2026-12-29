@@ -41,6 +41,25 @@ func _ready() -> void:
 	AudioManager.play_music("res://assets/audio/music/vn_paddock.ogg")
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if not event.is_action_pressed("ui_cancel"):
+		return
+	if _upgrades_overlay != null:
+		if SceneRouter.menu_nav != null:
+			SceneRouter.menu_nav.unregister_scope(_upgrades_overlay)
+		_upgrades_overlay.queue_free()
+		_upgrades_overlay = null
+		_upg_rows.clear()
+		_upg_pts_lbl = null
+		get_viewport().set_input_as_handled()
+	elif _standings_overlay != null:
+		if SceneRouter.menu_nav != null:
+			SceneRouter.menu_nav.unregister_scope(_standings_overlay)
+		_standings_overlay.queue_free()
+		_standings_overlay = null
+		get_viewport().set_input_as_handled()
+
+
 func _resolve_weather_mode() -> String:
 	var mode: String = str(_round_info.get("weather_mode", "dry"))
 	var track_id: String = str(_round_info.get("track_id", "mondstadt"))
@@ -315,6 +334,8 @@ func _refresh_phase_card() -> void:
 		_build_q2_card()
 	else:
 		_build_strategy_card()
+	if _upgrades_overlay == null and _standings_overlay == null and SceneRouter.menu_nav != null:
+		SceneRouter.menu_nav.focus_default_deferred(_phase_box)
 
 
 func _add_team_meta_bar() -> void:
@@ -737,6 +758,8 @@ func _open_upgrades() -> void:
 	close_btn.custom_minimum_size = Vector2(0, 48)
 	TRCTheme.style_button(close_btn, "primary", 17, "check")
 	close_btn.pressed.connect(func() -> void:
+		if SceneRouter.menu_nav != null:
+			SceneRouter.menu_nav.unregister_scope(_upgrades_overlay)
 		_upgrades_overlay.queue_free()
 		_upgrades_overlay = null
 		_upg_rows.clear()
@@ -745,6 +768,8 @@ func _open_upgrades() -> void:
 	vbox.add_child(close_btn)
 
 	_refresh_upgrades_modal()
+	if SceneRouter.menu_nav != null:
+		SceneRouter.menu_nav.register_scope(_upgrades_overlay)
 	TRCTheme.animate_panel_enter(panel)
 
 
@@ -884,8 +909,12 @@ func _open_standings() -> void:
 	close_btn.custom_minimum_size = Vector2(0, 46)
 	TRCTheme.style_button(close_btn, "primary", 17, "x")
 	close_btn.pressed.connect(func() -> void:
+		if SceneRouter.menu_nav != null:
+			SceneRouter.menu_nav.unregister_scope(_standings_overlay)
 		_standings_overlay.queue_free()
 		_standings_overlay = null
 	)
 	vbox.add_child(close_btn)
+	if SceneRouter.menu_nav != null:
+		SceneRouter.menu_nav.register_scope(_standings_overlay)
 	TRCTheme.animate_panel_enter(panel)

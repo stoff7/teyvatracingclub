@@ -89,6 +89,8 @@ func _ready() -> void:
 	_select_difficulty(GameState.difficulty)
 	_set_camera_preset(0)
 	_set_preview_compound(_preview_compound)
+	if SceneRouter.menu_nav != null:
+		SceneRouter.menu_nav.focus_default_deferred(self, _team_buttons.get(_selected_id, null) as Control)
 
 
 func _exit_tree() -> void:
@@ -143,6 +145,12 @@ func _process(delta: float) -> void:
 		_camera_3d.fov = lerpf(_camera_3d.fov, target_fov, cam_alpha)
 
 	if _hero_car_holder != null:
+		var pads := Input.get_connected_joypads()
+		for jid: int in pads:
+			var rx := Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X)
+			if absf(rx) >= 0.20:
+				_hero_yaw = wrapf(_hero_yaw + rx * 2.2 * delta, -PI, PI)
+				break
 		_hero_car_holder.rotation.y = lerp_angle(_hero_car_holder.rotation.y, _hero_yaw, 1.0 - exp(-10.0 * delta))
 	if _hero_car_visual != null:
 		_hero_car_visual.update_visuals(delta, _swap_wheel_speed, 0.0, false, _preview_drs_open)
@@ -159,6 +167,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER:
 			_on_confirm_team()
+			get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("menu_tab_prev"):
+		_step_team(-1)
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("menu_tab_next"):
+		_step_team(1)
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("ui_cancel"):
+		if SceneRouter.menu_nav == null or SceneRouter.menu_nav.get_active_scope_count() == 0:
+			SceneRouter.go_to_main_menu()
 			get_viewport().set_input_as_handled()
 
 

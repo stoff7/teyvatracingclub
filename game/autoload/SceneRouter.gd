@@ -24,10 +24,14 @@ var _status_lbl: Label
 var _progress_bar: ProgressBar
 var _tip_lbl: Label
 var _is_transitioning: bool = false
+var menu_nav: MenuControllerNav = null
 
 
 func _ready() -> void:
 	_build_loading_ui()
+	menu_nav = MenuControllerNav.new()
+	menu_nav.name = "MenuControllerNav"
+	add_child(menu_nav)
 
 
 func _build_loading_ui() -> void:
@@ -169,6 +173,8 @@ func _change_scene(scene_path: String) -> void:
 		lm.call("info", "SceneRouter", "Transition -> %s" % scene_path)
 	if DisplayServer.get_name() == "headless":
 		get_tree().change_scene_to_file(scene_path)
+		if menu_nav != null:
+			menu_nav.on_scene_changed(scene_path)
 		return
 
 	_is_transitioning = true
@@ -210,3 +216,5 @@ func _change_scene(scene_path: String) -> void:
 	_loading_root.visible = false
 	_loading_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_is_transitioning = false
+	if menu_nav != null:
+		menu_nav.on_scene_changed(scene_path)

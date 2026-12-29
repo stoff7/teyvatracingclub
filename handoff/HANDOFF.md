@@ -1,12 +1,17 @@
 # Handoff — Teyvat Racing Club
 
 ## Что это за проект
-Подарок на Тайного Санту: сюжетная визуальная новелла + 3D F1-аркада по 9 нациям/командам Тейвата на **Godot 4.8 Standard (GDScript)**, рендер **`gl_compatibility`** (на Windows — поверх **ANGLE / Direct3D 11** `opengl3_angle`).
+Подарок на Тайного Санту: сюжетная визуальная новелла + 3D F1-аркада по 9 нациям/командам Тейвата на **Godot 4.8 Standard (GDScript)**, десктопный рендер **`forward_plus`** (с fallback на `gl_compatibility` через `--rendering-driver opengl3`, на Windows поверх **ANGLE / Direct3D 11** `opengl3_angle`).
 
 ## Текущее состояние (2026-12-29)
-- **Ветка и релиз:** `main` на коммите **`a76fcc8`**, опубликован тег и GitHub Release **[`v1.3.0`](https://github.com/stoff7/teyvatracingclub/releases/tag/v1.3.0)** (актуально с `origin/main`).
+- **Ветка и релиз:** `v1.4.0` (слияние `feat/forward-plus-graphics-upgrade` → `main`).
 - **Незакоммиченные файлы:** только локальный отладочный ролик `Bug.mp4` (не коммитится).
-- **Ссылки на релиз:** `site/index.html`, `site/app.js` и `tools/installer/installer.nsi` обновлены на **`v1.3.0`** / **`1.3.0.0`**.
+- **Ссылки на релиз:** `site/index.html`, `site/app.js` и `tools/installer/installer.nsi` обновлены на **`v1.4.0`** / **`1.4.0.0`**.
+- **Что добавлено в `v1.4.0`:**
+  - **Forward+ графика (этапы 1 и 2):** `forward_plus` на десктопе, `AgX`, HDR `Glow`, `SSAO`/`SSIL`/`SSR` на `high`/`ultra`, каскады `PSSM 4 splits`, `ReflectionProbe`, процедурный шейдер асфальта (`road_surface.gdshader` с накаткой и лужами), `SkidmarkRibbon`, мигающий HDR `rain-light`, camera juice (динамический FOV и микротряска) и студийный свет в `TeamSelect`.
+  - **Баланс ИИ:** отказ от +4% максималки у ИИ на Soft, калибровка `tutututu` под достижимый поул (рядом с «золотом» практики), зеркалирование апгрейдов `0.50` на `tutututu` (`0.40` / `0.25`) с явным ограничением `0..5`.
+  - **Фиксы МП и пит-лейна:** `collisions_enabled = false` применяется ко всем ботам/стюардам/промоутнутым ботам и не затирается пустым `settings.mp_rules`; `R` в пит-коридоре возвращает внутри пит-лейна с лимитером, а во время пит-стопа заблокирован.
+  - **Полная поддержка геймпада в меню:** `MenuControllerNav` (стек scope-ов, повтор левого стика, защита гонки и чтения ВН), `TRCTheme` focus-стили + hover SFX, привязки `LB`/`RB`, `A`/`B`, D-Pad, правый стик в шоуруме, управление пит-меню с D-Pad Up/Down и пропуск карточек обучения с геймпада.
 - **Что вошло в `v1.3.0` (`364c826..a76fcc8`):**
   - **ANGLE (D3D11) на Windows (`2ccc9a4`):** `gl_compatibility/driver.windows="opengl3_angle"` + `application/export_angle=1` — обходит баг старого OpenGL 3.3 ICD на Intel(R) UHD Graphics (`BugReport.mp4` `00:08.333`).
   - **Пит-лейн без дедлока (`a76fcc8`):** финишировавший игрок больше не ставит ложный `on_pit_lane = true`; Fast Lane отделён от Working Lane (`9.2..15.2`/`15.8`), игнорирует `yielding_pit_release` и стоящих ботов; `in_pit_stop` плавно заводит машину на `PIT_BOX_X` (`19.2`).
