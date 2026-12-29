@@ -133,6 +133,7 @@ var _mp_chat_layer: CanvasLayer = null
 var _mp_chat_widget: Control = null
 var _mp_prank_active: bool = false
 var _mp_prank_pending_timer: float = -1.0
+var _mp_prank_shocked_played_count: int = 0
 
 # Пост-финишное наблюдение и досимуляция
 var _results_finalized: bool = false
@@ -300,6 +301,7 @@ func _exit_tree() -> void:
 	AudioManager.stop_all_loops()
 	AudioManager.stop_jingle()
 	AudioManager.stop_radio_voice()
+	AudioManager.set_prank_max_volume(false)
 
 
 func _apply_graphics_settings() -> void:
@@ -1319,9 +1321,48 @@ func _on_chat_typing_changed(typing: bool) -> void:
 		_car.input_blocked_by_ui = typing
 
 
+func _count_mp_prank_targets() -> int:
+	if not _is_mp or _config == null:
+		return 0
+	var count := 0
+	for entry_v: Variant in _config.multiplayer_roster:
+		if not (entry_v is Dictionary):
+			continue
+		var entry: Dictionary = entry_v
+		if bool(entry.get("is_bot", true)):
+			continue
+		var nm := str(entry.get("name", ""))
+		var pid := int(entry.get("peer_id", 0))
+		if NetworkManager.is_bandasha_active_for(nm, pid) or MultiplayerPrank.is_target_name(nm, NetworkManager.bandasha_extra_nicks):
+			count += 1
+	return count
+
+
+func _play_prank_shocked_burst(times: int) -> void:
+	if times <= 0:
+		return
+	for i: int in range(times):
+		if i == 0:
+			AudioManager.play_sfx("res://assets/audio/sfx/prank_shocked.wav", 2.0)
+		elif is_inside_tree():
+			get_tree().create_timer(0.55 * float(i)).timeout.connect(func() -> void:
+				if is_inside_tree():
+					AudioManager.play_sfx("res://assets/audio/sfx/prank_shocked.wav", 2.0)
+			)
+
+
+func _sync_mp_prank_shocked_sfx() -> void:
+	var target_count := _count_mp_prank_targets()
+	if target_count > _mp_prank_shocked_played_count:
+		var delta_count := target_count - _mp_prank_shocked_played_count
+		_mp_prank_shocked_played_count = target_count
+		_play_prank_shocked_burst(delta_count)
+
+
 func _check_mp_prank_trigger() -> bool:
 	if not _is_mp or _car == null:
 		return false
+	_sync_mp_prank_shocked_sfx()
 	var active := NetworkManager.is_bandasha_active_for(_mp_local_display_name, NetworkManager.my_peer_id)
 	if not active:
 		active = MultiplayerPrank.is_target_name(_mp_local_display_name, NetworkManager.bandasha_extra_nicks)
@@ -1340,6 +1381,8 @@ func _activate_mp_prank() -> void:
 		_car.prank_invert_controls = true
 		_car.apply_mp_prank_sabotage()
 		_send_local_mp_state()
+		AudioManager.set_prank_max_volume(true)
+		AudioManager.play_music("res://assets/audio/music/prank_truba_upala.ogg")
 		_show_radio("СТЮАРД НЁВИЛЛЕТ", "Ой! Кажется, у %s сегодня особенный сетап... Удачи!" % _mp_local_display_name, 4.5, "steward_mp_prank", "steward")
 
 
@@ -1754,6 +1797,7 @@ func _update_player_pit_stop(delta: float) -> void:
 			if _cutscene != null:
 				_cutscene.stop_cutscene(false)
 			if _mp_prank_active:
+				AudioManager.play_sfx("res://assets/audio/sfx/prank_shocked.wav", 2.0)
 				_show_radio("ПИТ-УОЛЛ", "Эмм... кажется, механики всё ещё не смогли это починить!", 3.8, "pit_prank_fail")
 			elif did_repair:
 				_show_radio("ПИТ-УОЛЛ", "Полный ремонт болида завершён! Новые %s на трассе." % _pit_target_compound.to_upper(), 3.4, "pit_repair_done")

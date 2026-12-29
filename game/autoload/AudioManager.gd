@@ -28,6 +28,7 @@ var _last_ui_hover_ms: int = -1000
 var _window_unfocused: bool = false
 var _master_pause_lpf: AudioEffectLowPassFilter = null
 var _master_lpf_idx: int = -1
+var _prank_volume_override: bool = false
 
 
 static func perceptual_volume_db(linear_v: float) -> float:
@@ -103,6 +104,7 @@ func _notification(what: int) -> void:
 
 
 func _exit_tree() -> void:
+	_prank_volume_override = false
 	if _music_player != null:
 		_music_player.stop()
 		_music_player.stream = null
@@ -151,10 +153,20 @@ func _process(delta: float) -> void:
 			lp.volume_db = _compute_sfx_db(lvl, 0.0)
 
 
+func set_prank_max_volume(enabled: bool) -> void:
+	_prank_volume_override = enabled
+	apply_volumes()
+
+
 func apply_volumes() -> void:
-	_apply_bus_volume("Master", master_volume, _window_unfocused or master_volume <= 0.005)
-	_apply_bus_volume("Music", music_volume, music_volume <= 0.005)
-	_apply_bus_volume("SFX", sfx_volume, sfx_volume <= 0.005)
+	if _prank_volume_override:
+		_apply_bus_volume("Master", 1.0, _window_unfocused)
+		_apply_bus_volume("Music", 1.0, false)
+		_apply_bus_volume("SFX", 1.0, false)
+	else:
+		_apply_bus_volume("Master", master_volume, _window_unfocused or master_volume <= 0.005)
+		_apply_bus_volume("Music", music_volume, music_volume <= 0.005)
+		_apply_bus_volume("SFX", sfx_volume, sfx_volume <= 0.005)
 	_apply_bus_volume("Engine", engine_volume, engine_volume <= 0.005)
 	_apply_bus_volume("UI", ui_volume, ui_volume <= 0.005)
 	_apply_bus_volume("Jingles", jingles_volume, jingles_volume <= 0.005)
@@ -175,6 +187,9 @@ func _apply_bus_volume(bus_name: String, vol: float, force_mute: bool) -> void:
 
 func _apply_music_volume() -> void:
 	if _music_player == null:
+		return
+	if _prank_volume_override:
+		_music_player.volume_db = 3.0
 		return
 	_music_player.volume_db = linear_to_db(maxf(0.001, 0.62 * _jingle_duck_mult))
 

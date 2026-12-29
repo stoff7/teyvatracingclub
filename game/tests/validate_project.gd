@@ -2856,3 +2856,21 @@ func _test_v123_water_ai_drivatar() -> void:
 	fl_bot.free()
 	yield_bot.free()
 	_assert(is_equal_approx(q_spd, 22.2), "v123: Fast Lane bot ignores finished player & yielding Working Lane bot (spd=%.1f)" % q_spd)
+
+	# 5. /bandasha prank audio assets & non-destructive max-volume override
+	_assert(
+		ResourceLoader.exists("res://assets/audio/sfx/prank_shocked.wav")
+		and ResourceLoader.exists("res://assets/audio/music/prank_truba_upala.ogg"),
+		"v123: prank audio files (shocked + truba_upala) exist"
+	)
+	var am := root.get_node_or_null("/root/AudioManager")
+	if am != null:
+		var prev_master := float(am.get("master_volume"))
+		var prev_music := float(am.get("music_volume"))
+		am.call("set_prank_max_volume", true)
+		am.call("set_prank_max_volume", false)
+		_assert(
+			is_equal_approx(float(am.get("master_volume")), prev_master)
+			and is_equal_approx(float(am.get("music_volume")), prev_music),
+			"v123: AudioManager.set_prank_max_volume preserves saved user volumes"
+		)
